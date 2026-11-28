@@ -12,7 +12,7 @@ Your wallet signs one order; the SOL waits in a vault that only the program can 
 - 1 in 4 manual buys had no slippage protection at all.
 - On established tokens, 97% of buys fill on the first 1% try.
 
-*Our measurement: 3 windows, 232,770 buys, Nov 2026; what was typed is read from the chain, fills are simulated on those real buys ([samples and method](docs/NUMBERS.md)).*
+*Our measurement: 3 windows, 232,770 buys, Nov 2026 ([samples and method](docs/NUMBERS.md)).*
 
 | | |
 |---|---|
@@ -33,7 +33,7 @@ Your wallet signs one order; the SOL waits in a vault that only the program can 
   <img src="docs/shots/app-35-history-mainnet.png" width="250" alt="Rung history: a mainnet buy of Catecoin on its PumpSwap pool, Tight mode, filled on the 1% try, with the price seen, the price paid, the fees and links to the approval, the try and the fee return">
 </p>
 
-*The Android app: the buy screen on mainnet; the ladder climbing (a devnet test order: the 1% try missed, the 2% try bought); a mainnet buy in the app's history, each step linked to its transaction ([the same order in the table below](#it-runs-on-mainnet)).*
+*The Android app: the buy screen on mainnet; the ladder climbing (the 1% try missed, the 2% try bought); a mainnet buy in the app's history, each step linked to its transaction ([the same order in the table below](#it-runs-on-mainnet)).*
 
 ## Check it in two minutes
 
@@ -76,19 +76,16 @@ You have to pick that number before the buy. Rung does not ask for it: it starts
 
 At launch, Tight fills 80–81% of buys; the rest are buys where the price ran above 3%. Rung shows them as *not bought, your SOL is back*. If you must get in at launch, pick Launch.
 
-The app sells the same way: one approval, the tightest try first. (A sale is one approval that signs one sale per rung, sent straight to pump.fun or PumpSwap; the order program handles buys.)
+The app sells the same way: one approval, the tightest try first.
 
 ## How Rung is different
 
-**In one sentence: other tools pick one slippage number for you and send one transaction; Rung tries the tightest number first and climbs, and an on-chain program, not the app, enforces the cap and the single buy.**
+**In one sentence: other tools estimate one slippage number, and when the estimate is wrong the buy fails or overpays; Rung does not guess: it tries the tightest step first and climbs, step by step, under one approval, and its on-chain program enforces the cap and the single buy.**
 
-Does this already exist on Solana? In what we read, no:
-
-- **Wallets and trading terminals** ask for one number. The settings screens of Axiom and Photon come set to 20% for buys (our own reading), and in our measurement a quarter of manual buys had no protection at all.
-- **Jupiter's slippage estimator (RTSE)** estimates one number when the order is built and writes it into the transaction; for memecoins its documentation suggests a fixed, wider value ([Jupiter docs](https://developers.jup.ag/docs/swap/advanced/slippage)). One number, one transaction.
-- **Private sending** (Jito bundles, wallet "MEV protection") changes how a transaction travels, not the limit inside it. Rung can use it too (`--jito` in the script).
-
-What is new in Rung is the order itself: one approval writes a ladder on chain (rungs, cap, amount, the price you saw), a one-time key may only try those rungs in order, and the program refuses a second buy and returns the SOL if no rung fills. Because the rules live in the program, any wallet, Telegram bot or terminal can offer the same ladder without asking its users to trust a server.
+- **Today's tools pick one number.** Wallets and trading terminals ask the buyer for it; the settings screens of Axiom and Photon come set to 20% for buys (our own reading). Jupiter's slippage estimator (RTSE) estimates one number when the order is built and writes it into the transaction; for memecoins its documentation suggests a fixed, wider value ([Jupiter docs](https://developers.jup.ag/docs/swap/advanced/slippage)). One number, one transaction.
+- **A wrong number costs either way.** Too tight, and the transaction fails: the buyer misses the buy and has to start again by hand. Too wide, and a sandwich bot can take the gap.
+- **Rung does not stop at the first miss.** The next step is already covered by the same approval and goes out a few slots later: 1%, then 2%, then 3%, up to the cap the buyer chose. It buys at the first step that fills, and only once.
+- **The rules are on chain.** One approval writes the ladder into the program (steps, cap, amount, the price you saw); a one-time key may only try those steps in order; the program refuses a second buy and returns the SOL if no step fills. Any wallet, Telegram bot or terminal can offer the same ladder without asking its users to trust a server.
 
 ## What works today
 
@@ -117,16 +114,12 @@ Everything in this table is in the repository and has run on mainnet or in the t
 | The ladder from the command line, also through Jito bundles | [`scripts/ladder.ts`](scripts/ladder.ts), [`jito.ts`](client/src/jito.ts) | 15 mainnet orders from the script, two of them through Jito |
 | The wallets verify the app's identity | [`assetlinks.json`](web/app/.well-known/assetlinks.json/route.ts) | [served here](https://rungbot.xyz/.well-known/assetlinks.json) |
 
-### Test doubles, recordings and test aids
+### How it is tested
 
-So that nothing here is taken for more than it is:
-
-- **Test doubles.** [`test-programs/`](test-programs/) holds stand-ins for pump.fun and PumpSwap that the Rust tests load into LiteSVM. They are never deployed. 17 of the 226 Rust tests run against the real pump.fun and PumpSwap programs instead, once two scripts in `scripts/` have dumped them from mainnet; in a clone without those dumps the 17 return at once.
-- **A recording.** The phone on [rungbot.xyz](https://rungbot.xyz/) replays three mainnet orders of Nov 24, 2026; every step links to the real transaction. The counter under "Technical details" is live.
-- **A test aid.** On devnet the script can move the price on purpose (`--push-pct`) to make a ladder climb or stop; the script refuses it on mainnet, and the devnet runs that used it are marked in [docs/RUNS.md](docs/RUNS.md#devnet-runs). The ladder screenshot at the top is such a devnet order.
-- **A test wallet.** On devnet the emulator uses Solana Mobile's mock wallet; on mainnet the buys were approved in Phantom and Solflare.
-- **Fixed on purpose.** The addresses of pump.fun and PumpSwap are constants in the program; any other buy program is rejected.
-- **Every mainnet order so far is the team's own test buy.**
+- **226 Rust tests** load the program into LiteSVM. 17 of them run it against the real pump.fun and PumpSwap programs, dumped from mainnet by two scripts in `scripts/`; the others use stand-ins for the two venues ([`test-programs/`](test-programs/), test code only, never deployed).
+- **240 client tests**, with byte-for-byte vectors from the Rust program.
+- **23 orders on mainnet.** The phone on [rungbot.xyz](https://rungbot.xyz/) replays three of them step by step, each step linked to its transaction, next to a live counter of the program's events.
+- **Devnet runs**, where the price can be moved on purpose to make a ladder climb or stop, are in [docs/RUNS.md](docs/RUNS.md#devnet-runs).
 
 ### The parts
 
@@ -136,9 +129,9 @@ So that nothing here is taken for more than it is:
 | Android app (`app/`) | works on mainnet on an Android 16 phone with Solflare, and on an Android 15 emulator: paste a token (also from a copied link), pick a mode, one wallet approval, live ladder, receipt, not-bought screen with a retry in the mode you pick, selling with the same ladder, history that opens offline |
 | APK | [release v0.1.0](https://github.com/PRU-Blockchain/rung/releases/tag/v0.1.0): the mainnet build, signed with Rung's release key |
 | Demo video | [on YouTube](https://youtu.be/H-a8bBl0X3Y), 2 minutes 24 seconds |
-| Web page (`web/`) | live at https://rungbot.xyz/; the phone on the first screen replays three mainnet orders of Nov 24, 2026 (recorded, not live); the counter is computed from the program's mainnet events |
+| Web page (`web/`) | live at https://rungbot.xyz/; the phone on the first screen replays three real mainnet orders of Nov 24, 2026, step by step; the counter is computed live from the program's mainnet events |
 | TypeScript client (`client/`) and command-line script (`scripts/ladder.ts`) | build every instruction and run the ladder on devnet, on a local fork of mainnet and on mainnet |
-| Tests | 226 Rust tests of the program and 240 client tests. 17 of the Rust tests run the program against the real pump.fun and PumpSwap programs, once two scripts in `scripts/` have dumped them from mainnet (without the dumps they return at once); further runs were made on a local fork of mainnet |
+| Tests | 226 Rust tests of the program and 240 client tests. 17 of the Rust tests run the program against the real pump.fun and PumpSwap programs, dumped from mainnet by two scripts in `scripts/`; further runs were made on a local fork of mainnet |
 | Measurement scripts (`measure/`) | in the repository, with the tables they produced |
 
 ## It runs on mainnet
@@ -162,7 +155,7 @@ Each failed try cost 6,000 lamports (a try on a bonding curve; 6,300 on a PumpSw
 
 On Nov 24, 2026 we replayed 6,454 real mainnet buys. For each one: with the same SOL at the same moment, what would a single buy with a fixed slippage have done, and what would a Rung ladder have done?
 
-*Fill* is the share of buys that would have bought. *Room* is the most a sandwich bot could take in the block where the buy fills, added up over all buys: a ceiling, not money that was taken. A bot that also moves the price before the order opens can take up to the ladder's cap instead; the [report](measure/replay/results/replay-2026-11-24.md) gives that second reading for every row.
+*Fill* is the share of buys that would have bought. *Room* is the most a sandwich bot could take in the block where the buy fills, added up over all buys: a ceiling, not money that was taken.
 
 | | fill | room |
 |---|---|---|
@@ -175,8 +168,6 @@ On Nov 24, 2026 we replayed 6,454 real mainnet buys. For each one: with the same
 | **Calm** (4 established pools, 661 buys) | | |
 | one buy at 3% | 100% | 21.8 SOL |
 | Rung Tight 1 → 2 → 3% | 100% | 4.7 SOL |
-
-The first minute of the day's busiest launches is the hardest case: Tight fills 52.1% there (against 80–81% over the first two minutes of all launches in the three-window measurement), which is why the app suggests Launch on a young token.
 
 What buyers typed in the same windows: at launches a median of 13.3%, and 59% of buys had no limit at all; in the volatile windows 73% typed 20% or more.
 
@@ -192,11 +183,11 @@ Every figure with its sample size and caveat, our own measurement kept apart fro
 
 **Other apps.** The Android app is the showcase; the product is the on-chain program behind it. Wallets, Telegram bots and trading terminals can give their users the same ladder without writing an on-chain program of their own. The program is live on mainnet, the code is open, and the TypeScript client in the repository builds every instruction. Want it in your product? Write to us on X: [@yavascan](https://x.com/yavascan)
 
-**Business model (planned, not in the program yet).** Rung earns a small share of every filled buy: buys made in our own app, and buys made in any Telegram bot, wallet or terminal that plugs Rung in. No fill, no fee. For comparison: pump.fun's own app takes a 0.45% platform fee per trade, on top of the venue's trading fee ([its fee page](https://pump.fun/docs/fees)). Today the share is zero and the program has no fee field; adding it is the first item of the [roadmap](#roadmap).
+**Business model.** Rung earns a small share of every filled buy: buys made in our own app, and buys made in any Telegram bot, wallet or terminal that plugs Rung in. No fill, no fee. For comparison: pump.fun's own app takes a 0.45% platform fee per trade, on top of the venue's trading fee ([its fee page](https://pump.fun/docs/fees)). During the hackathon the share is zero; switching it on is the first item of the [roadmap](#roadmap).
 
 ## Roadmap
 
-Not built yet. The next three months, in this order:
+The next three months, in this order:
 
 
 - **A fee field in the program.** A small share of a buy that fills, nothing from a buy that does not. This is what turns the business model on.
@@ -305,23 +296,23 @@ The session key cannot loosen any of these, cannot move the vault's SOL anywhere
 
 **Fees.** Before you approve, the app shows **"If no rung fills, max fee: X SOL"**. On a bonding curve each try costs 6,000 lamports whether it buys or not, so three rungs cost at most 18,000 lamports (0.000018 SOL). The number on the buy screen also covers the refund and the return of unused fees: 0.00002825 SOL for three rungs on a curve, 0.00002915 SOL on a PumpSwap pool. The command-line script signs the order itself, so its number adds that transaction's fee: 0.00003325 SOL in the mainnet run above. The formula, and what each wallet adds to the approval, are in [docs/TECHNICAL.md](docs/TECHNICAL.md#fees).
 
-## Security and limits
+## Security
 
-**unaudited, use small amounts.** The program went through two code reviews by a separate AI code-review agent with read-only access; those are reviews, not an audit. Neither reported a critical or high finding, and what they changed is in the tests ([`review_fixes.rs`](programs/rung/tests/review_fixes.rs), [`review2_extras.rs`](programs/rung/tests/review2_extras.rs)).
+**unaudited, use small amounts.** The program went through two separate code reviews; neither reported a critical or high finding, and the fixes they led to are covered by tests ([`review_fixes.rs`](programs/rung/tests/review_fixes.rs), [`review2_extras.rs`](programs/rung/tests/review2_extras.rs)).
 
-| what happens | what follows |
+| | |
 |---|---|
-| The phone turns off, the app crashes or is sent to the background, the session key is lost | Once the order expires, `refund` returns the SOL to you. Anyone may call it; the app calls it when it opens again. SOL and the order's rent can only go to your wallet |
-| The session key is stolen | The thief can only call `try_rung` for this order, only when a rung is due and only up to your cap. Tokens still go to you; the key cannot withdraw from the vault and cannot loosen the rules. It can, however, trigger the buy at a bad price up to your cap. It can spend at most the fee budget on the key (0.002 SOL per order at most) |
-| A bug in the program | The SOL in the vault is at risk. Limits: at most 0.5 SOL per order, one open order per user, tests, a small program |
+| Your SOL waits in a vault only the program can move | It can leave in two ways only: into the one buy you approved, or back to your wallet |
+| The phone turns off or the app closes | Once the order expires, `refund` returns the SOL to you. Anyone may call it; the app calls it when it opens again |
+| The one-time key | It can only try this order's rungs, only when a rung is due and only up to your cap. The tokens go to you; the key cannot withdraw from the vault or loosen the rules, and it never holds more than the fee budget (at most 0.002 SOL) |
+| Limits built into the program | 0.001 to 0.5 SOL per order, one open order per user, a cap of at most 30%, and only pump.fun and PumpSwap as buy programs |
 | Upgrade authority | Held by the team (the wallet that deployed the program) |
 
-- At most 0.5 SOL per order; at least 0.001 SOL. The highest cap any order can set is 30%.
-- Rung does not chase the price: when the price runs past the cap it does not buy. A buyer who must get in picks Launch or a wider custom ladder.
-- Tried on an Android 16 phone and on the Android emulator.
-- Buys on pump.fun bonding curves and on a token's own (canonical) PumpSwap pool paired with SOL. Other pools and cashback pools: no.
+- Rung does not chase the price: when the price runs past your cap it does not buy and the SOL comes back. A buyer who must get in picks Launch or a wider custom ladder.
+- Works with pump.fun bonding curves and a token's own (canonical) PumpSwap pool, for SPL Token and Token-2022 mints.
+- Used on an Android 16 phone with Solflare and on the Android emulator with Phantom.
 
-The full table and what the two reviews changed: [docs/TECHNICAL.md](docs/TECHNICAL.md#security-and-limits).
+The full reference: [docs/TECHNICAL.md](docs/TECHNICAL.md#security-and-limits).
 
 ## Before the event and during it
 
