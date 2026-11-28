@@ -46,7 +46,7 @@ export const RUNG_ERRORS: Readonly<Record<number, string>> = {
   6027: "FeeBudgetBelowRent",
 };
 
-/** The pump errors a buy can raise (docs/pump-arayuz.md G). */
+/** The pump errors a buy can raise (docs/PUMP-INTERFACE.md G). */
 export const PUMP_ERRORS: Readonly<Record<number, string>> = {
   6002: "TooMuchSolRequired",
   6005: "BondingCurveComplete",
@@ -64,7 +64,7 @@ export const PUMP_ERRORS: Readonly<Record<number, string>> = {
 };
 
 /**
- * The PumpSwap errors a buy can raise (docs/pump-arayuz.md G; 6027 and 6053
+ * The PumpSwap errors a buy can raise (docs/PUMP-INTERFACE.md G; 6027 and 6053
  * as observed in real_pumpswap.rs T8).
  */
 export const PUMP_SWAP_ERRORS: Readonly<Record<number, string>> = {

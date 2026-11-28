@@ -1,7 +1,7 @@
 //! Everything the program knows about the venue it buys on.
 //!
 //! Source: https://github.com/pump-fun/pump-public-docs (`idl/pump.json`,
-//! `docs/TRADE_V3.md`). See `docs/pump-arayuz.md` for the extract this file
+//! `docs/TRADE_V3.md`). See `docs/PUMP-INTERFACE.md` for the extract this file
 //! was written from. The account order and the instruction data below must be
 //! compared with the current IDL before every deployment.
 

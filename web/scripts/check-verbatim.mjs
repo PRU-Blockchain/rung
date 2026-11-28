@@ -1,6 +1,6 @@
 // Compares every `// verbatim` line in lib/copy.ts and lib/status.ts with the
-// hand-off prompt, character by character.
-// Usage: node scripts/check-verbatim.mjs <path to devir-promptu-rung.md>
+// team's approved copy document, character by character.
+// Usage: node scripts/check-verbatim.mjs <path to the copy document>
 // A line with one string must appear in the prompt exactly; a line with
 // several strings is a table row and must equal a prompt table row cell by cell.
 
@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 
 const promptPath = process.argv[2];
 if (!promptPath) {
-  console.error("usage: node scripts/check-verbatim.mjs <devir-promptu-rung.md>");
+  console.error("usage: node scripts/check-verbatim.mjs <path to the copy document>");
   process.exit(2);
 }
 const prompt = readFileSync(promptPath, "utf8").replace(/\r\n/g, "\n");

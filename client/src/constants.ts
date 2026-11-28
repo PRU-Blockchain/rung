@@ -13,9 +13,9 @@ export const SYSTEM_PROGRAM_ID = SystemProgram.programId;
 export const COMPUTE_BUDGET_PROGRAM_ID = new PublicKey("ComputeBudget111111111111111111111111111111");
 /** PumpSwap, pump.fun's AMM (programs/rung/src/pump_swap.rs). */
 export const PUMP_SWAP_PROGRAM_ID = new PublicKey("pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA");
-/** PumpSwap `GlobalConfig`, `["global_config"]` (docs/pump-arayuz.md 0, K1). */
+/** PumpSwap `GlobalConfig`, `["global_config"]` (docs/PUMP-INTERFACE.md 0, K1). */
 export const AMM_GLOBAL_CONFIG = new PublicKey("ADyA8hdefvWN2dbGGWFotbzWxrAvLW83WG6QCVXvJKqw");
-/** Pump Fees `fee_config` of PumpSwap, `["fee_config", PumpSwap id]` (docs/pump-arayuz.md 0, K1). */
+/** Pump Fees `fee_config` of PumpSwap, `["fee_config", PumpSwap id]` (docs/PUMP-INTERFACE.md 0, K1). */
 export const AMM_FEE_CONFIG = new PublicKey("5PHirr8joyTMp9JMm6nW7hNDVyEYdkzDqazxPD7RaTjx");
 
 // --- Venues -----------------------------------------------------------------

@@ -1,0 +1,1045 @@
+{
+  "address": "Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio",
+  "metadata": {
+    "name": "rung",
+    "version": "0.1.0",
+    "spec": "0.1.0",
+    "description": "Rung: tries rising slippage rungs up to a cap and buys at most once"
+  },
+  "instructions": [
+    {
+      "name": "cancel",
+      "docs": [
+        "User only. Ends an open order at once and returns the SOL."
+      ],
+      "discriminator": [
+        232,
+        219,
+        223,
+        41,
+        219,
+        236,
+        220,
+        190
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "writable": true,
+          "signer": true,
+          "relations": [
+            "order"
+          ]
+        },
+        {
+          "name": "order",
+          "docs": [
+            "Closed here; its rent goes to the user."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "user"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "user"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "open_order",
+      "docs": [
+        "The one transaction the user's wallet signs. Opens the order, funds the",
+        "vault and hands the session key its fee budget."
+      ],
+      "discriminator": [
+        206,
+        88,
+        88,
+        143,
+        38,
+        136,
+        50,
+        224
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "session_key",
+          "docs": [
+            "One-time key of this order. Receives the fee budget; nothing else."
+          ],
+          "writable": true
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "order",
+          "docs": [
+            "Created on the user's first order, reused afterwards."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "user"
+              }
+            ]
+          }
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "user"
+              }
+            ]
+          }
+        },
+        {
+          "name": "venue_state",
+          "docs": [
+            "canonical PumpSwap pool. Its address and owner are verified in the",
+            "handler before it is read."
+          ]
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "args",
+          "type": {
+            "defined": {
+              "name": "OpenOrderArgs"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "refund",
+      "docs": [
+        "Returns what is left to the user and closes the order. Anyone may call",
+        "it once the order has expired; the session key may call it earlier."
+      ],
+      "discriminator": [
+        2,
+        96,
+        183,
+        251,
+        63,
+        208,
+        46,
+        46
+      ],
+      "accounts": [
+        {
+          "name": "caller",
+          "docs": [
+            "Anyone. The handler decides what this caller may do."
+          ],
+          "signer": true
+        },
+        {
+          "name": "order",
+          "docs": [
+            "Closed here; its rent goes to the user."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "user"
+              }
+            ]
+          }
+        },
+        {
+          "name": "user",
+          "docs": [
+            "The only place SOL can go."
+          ],
+          "writable": true,
+          "relations": [
+            "order"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "user"
+              }
+            ]
+          }
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "try_rung",
+      "docs": [
+        "Session key only. Tries rung `rung_index`; buys at most once per order.",
+        "The venue's own accounts are passed as remaining accounts, in the order",
+        "the venue's buy instruction expects them."
+      ],
+      "discriminator": [
+        140,
+        95,
+        252,
+        49,
+        172,
+        11,
+        13,
+        236
+      ],
+      "accounts": [
+        {
+          "name": "session_key",
+          "docs": [
+            "Pays the transaction fee. Must be the session key written in the order."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "order",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  111,
+                  114,
+                  100,
+                  101,
+                  114
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "user"
+              }
+            ]
+          }
+        },
+        {
+          "name": "user",
+          "docs": [
+            "The wallet that opened the order. Receives the tokens and the SOL that",
+            "is left. It does not sign here."
+          ],
+          "writable": true,
+          "relations": [
+            "order"
+          ]
+        },
+        {
+          "name": "vault",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  118,
+                  97,
+                  117,
+                  108,
+                  116
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "user"
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint",
+          "relations": [
+            "order"
+          ]
+        },
+        {
+          "name": "user_token_account",
+          "docs": [
+            "creates it if missing (paid from the vault) and verifies its address."
+          ],
+          "writable": true
+        },
+        {
+          "name": "vault_token_account",
+          "docs": [
+            "buy and closed again in the same instruction. Address verified in the",
+            "handler."
+          ],
+          "writable": true
+        },
+        {
+          "name": "token_program"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "rung_index",
+          "type": "u8"
+        }
+      ]
+    }
+  ],
+  "accounts": [
+    {
+      "name": "Order",
+      "discriminator": [
+        134,
+        173,
+        223,
+        185,
+        77,
+        86,
+        28,
+        51
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "OrderFilled",
+      "discriminator": [
+        120,
+        124,
+        109,
+        66,
+        249,
+        116,
+        174,
+        30
+      ]
+    },
+    {
+      "name": "OrderOpened",
+      "discriminator": [
+        2,
+        254,
+        197,
+        24,
+        41,
+        166,
+        225,
+        56
+      ]
+    },
+    {
+      "name": "OrderRefunded",
+      "discriminator": [
+        120,
+        155,
+        10,
+        169,
+        7,
+        98,
+        202,
+        187
+      ]
+    }
+  ],
+  "errors": [
+    {
+      "code": 6000,
+      "name": "InvalidRungCount",
+      "msg": "An order needs between 1 and 5 rungs"
+    },
+    {
+      "code": 6001,
+      "name": "RungsNotIncreasing",
+      "msg": "Rungs must be above zero and strictly increasing"
+    },
+    {
+      "code": 6002,
+      "name": "CapTooHigh",
+      "msg": "The last rung (the cap) is above the highest cap the program allows"
+    },
+    {
+      "code": 6003,
+      "name": "AmountTooSmall",
+      "msg": "Order amount is below the minimum"
+    },
+    {
+      "code": 6004,
+      "name": "AmountAboveLimit",
+      "msg": "Order amount is above the per-order limit"
+    },
+    {
+      "code": 6005,
+      "name": "RentReserveAboveLimit",
+      "msg": "Rent reserve is above the limit"
+    },
+    {
+      "code": 6006,
+      "name": "FeeBudgetAboveLimit",
+      "msg": "Fee budget for the session key is above the limit"
+    },
+    {
+      "code": 6007,
+      "name": "InvalidWindow",
+      "msg": "Window between rungs is out of range"
+    },
+    {
+      "code": 6008,
+      "name": "InvalidLifetime",
+      "msg": "Order lifetime is out of range"
+    },
+    {
+      "code": 6009,
+      "name": "InvalidExpectedTokens",
+      "msg": "Expected token amount must be above zero"
+    },
+    {
+      "code": 6010,
+      "name": "OrderAlreadyOpen",
+      "msg": "This user already has an open order"
+    },
+    {
+      "code": 6011,
+      "name": "WrongSessionKey",
+      "msg": "Only the session key of this order may try a rung"
+    },
+    {
+      "code": 6012,
+      "name": "OrderFilled",
+      "msg": "Order is already filled: at most one buy per order"
+    },
+    {
+      "code": 6013,
+      "name": "OrderNotOpen",
+      "msg": "Order is not open"
+    },
+    {
+      "code": 6014,
+      "name": "RungAboveCap",
+      "msg": "This rung is above the cap of the order"
+    },
+    {
+      "code": 6015,
+      "name": "RungNotDue",
+      "msg": "This rung is not due yet"
+    },
+    {
+      "code": 6016,
+      "name": "OrderExpired",
+      "msg": "Order has expired"
+    },
+    {
+      "code": 6017,
+      "name": "BoughtLessThanMinimum",
+      "msg": "The buy returned fewer tokens than the rung allows"
+    },
+    {
+      "code": 6018,
+      "name": "OrderNotExpired",
+      "msg": "Order has not expired yet: until then only the session key may refund it; the user can cancel"
+    },
+    {
+      "code": 6019,
+      "name": "WrongUser",
+      "msg": "Only the user of this order may cancel it"
+    },
+    {
+      "code": 6020,
+      "name": "AccountMismatch",
+      "msg": "Account does not match the order"
+    },
+    {
+      "code": 6021,
+      "name": "WrongBuyProgram",
+      "msg": "Buy program is not the expected pump program"
+    },
+    {
+      "code": 6022,
+      "name": "InvalidVenueAccount",
+      "msg": "Venue account could not be read"
+    },
+    {
+      "code": 6023,
+      "name": "MathOverflow",
+      "msg": "Arithmetic overflow"
+    },
+    {
+      "code": 6024,
+      "name": "VenueNotSupported",
+      "msg": "This kind of pool is not supported"
+    },
+    {
+      "code": 6025,
+      "name": "CurveComplete",
+      "msg": "The bonding curve is complete; the token trades in a pool now"
+    },
+    {
+      "code": 6026,
+      "name": "BuyTookTooMuchSol",
+      "msg": "The buy took more SOL from the vault than the order allows"
+    },
+    {
+      "code": 6027,
+      "name": "FeeBudgetBelowRent",
+      "msg": "Fee budget would leave the new session key below rent exemption"
+    }
+  ],
+  "types": [
+    {
+      "name": "OpenOrderArgs",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "venue",
+            "type": {
+              "defined": {
+                "name": "Venue"
+              }
+            }
+          },
+          {
+            "name": "rungs_bps",
+            "docs": [
+              "Slippage of each rung in basis points, strictly increasing, 1 to 5",
+              "entries. The last one is the cap."
+            ],
+            "type": {
+              "vec": "u16"
+            }
+          },
+          {
+            "name": "amount",
+            "docs": [
+              "Lamports the buy may spend."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "rent_reserve",
+            "docs": [
+              "Extra lamports for the rent of accounts the buy creates. Unspent",
+              "lamports return to the user."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "fee_budget",
+            "docs": [
+              "Lamports sent to the session key for transaction fees."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "expected_tokens_seen",
+            "docs": [
+              "Tokens the app quoted for `amount`, fees included, at the price the",
+              "user saw."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "raw_tokens_seen",
+            "docs": [
+              "The same quote without fees, from the reserves the app saw. The program",
+              "repeats this fee-free quote on the reserves it reads now and scales",
+              "`expected_tokens_seen` by the ratio, which gives the ladder its start."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "window_slots",
+            "docs": [
+              "Slots between two rungs becoming due."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "lifetime_slots",
+            "docs": [
+              "The order can be tried for this many slots."
+            ],
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Order",
+      "docs": [
+        "One order per user. The account is created by `open_order`, closed by",
+        "`refund` and `cancel`, and kept after a fill so that a late try fails with",
+        "`OrderFilled` instead of a missing account. The next `open_order` of the",
+        "same user reuses it."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "user",
+            "docs": [
+              "Wallet that opened the order. Tokens and every refund go here."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "session_key",
+            "docs": [
+              "One-time key generated on the phone for this order. Only it may try rungs."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "docs": [
+              "Token being bought."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "venue",
+            "type": {
+              "defined": {
+                "name": "Venue"
+              }
+            }
+          },
+          {
+            "name": "status",
+            "type": {
+              "defined": {
+                "name": "OrderStatus"
+              }
+            }
+          },
+          {
+            "name": "rung_count",
+            "docs": [
+              "Number of rungs in use (1..=5)."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "rungs_bps",
+            "docs": [
+              "Slippage of each rung in basis points, strictly increasing.",
+              "The last one in use is the cap."
+            ],
+            "type": {
+              "array": [
+                "u16",
+                5
+              ]
+            }
+          },
+          {
+            "name": "amount",
+            "docs": [
+              "Lamports the buy may spend."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "rent_reserve",
+            "docs": [
+              "Extra lamports in the vault for the rent of accounts the buy creates."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "expected_tokens_seen",
+            "docs": [
+              "Reference 1: tokens the app quoted for `amount` at the price the user",
+              "saw and signed. No buy may be worse than the cap against this."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "expected_tokens_start",
+            "docs": [
+              "Reference 2: tokens the program quoted for `amount` from the venue",
+              "account in the slot the order was opened. Rungs are counted from this."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "start_slot",
+            "docs": [
+              "Slot in which the order was opened."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "window_slots",
+            "docs": [
+              "Rung `i` is due from `start_slot + i * window_slots`."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "last_slot",
+            "docs": [
+              "The order can be tried while `slot < last_slot`."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "filled_rung",
+            "docs": [
+              "Filled orders only: which rung bought, how many tokens, for how much SOL."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "tokens_bought",
+            "type": "u64"
+          },
+          {
+            "name": "lamports_spent",
+            "type": "u64"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          },
+          {
+            "name": "vault_bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OrderFilled",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "user",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "rung_index",
+            "docs": [
+              "Index of the rung that bought (0 is the tightest)."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "rung_bps",
+            "type": "u16"
+          },
+          {
+            "name": "tokens_bought",
+            "type": "u64"
+          },
+          {
+            "name": "lamports_spent",
+            "type": "u64"
+          },
+          {
+            "name": "expected_tokens_seen",
+            "docs": [
+              "The two reference quotes, so a reader can compute the price paid",
+              "against the price seen without any other data."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "expected_tokens_start",
+            "type": "u64"
+          },
+          {
+            "name": "slot",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OrderOpened",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "user",
+            "type": "pubkey"
+          },
+          {
+            "name": "session_key",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "venue",
+            "type": {
+              "defined": {
+                "name": "Venue"
+              }
+            }
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "rung_count",
+            "type": "u8"
+          },
+          {
+            "name": "rungs_bps",
+            "type": {
+              "array": [
+                "u16",
+                5
+              ]
+            }
+          },
+          {
+            "name": "expected_tokens_seen",
+            "type": "u64"
+          },
+          {
+            "name": "expected_tokens_start",
+            "type": "u64"
+          },
+          {
+            "name": "start_slot",
+            "type": "u64"
+          },
+          {
+            "name": "window_slots",
+            "type": "u64"
+          },
+          {
+            "name": "last_slot",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OrderRefunded",
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "user",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "reason",
+            "type": {
+              "defined": {
+                "name": "RefundReason"
+              }
+            }
+          },
+          {
+            "name": "lamports_returned",
+            "docs": [
+              "Lamports sent back to the user from the vault."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "slot",
+            "type": "u64"
+          }
+        ]
+      }
+    },
+    {
+      "name": "OrderStatus",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Uninitialized"
+          },
+          {
+            "name": "Open"
+          },
+          {
+            "name": "Filled"
+          }
+        ]
+      }
+    },
+    {
+      "name": "RefundReason",
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Expired"
+          },
+          {
+            "name": "GaveUp"
+          },
+          {
+            "name": "Cancelled"
+          }
+        ]
+      }
+    },
+    {
+      "name": "Venue",
+      "docs": [
+        "Where the buy happens."
+      ],
+      "type": {
+        "kind": "enum",
+        "variants": [
+          {
+            "name": "Curve"
+          },
+          {
+            "name": "PumpSwap"
+          }
+        ]
+      }
+    }
+  ],
+  "constants": [
+    {
+      "name": "ORDER_SEED",
+      "docs": [
+        "Seed of the per-user order account."
+      ],
+      "type": "bytes",
+      "value": "[111, 114, 100, 101, 114]"
+    },
+    {
+      "name": "VAULT_SEED",
+      "docs": [
+        "Seed of the per-user vault: a system-owned account with no data that holds",
+        "the SOL of the open order and that the program signs for."
+      ],
+      "type": "bytes",
+      "value": "[118, 97, 117, 108, 116]"
+    }
+  ]
+}

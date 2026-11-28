@@ -3,7 +3,7 @@
 //!
 //! Source: https://github.com/pump-fun/pump-public-docs (`idl/pump_amm.json`,
 //! `idl/pump.json` for the pool derivation). See section K of
-//! `docs/pump-arayuz.md`. Compare with the current IDL before every
+//! `docs/PUMP-INTERFACE.md`. Compare with the current IDL before every
 //! deployment.
 
 use anchor_lang::{

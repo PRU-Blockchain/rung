@@ -45,7 +45,7 @@ export const associatedTokenAddress = (owner: PublicKey, mint: PublicKey, tokenP
 /** `owner`'s wrapped-SOL associated token account (SPL Token). */
 export const wsolAta = (owner: PublicKey) => associatedTokenAddress(owner, WSOL_MINT, TOKEN_PROGRAM_ID);
 
-// --- PumpSwap (docs/pump-arayuz.md K1) ---------------------------------------------
+// --- PumpSwap (docs/PUMP-INTERFACE.md K1) ---------------------------------------------
 
 /** pump: `["pool-authority", mint]`, the creator of the pool pump's migration opens. */
 export const poolAuthorityPda = (mint: PublicKey) => pda([POOL_AUTHORITY_SEED, mint.toBytes()], PUMP_PROGRAM_ID);

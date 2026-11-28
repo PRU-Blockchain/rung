@@ -1,6 +1,6 @@
 # Measurement scripts
 
-These scripts produce the numbers in the "Numbers → A. Our own measurement" part of the project README. They read
+These scripts produce the numbers under "A. Our own measurement" in [`docs/NUMBERS.md`](../docs/NUMBERS.md). They read
 Solana mainnet blocks over public, keyless RPC endpoints (read-only: `getBlock`, `getTransaction`,
 `getSignaturesForAddress`; nothing is signed or sent) and simulate a slippage ladder on real pump.fun buys.
 
@@ -25,8 +25,8 @@ private program; manual-like: ≤3 transactions, one per slot, no private progra
 through a shared router program or a popular fee account are flagged "router/terminal". The tolerance a buyer
 declared is read from the buy instruction (`min_tokens_out` or `max_sol_cost`) against a quote assumed 3 slots before
 the buy, and compared with the tolerance the buy actually needed. Buys that failed with a slippage error are priced
-from their fees. The method, every definition and the limits are written up in Turkish in
-[`docs/rapor-ikinci-olcum.md`](docs/rapor-ikinci-olcum.md) (three windows).
+from their fees. The method, every definition and the limits are written up in
+[`docs/report-second-measurement.md`](docs/report-second-measurement.md) (three windows).
 
 ## Layout
 
@@ -40,11 +40,11 @@ from their fees. The method, every definition and the limits are written up in T
 | `idl/` | **not included**: put `pump.json` and `pump_amm.json` here (see below) |
 | `data/` | everything downloaded or written (git-ignored) |
 | `results/` | the 22 Nov 2026 outputs, unchanged |
-| `docs/` | the two method reports, unchanged (Turkish) |
+| `docs/` | the method report of the measurement (translated from the Turkish original) |
 
 Old name → new name:
 
-| handoff package | here |
+| original measurement folder | here |
 |---|---|
 | `blkfetch3.mjs` | `fetch-blocks.mjs` |
 | `parse2.mjs`, `parse3.mjs` | `lib/parse.mjs` (merged) |
@@ -92,24 +92,24 @@ node tip-check.mjs --rows rows_W2.json --count 30    # priority fee / Jito tip o
 node sig-check.mjs --window W2 --count 40            # account activity per signer class
 ```
 
-`report.json` uses the same keys as `results/report-2026-11-22.json` (the original Turkish table labels), so a re-run
-can be compared key by key; `report-tables.md` has the same tables with English labels.
+`report.json` uses the same keys as `results/report-2026-11-22.json` (the table labels), so a re-run can be compared
+key by key; `report-tables.md` has the same tables and labels as `results/tables-2026-11-22.md`.
 
 ## Numbers → script
 
-Rows of README "Numbers → A". "Golden" = `results/tables-2026-11-22.md` (Turkish section names) and
+Rows of `docs/NUMBERS.md`, part A. "Golden" = `results/tables-2026-11-22.md` and
 `results/report-2026-11-22.json`.
 
 | README number | script → output | in the golden results |
 |---|---|---|
-| Manual-like $5–500: median typed 20.0%, needed 1.10%; 67.7% typed > 5×; 4,955 buys | `report.mjs`, Part 3 "k = 3 (main), needed floor 0.5%", row "manual ∩ 5–500 $" (n, declared median, needed median, > 5×); JSON `J3["k = 3 (ana), gereken tabanı %0,5\|elle ∩ 5–500 $"]` `n`, `dmed`, `rmed`, `r5` | yes: "İş 3 · k = 3 (ana)" table, row "elle ∩ 5–500 $" |
-| 26.8% of manual-like buys had no protection; 2,862 stable-price buys | `report.mjs`, Part 3 "Most frequent declared values", line "manual-like (n=2862)", bucket "100%" (declaration rounded to 100%; declarations above 100% are clipped to it) | yes: "En sık ilan değerleri", "elle-benzeri (n=2862): %100: 26.8%" (Markdown only, not in the JSON) |
-| Established tokens: single 1% try fills 97.4%; 52,373 buys, 1,211 pools; manual-like $5–500: 95.1%, 5,399 | `report.mjs`, Part 2 "(c) established ≥70 min, own amount", rows "all" and "manual ∩ 5–500 $", column "single 1%"; pools: Part 1 "(c)" row "all", n (venues); JSON `J2["(c) sıradan ≥70 dk, kendi tutarıyla\|tümü"].row[3]`, `…\|elle ∩ 5–500 $"].row[3]`, `J1["c\|hepsi"].nv` | yes |
-| Mode fill ranges; launch 27,403, established 52,373, most-traded 47,448, transition 6,306 buys; landing delay 2/4 | `report.mjs`, Part 1 tables per situation ("range (windows with n≥100)" rows, "all" n), combined CI table, landing-delay table; JSON `J1["<a\|b\|c\|d>\|<W>"]` | yes: "İş 1" tables |
-| 14.9% of ≥20% buys filled > 5% above the seen price (average 30.5%); typical difference ≈ 0; 27,878 wide, 20,891 tight | `report.mjs`, Part 3 "Truncation check" line and the matched-comparison table (median difference); JSON `J3.trunc` (`tailShare`, `tailMean`, `nW`, `nN`) | yes: "Budama kontrolü" line |
-| Buys through a trading app: 19.0% at exactly 20%, 30.1% unprotected; 9,602 stable-price buys | `report.mjs`, Part 3 stable-price distribution, row "router/terminal", column "±0.5pp @20%"; "Most frequent declared values", line "router/terminal", bucket "100%" | yes: rows "yönlendirici/terminal" (Markdown only) |
-| Failed slippage try: median $0.00041; manual-like median $0.016, p90 $0.56; 135,217 failed (manual-like 362) | `report.mjs`, Part 4 "Fee of a failed (slippage) buy", rows "all" and "manual-like", column "total fee $ median / p90" | yes: "İş 4" fee table (Markdown only) |
-| Priority fee is charged on a failed try, Jito tip is not; 35 transactions | `tip-check.mjs` output (`data/tip-check_<rows>.json`) | **no**: not in the golden tables; only described in `docs/rapor-ikinci-olcum.md` §5 |
+| Manual-like $5–500: median typed 20.0%, needed 1.10%; 67.7% typed > 5×; 4,955 buys | `report.mjs`, Part 3 "k = 3 (main), needed floor 0.5%", row "manual ∩ 5–500 $" (n, declared median, needed median, > 5×); JSON `J3["k = 3 (main), needed floor 0.5%\|manual ∩ 5–500 $"]` `n`, `dmed`, `rmed`, `r5` | yes: "Part 3 · k = 3 (main)" table, row "manual ∩ 5–500 $" |
+| 26.8% of manual-like buys had no protection; 2,862 stable-price buys | `report.mjs`, Part 3 "Most frequent declared values", line "manual-like (n=2862)", bucket "100%" (declaration rounded to 100%; declarations above 100% are clipped to it) | yes: "Most frequent declared values", "manual-like (n=2862): 100%: 26.8%" (Markdown only, not in the JSON) |
+| Established tokens: single 1% try fills 97.4%; 52,373 buys, 1,211 pools; manual-like $5–500: 95.1%, 5,399 | `report.mjs`, Part 2 "(c) established ≥70 min, own amount", rows "all" and "manual ∩ 5–500 $", column "single 1%"; pools: Part 1 "(c)" row "all", n (venues); JSON `J2["(c) established ≥70 min, own amount\|all"].row[3]`, `…\|manual ∩ 5–500 $"].row[3]`, `J1["c\|all"].nv` | yes |
+| Mode fill ranges; launch 27,403, established 52,373, most-traded 47,448, transition 6,306 buys; landing delay 2/4 | `report.mjs`, Part 1 tables per situation ("range (windows with n≥100)" rows, "all" n), combined CI table, landing-delay table; JSON `J1["<a\|b\|c\|d>\|<W>"]` | yes: "Part 1" tables |
+| 14.9% of ≥20% buys filled > 5% above the seen price (average 30.5%); typical difference ≈ 0; 27,878 wide, 20,891 tight | `report.mjs`, Part 3 "Truncation check" line and the matched-comparison table (median difference); JSON `J3.trunc` (`tailShare`, `tailMean`, `nW`, `nN`) | yes: "Truncation check" line |
+| Buys through a trading app: 19.0% at exactly 20%, 30.1% unprotected; 9,602 stable-price buys | `report.mjs`, Part 3 stable-price distribution, row "router/terminal", column "±0.5pp @20%"; "Most frequent declared values", line "router/terminal", bucket "100%" | yes: rows "router/terminal" (Markdown only) |
+| Failed slippage try: median $0.00041; manual-like median $0.016, p90 $0.56; 135,217 failed (manual-like 362) | `report.mjs`, Part 4 "Fee of a failed (slippage) buy", rows "all" and "manual-like", column "total fee $ median / p90" | yes: "Part 4" fee table (Markdown only) |
+| Priority fee is charged on a failed try, Jito tip is not; 35 transactions | `tip-check.mjs` output (`data/tip-check_<rows>.json`) | **no**: not in the golden tables; only described in `docs/report-second-measurement.md` §5 |
 | Team's own buys during event week | not produced by these scripts | – |
 
 Table B (Bitquery, arXiv) and C (settings screens) are external sources, not produced here. `report.mjs` prints the

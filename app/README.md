@@ -1,13 +1,14 @@
 # Rung Android app
 
-React Native + Expo **custom development build** (not Expo Go) that buys a
-pump.fun token through Rung on **devnet**, with one wallet approval through
-Mobile Wallet Adapter (MWA). Started from
+React Native + Expo app (a custom build, not Expo Go) that buys a pump.fun
+token through Rung with one wallet approval through Mobile Wallet Adapter
+(MWA). The network is chosen at build time (`EXPO_PUBLIC_CLUSTER`): devnet
+for development, mainnet for the released APK (v0.1.0). Started from
 [solana-mobile-expo-template](https://github.com/solana-mobile/solana-mobile-expo-template)
 v3.0.0 (commit `04cdd54`).
 
 Screens (`src/screens/`, one file each): buy, ladder (live), receipt, not
-bought (with retry), history. Two venues: a token still on its pump.fun
+bought (with retry), tokens (sell with the same ladder), history. Two venues: a token still on its pump.fun
 bonding curve, and a token whose curve is complete and that trades in its
 canonical PumpSwap pool (`client`'s `resolveVenue`; the token box says "On a
 pump.fun bonding curve" or "In a PumpSwap pool"). Logic (`src/flow/`): market and quote, plan and

@@ -29,3 +29,15 @@ export function ixJson(ix: TransactionInstruction) {
     accounts: ix.keys.map((k) => ({ pubkey: k.pubkey.toBase58(), is_signer: k.isSigner, is_writable: k.isWritable })),
   };
 }
+
+/**
+ * The program's IDL: the one a local build wrote (`target/idl/rung.json`) when there is one, otherwise the copy
+ * committed in `idl/rung.json`, so the tests also run in a clone that has not built the program.
+ */
+export function idlFile(): string {
+  try {
+    return repoFile("target/idl/rung.json");
+  } catch {
+    return repoFile("idl/rung.json");
+  }
+}

@@ -153,7 +153,7 @@
     ]
    ]
   },
-  "a|hepsi": {
+  "a|all": {
    "n": 27403,
    "nv": 705,
    "cells": [
@@ -357,7 +357,7 @@
     ]
    ]
   },
-  "b|hepsi": {
+  "b|all": {
    "n": 6306,
    "nv": 13,
    "cells": [
@@ -561,7 +561,7 @@
     ]
    ]
   },
-  "c|hepsi": {
+  "c|all": {
    "n": 52373,
    "nv": 1211,
    "cells": [
@@ -765,7 +765,7 @@
     ]
    ]
   },
-  "d|hepsi": {
+  "d|all": {
    "n": 47448,
    "nv": 30,
    "cells": [
@@ -818,7 +818,7 @@
   }
  },
  "J2": {
-  "Tüm durumlar, kendi tutarıyla|tümü": {
+  "All situations, own amount|all": {
    "n": 232770,
    "row": [
     0.9400910770288268,
@@ -829,7 +829,7 @@
     0.9804055505434549
    ]
   },
-  "Tüm durumlar, kendi tutarıyla|<5 $": {
+  "All situations, own amount|<5 $": {
    "n": 144648,
    "row": [
     0.9527127924340468,
@@ -840,7 +840,7 @@
     0.9793291300259941
    ]
   },
-  "Tüm durumlar, kendi tutarıyla|5–50 $": {
+  "All situations, own amount|5–50 $": {
    "n": 52790,
    "row": [
     0.9174086001136579,
@@ -851,7 +851,7 @@
     0.979200606175412
    ]
   },
-  "Tüm durumlar, kendi tutarıyla|50–500 $": {
+  "All situations, own amount|50–500 $": {
    "n": 35026,
    "row": [
     0.9224861531433792,
@@ -862,7 +862,7 @@
     0.9868668988751214
    ]
   },
-  "Tüm durumlar, kendi tutarıyla|>500 $": {
+  "All situations, own amount|>500 $": {
    "n": 306,
    "row": [
     0.9019607843137255,
@@ -873,7 +873,7 @@
     0.9575163398692811
    ]
   },
-  "Tüm durumlar, kendi tutarıyla|elle-benzeri": {
+  "All situations, own amount|manual-like": {
    "n": 74586,
    "row": [
     0.9592014587187944,
@@ -884,7 +884,7 @@
     0.9969565333976885
    ]
   },
-  "Tüm durumlar, kendi tutarıyla|bot-benzeri": {
+  "All situations, own amount|bot-like": {
    "n": 132951,
    "row": [
     0.9278079894096322,
@@ -895,7 +895,7 @@
     0.9690186610104474
    ]
   },
-  "Tüm durumlar, kendi tutarıyla|belirsiz": {
+  "All situations, own amount|ambiguous": {
    "n": 25233,
    "row": [
     0.9483216422938215,
@@ -906,7 +906,7 @@
     0.9914794118812666
    ]
   },
-  "Tüm durumlar, kendi tutarıyla|elle ∩ 5–500 $": {
+  "All situations, own amount|manual ∩ 5–500 $": {
    "n": 14976,
    "row": [
     0.9314236111111112,
@@ -917,7 +917,7 @@
     0.9879139957264957
    ]
   },
-  "Tüm durumlar, kendi tutarıyla|elle ∩ 5–500 $ ∩ yönlendiricisiz": {
+  "All situations, own amount|manual ∩ 5–500 $ ∩ no router": {
    "n": 9910,
    "row": [
     0.9674066599394551,
@@ -928,7 +928,7 @@
     0.9959636730575177
    ]
   },
-  "Tüm durumlar, kendi tutarıyla|elle ∩ 5–500 $ ∩ yönlendirici/terminal": {
+  "All situations, own amount|manual ∩ 5–500 $ ∩ router/terminal": {
    "n": 5066,
    "row": [
     0.8610343466245559,
@@ -939,7 +939,7 @@
     0.9721673904461113
    ]
   },
-  "Tüm durumlar, kendi tutarıyla|elle ∩ Jito ipucu var": {
+  "All situations, own amount|manual ∩ has Jito tip": {
    "n": 1064,
    "row": [
     0.9323308270676691,
@@ -950,7 +950,7 @@
     0.9699248120300752
    ]
   },
-  "Tüm durumlar, kendi tutarıyla|yönlendirici/terminal (tüm sınıflar)": {
+  "All situations, own amount|router/terminal (all classes)": {
    "n": 44846,
    "row": [
     0.8734335280738528,
@@ -961,7 +961,7 @@
     0.9574543995005129
    ]
   },
-  "Tüm durumlar, kendi tutarıyla|Lighthouse (Phantom koruması) var": {
+  "All situations, own amount|has Lighthouse (Phantom guard)": {
    "n": 1159,
    "row": [
     0.7454702329594478,
@@ -972,7 +972,7 @@
     0.9482312338222606
    ]
   },
-  "Tüm durumlar, kendi tutarıyla|bot ∩ 5–500 $": {
+  "All situations, own amount|bot ∩ 5–500 $": {
    "n": 56759,
    "row": [
     0.9100406983914445,
@@ -983,7 +983,7 @@
     0.9783822829859582
    ]
   },
-  "Tüm durumlar, X = 100 $ sabit (karşılaştırma)|tümü": {
+  "All situations, fixed X = 100 $ (comparison)|all": {
    "n": 232770,
    "row": [
     0.9411822829402414,
@@ -994,7 +994,7 @@
     0.9860248313786141
    ]
   },
-  "Tüm durumlar, X = 100 $ sabit (karşılaştırma)|<5 $": {
+  "All situations, fixed X = 100 $ (comparison)|<5 $": {
    "n": 144648,
    "row": [
     0.954240639345169,
@@ -1005,7 +1005,7 @@
     0.987383164647973
    ]
   },
-  "Tüm durumlar, X = 100 $ sabit (karşılaştırma)|5–50 $": {
+  "All situations, fixed X = 100 $ (comparison)|5–50 $": {
    "n": 52790,
    "row": [
     0.9180147755256678,
@@ -1016,7 +1016,7 @@
     0.9818336806213298
    ]
   },
-  "Tüm durumlar, X = 100 $ sabit (karşılaştırma)|50–500 $": {
+  "All situations, fixed X = 100 $ (comparison)|50–500 $": {
    "n": 35026,
    "row": [
     0.9225432535830526,
@@ -1027,7 +1027,7 @@
     0.9869810997544681
    ]
   },
-  "Tüm durumlar, X = 100 $ sabit (karşılaştırma)|>500 $": {
+  "All situations, fixed X = 100 $ (comparison)|>500 $": {
    "n": 306,
    "row": [
     0.8986928104575164,
@@ -1038,7 +1038,7 @@
     0.9575163398692811
    ]
   },
-  "Tüm durumlar, X = 100 $ sabit (karşılaştırma)|elle-benzeri": {
+  "All situations, fixed X = 100 $ (comparison)|manual-like": {
    "n": 74586,
    "row": [
     0.9593757541629796,
@@ -1049,7 +1049,7 @@
     0.9970906068162926
    ]
   },
-  "Tüm durumlar, X = 100 $ sabit (karşılaştırma)|bot-benzeri": {
+  "All situations, fixed X = 100 $ (comparison)|bot-like": {
    "n": 132951,
    "row": [
     0.9295454716399275,
@@ -1060,7 +1060,7 @@
     0.9785785740611203
    ]
   },
-  "Tüm durumlar, X = 100 $ sabit (karşılaştırma)|belirsiz": {
+  "All situations, fixed X = 100 $ (comparison)|ambiguous": {
    "n": 25233,
    "row": [
     0.9487179487179487,
@@ -1071,7 +1071,7 @@
     0.9925494392264098
    ]
   },
-  "Tüm durumlar, X = 100 $ sabit (karşılaştırma)|elle ∩ 5–500 $": {
+  "All situations, fixed X = 100 $ (comparison)|manual ∩ 5–500 $": {
    "n": 14976,
    "row": [
     0.9316239316239316,
@@ -1082,7 +1082,7 @@
     0.9880475427350427
    ]
   },
-  "Tüm durumlar, X = 100 $ sabit (karşılaştırma)|elle ∩ 5–500 $ ∩ yönlendiricisiz": {
+  "All situations, fixed X = 100 $ (comparison)|manual ∩ 5–500 $ ∩ no router": {
    "n": 9910,
    "row": [
     0.9675075681130172,
@@ -1093,7 +1093,7 @@
     0.9959636730575177
    ]
   },
-  "Tüm durumlar, X = 100 $ sabit (karşılaştırma)|elle ∩ 5–500 $ ∩ yönlendirici/terminal": {
+  "All situations, fixed X = 100 $ (comparison)|manual ∩ 5–500 $ ∩ router/terminal": {
    "n": 5066,
    "row": [
     0.8614291354125543,
@@ -1104,7 +1104,7 @@
     0.9725621792341097
    ]
   },
-  "Tüm durumlar, X = 100 $ sabit (karşılaştırma)|elle ∩ Jito ipucu var": {
+  "All situations, fixed X = 100 $ (comparison)|manual ∩ has Jito tip": {
    "n": 1064,
    "row": [
     0.9323308270676691,
@@ -1115,7 +1115,7 @@
     0.9718045112781954
    ]
   },
-  "Tüm durumlar, X = 100 $ sabit (karşılaştırma)|yönlendirici/terminal (tüm sınıflar)": {
+  "All situations, fixed X = 100 $ (comparison)|router/terminal (all classes)": {
    "n": 44846,
    "row": [
     0.8749944253668108,
@@ -1126,7 +1126,7 @@
     0.9676225304374972
    ]
   },
-  "Tüm durumlar, X = 100 $ sabit (karşılaştırma)|Lighthouse (Phantom koruması) var": {
+  "All situations, fixed X = 100 $ (comparison)|has Lighthouse (Phantom guard)": {
    "n": 1159,
    "row": [
     0.7489214840379638,
@@ -1137,7 +1137,7 @@
     0.9672131147540983
    ]
   },
-  "Tüm durumlar, X = 100 $ sabit (karşılaştırma)|bot ∩ 5–500 $": {
+  "All situations, fixed X = 100 $ (comparison)|bot ∩ 5–500 $": {
    "n": 56759,
    "row": [
     0.9105163938758611,
@@ -1148,7 +1148,7 @@
     0.9808312338131397
    ]
   },
-  "(a) açılış 2 dk, kendi tutarıyla|tümü": {
+  "(a) launch 2 min, own amount|all": {
    "n": 27403,
    "row": [
     0.8005327883808342,
@@ -1159,7 +1159,7 @@
     0.8694668466956172
    ]
   },
-  "(a) açılış 2 dk, kendi tutarıyla|<5 $": {
+  "(a) launch 2 min, own amount|<5 $": {
    "n": 16658,
    "row": [
     0.821347100492256,
@@ -1170,7 +1170,7 @@
     0.8616880778004562
    ]
   },
-  "(a) açılış 2 dk, kendi tutarıyla|5–50 $": {
+  "(a) launch 2 min, own amount|5–50 $": {
    "n": 8939,
    "row": [
     0.8002013648059068,
@@ -1181,7 +1181,7 @@
     0.8979751650072715
    ]
   },
-  "(a) açılış 2 dk, kendi tutarıyla|50–500 $": {
+  "(a) launch 2 min, own amount|50–500 $": {
    "n": 1774,
    "row": [
     0.6110484780157835,
@@ -1192,7 +1192,7 @@
     0.8032694475760992
    ]
   },
-  "(a) açılış 2 dk, kendi tutarıyla|>500 $": {
+  "(a) launch 2 min, own amount|>500 $": {
    "n": 32,
    "row": [
     0.5625,
@@ -1203,7 +1203,7 @@
     0.625
    ]
   },
-  "(a) açılış 2 dk, kendi tutarıyla|elle-benzeri": {
+  "(a) launch 2 min, own amount|manual-like": {
    "n": 1660,
    "row": [
     0.7939759036144578,
@@ -1214,7 +1214,7 @@
     0.9210843373493975
    ]
   },
-  "(a) açılış 2 dk, kendi tutarıyla|bot-benzeri": {
+  "(a) launch 2 min, own amount|bot-like": {
    "n": 23765,
    "row": [
     0.8032821375973069,
@@ -1225,7 +1225,7 @@
     0.8615190406059331
    ]
   },
-  "(a) açılış 2 dk, kendi tutarıyla|belirsiz": {
+  "(a) launch 2 min, own amount|ambiguous": {
    "n": 1978,
    "row": [
     0.7730030333670375,
@@ -1236,7 +1236,7 @@
     0.9216380182002022
    ]
   },
-  "(a) açılış 2 dk, kendi tutarıyla|elle ∩ 5–500 $": {
+  "(a) launch 2 min, own amount|manual ∩ 5–500 $": {
    "n": 983,
    "row": [
     0.7019328585961343,
@@ -1247,7 +1247,7 @@
     0.8799593082400814
    ]
   },
-  "(a) açılış 2 dk, kendi tutarıyla|elle ∩ 5–500 $ ∩ yönlendiricisiz": {
+  "(a) launch 2 min, own amount|manual ∩ 5–500 $ ∩ no router": {
    "n": 83,
    "row": [
     0.5180722891566265,
@@ -1258,7 +1258,7 @@
     0.6265060240963856
    ]
   },
-  "(a) açılış 2 dk, kendi tutarıyla|elle ∩ 5–500 $ ∩ yönlendirici/terminal": {
+  "(a) launch 2 min, own amount|manual ∩ 5–500 $ ∩ router/terminal": {
    "n": 900,
    "row": [
     0.7188888888888889,
@@ -1269,7 +1269,7 @@
     0.9033333333333333
    ]
   },
-  "(a) açılış 2 dk, kendi tutarıyla|elle ∩ Jito ipucu var": {
+  "(a) launch 2 min, own amount|manual ∩ has Jito tip": {
    "n": 92,
    "row": [
     0.5,
@@ -1280,7 +1280,7 @@
     0.6739130434782609
    ]
   },
-  "(a) açılış 2 dk, kendi tutarıyla|yönlendirici/terminal (tüm sınıflar)": {
+  "(a) launch 2 min, own amount|router/terminal (all classes)": {
    "n": 13653,
    "row": [
     0.7888376181059108,
@@ -1291,7 +1291,7 @@
     0.8873507653995459
    ]
   },
-  "(a) açılış 2 dk, kendi tutarıyla|Lighthouse (Phantom koruması) var": {
+  "(a) launch 2 min, own amount|has Lighthouse (Phantom guard)": {
    "n": 544,
    "row": [
     0.7573529411764706,
@@ -1302,7 +1302,7 @@
     0.9191176470588235
    ]
   },
-  "(a) açılış 2 dk, kendi tutarıyla|bot ∩ 5–500 $": {
+  "(a) launch 2 min, own amount|bot ∩ 5–500 $": {
    "n": 8460,
    "row": [
     0.7825059101654847,
@@ -1313,7 +1313,7 @@
     0.8778959810874705
    ]
   },
-  "(b) geçiş 5 dk, kendi tutarıyla|tümü": {
+  "(b) transition 5 min, own amount|all": {
    "n": 6306,
    "row": [
     0.9096098953377736,
@@ -1324,7 +1324,7 @@
     0.9893751982239137
    ]
   },
-  "(b) geçiş 5 dk, kendi tutarıyla|<5 $": {
+  "(b) transition 5 min, own amount|<5 $": {
    "n": 4947,
    "row": [
     0.9146957752173034,
@@ -1335,7 +1335,7 @@
     0.9876692945219325
    ]
   },
-  "(b) geçiş 5 dk, kendi tutarıyla|5–50 $": {
+  "(b) transition 5 min, own amount|5–50 $": {
    "n": 732,
    "row": [
     0.8715846994535519,
@@ -1346,7 +1346,7 @@
     0.9918032786885246
    ]
   },
-  "(b) geçiş 5 dk, kendi tutarıyla|50–500 $": {
+  "(b) transition 5 min, own amount|50–500 $": {
    "n": 577,
    "row": [
     0.9064124783362218,
@@ -1357,7 +1357,7 @@
     1
    ]
   },
-  "(b) geçiş 5 dk, kendi tutarıyla|>500 $": {
+  "(b) transition 5 min, own amount|>500 $": {
    "n": 50,
    "row": [
     1,
@@ -1368,7 +1368,7 @@
     1
    ]
   },
-  "(b) geçiş 5 dk, kendi tutarıyla|elle-benzeri": {
+  "(b) transition 5 min, own amount|manual-like": {
    "n": 2131,
    "row": [
     0.8324730173627405,
@@ -1379,7 +1379,7 @@
     0.998592210229939
    ]
   },
-  "(b) geçiş 5 dk, kendi tutarıyla|bot-benzeri": {
+  "(b) transition 5 min, own amount|bot-like": {
    "n": 3743,
    "row": [
     0.9607266898209992,
@@ -1390,7 +1390,7 @@
     0.9845044082286936
    ]
   },
-  "(b) geçiş 5 dk, kendi tutarıyla|belirsiz": {
+  "(b) transition 5 min, own amount|ambiguous": {
    "n": 432,
    "row": [
     0.8472222222222222,
@@ -1401,7 +1401,7 @@
     0.9861111111111112
    ]
   },
-  "(b) geçiş 5 dk, kendi tutarıyla|elle ∩ 5–500 $": {
+  "(b) transition 5 min, own amount|manual ∩ 5–500 $": {
    "n": 667,
    "row": [
     0.8950524737631185,
@@ -1412,7 +1412,7 @@
     1
    ]
   },
-  "(b) geçiş 5 dk, kendi tutarıyla|elle ∩ 5–500 $ ∩ yönlendiricisiz": {
+  "(b) transition 5 min, own amount|manual ∩ 5–500 $ ∩ no router": {
    "n": 562,
    "row": [
     0.8932384341637011,
@@ -1423,7 +1423,7 @@
     1
    ]
   },
-  "(b) geçiş 5 dk, kendi tutarıyla|elle ∩ 5–500 $ ∩ yönlendirici/terminal": {
+  "(b) transition 5 min, own amount|manual ∩ 5–500 $ ∩ router/terminal": {
    "n": 105,
    "row": [
     0.9047619047619048,
@@ -1434,7 +1434,7 @@
     1
    ]
   },
-  "(b) geçiş 5 dk, kendi tutarıyla|elle ∩ Jito ipucu var": {
+  "(b) transition 5 min, own amount|manual ∩ has Jito tip": {
    "n": 41,
    "row": [
     0.8292682926829268,
@@ -1445,7 +1445,7 @@
     1
    ]
   },
-  "(b) geçiş 5 dk, kendi tutarıyla|yönlendirici/terminal (tüm sınıflar)": {
+  "(b) transition 5 min, own amount|router/terminal (all classes)": {
    "n": 699,
    "row": [
     0.8340486409155937,
@@ -1456,7 +1456,7 @@
     0.9656652360515021
    ]
   },
-  "(b) geçiş 5 dk, kendi tutarıyla|Lighthouse (Phantom koruması) var": {
+  "(b) transition 5 min, own amount|has Lighthouse (Phantom guard)": {
    "n": 31,
    "row": [
     0.7096774193548387,
@@ -1467,7 +1467,7 @@
     1
    ]
   },
-  "(b) geçiş 5 dk, kendi tutarıyla|bot ∩ 5–500 $": {
+  "(b) transition 5 min, own amount|bot ∩ 5–500 $": {
    "n": 383,
    "row": [
     0.8825065274151436,
@@ -1478,7 +1478,7 @@
     0.9843342036553525
    ]
   },
-  "(c) sıradan ≥70 dk, kendi tutarıyla|tümü": {
+  "(c) established ≥70 min, own amount|all": {
    "n": 52373,
    "row": [
     0.9899375632482386,
@@ -1489,7 +1489,7 @@
     0.9985679644091421
    ]
   },
-  "(c) sıradan ≥70 dk, kendi tutarıyla|<5 $": {
+  "(c) established ≥70 min, own amount|<5 $": {
    "n": 38575,
    "row": [
     0.9966299416720674,
@@ -1500,7 +1500,7 @@
     0.9992482177576151
    ]
   },
-  "(c) sıradan ≥70 dk, kendi tutarıyla|5–50 $": {
+  "(c) established ≥70 min, own amount|5–50 $": {
    "n": 10536,
    "row": [
     0.9796886864085042,
@@ -1511,7 +1511,7 @@
     0.998955960516325
    ]
   },
-  "(c) sıradan ≥70 dk, kendi tutarıyla|50–500 $": {
+  "(c) established ≥70 min, own amount|50–500 $": {
    "n": 3156,
    "row": [
     0.9439163498098859,
@@ -1522,7 +1522,7 @@
     0.9889100126742713
    ]
   },
-  "(c) sıradan ≥70 dk, kendi tutarıyla|>500 $": {
+  "(c) established ≥70 min, own amount|>500 $": {
    "n": 106,
    "row": [
     0.9433962264150944,
@@ -1533,7 +1533,7 @@
     1
    ]
   },
-  "(c) sıradan ≥70 dk, kendi tutarıyla|elle-benzeri": {
+  "(c) established ≥70 min, own amount|manual-like": {
    "n": 16717,
    "row": [
     0.9891128791051026,
@@ -1544,7 +1544,7 @@
     0.9984446970150147
    ]
   },
-  "(c) sıradan ≥70 dk, kendi tutarıyla|bot-benzeri": {
+  "(c) established ≥70 min, own amount|bot-like": {
    "n": 28211,
    "row": [
     0.9913508914962249,
@@ -1555,7 +1555,7 @@
     0.9984757718620396
    ]
   },
-  "(c) sıradan ≥70 dk, kendi tutarıyla|belirsiz": {
+  "(c) established ≥70 min, own amount|ambiguous": {
    "n": 7445,
    "row": [
     0.986433848220282,
@@ -1566,7 +1566,7 @@
     0.9991940899932841
    ]
   },
-  "(c) sıradan ≥70 dk, kendi tutarıyla|elle ∩ 5–500 $": {
+  "(c) established ≥70 min, own amount|manual ∩ 5–500 $": {
    "n": 5399,
    "row": [
     0.9736988331172439,
@@ -1577,7 +1577,7 @@
     0.9951842933876643
    ]
   },
-  "(c) sıradan ≥70 dk, kendi tutarıyla|elle ∩ 5–500 $ ∩ yönlendiricisiz": {
+  "(c) established ≥70 min, own amount|manual ∩ 5–500 $ ∩ no router": {
    "n": 3986,
    "row": [
     0.9892122428499749,
@@ -1588,7 +1588,7 @@
     0.9989964877069744
    ]
   },
-  "(c) sıradan ≥70 dk, kendi tutarıyla|elle ∩ 5–500 $ ∩ yönlendirici/terminal": {
+  "(c) established ≥70 min, own amount|manual ∩ 5–500 $ ∩ router/terminal": {
    "n": 1413,
    "row": [
     0.9299363057324841,
@@ -1599,7 +1599,7 @@
     0.9844302901627743
    ]
   },
-  "(c) sıradan ≥70 dk, kendi tutarıyla|elle ∩ Jito ipucu var": {
+  "(c) established ≥70 min, own amount|manual ∩ has Jito tip": {
    "n": 471,
    "row": [
     0.9893842887473461,
@@ -1610,7 +1610,7 @@
     0.9978768577494692
    ]
   },
-  "(c) sıradan ≥70 dk, kendi tutarıyla|yönlendirici/terminal (tüm sınıflar)": {
+  "(c) established ≥70 min, own amount|router/terminal (all classes)": {
    "n": 6678,
    "row": [
     0.9607666966157532,
@@ -1621,7 +1621,7 @@
     0.9935609463911351
    ]
   },
-  "(c) sıradan ≥70 dk, kendi tutarıyla|Lighthouse (Phantom koruması) var": {
+  "(c) established ≥70 min, own amount|has Lighthouse (Phantom guard)": {
    "n": 111,
    "row": [
     0.6936936936936937,
@@ -1632,7 +1632,7 @@
     1
    ]
   },
-  "(c) sıradan ≥70 dk, kendi tutarıyla|bot ∩ 5–500 $": {
+  "(c) established ≥70 min, own amount|bot ∩ 5–500 $": {
    "n": 5885,
    "row": [
     0.9714528462192014,
@@ -1643,7 +1643,7 @@
     0.9976210705182668
    ]
   },
-  "(d) üst-10 hacim, kendi tutarıyla|tümü": {
+  "(d) top-10 volume, own amount|all": {
    "n": 47448,
    "row": [
     0.9150016860563143,
@@ -1654,7 +1654,7 @@
     0.9984614736132187
    ]
   },
-  "(d) üst-10 hacim, kendi tutarıyla|<5 $": {
+  "(d) top-10 volume, own amount|<5 $": {
    "n": 18732,
    "row": [
     0.9002775998291693,
@@ -1665,7 +1665,7 @@
     0.9986653854366859
    ]
   },
-  "(d) üst-10 hacim, kendi tutarıyla|5–50 $": {
+  "(d) top-10 volume, own amount|5–50 $": {
    "n": 13366,
    "row": [
     0.9144096962442017,
@@ -1676,7 +1676,7 @@
     0.9977554990273829
    ]
   },
-  "(d) üst-10 hacim, kendi tutarıyla|50–500 $": {
+  "(d) top-10 volume, own amount|50–500 $": {
    "n": 15245,
    "row": [
     0.9332240078714332,
@@ -1687,7 +1687,7 @@
     0.9988192850114792
    ]
   },
-  "(d) üst-10 hacim, kendi tutarıyla|>500 $": {
+  "(d) top-10 volume, own amount|>500 $": {
    "n": 105,
    "row": [
     0.9714285714285714,
@@ -1698,7 +1698,7 @@
     1
    ]
   },
-  "(d) üst-10 hacim, kendi tutarıyla|elle-benzeri": {
+  "(d) top-10 volume, own amount|manual-like": {
    "n": 16587,
    "row": [
     0.9078193766202448,
@@ -1709,7 +1709,7 @@
     0.9990956773376741
    ]
   },
-  "(d) üst-10 hacim, kendi tutarıyla|bot-benzeri": {
+  "(d) top-10 volume, own amount|bot-like": {
    "n": 25616,
    "row": [
     0.9167707682698314,
@@ -1720,7 +1720,7 @@
     0.9982432854465959
    ]
   },
-  "(d) üst-10 hacim, kendi tutarıyla|belirsiz": {
+  "(d) top-10 volume, own amount|ambiguous": {
    "n": 5245,
    "row": [
     0.9290753098188751,
@@ -1731,7 +1731,7 @@
     0.9975214489990467
    ]
   },
-  "(d) üst-10 hacim, kendi tutarıyla|elle ∩ 5–500 $": {
+  "(d) top-10 volume, own amount|manual ∩ 5–500 $": {
    "n": 2650,
    "row": [
     0.9249056603773584,
@@ -1742,7 +1742,7 @@
     0.999245283018868
    ]
   },
-  "(d) üst-10 hacim, kendi tutarıyla|elle ∩ 5–500 $ ∩ yönlendiricisiz": {
+  "(d) top-10 volume, own amount|manual ∩ 5–500 $ ∩ no router": {
    "n": 1956,
    "row": [
     0.9330265848670757,
@@ -1753,7 +1753,7 @@
     1
    ]
   },
-  "(d) üst-10 hacim, kendi tutarıyla|elle ∩ 5–500 $ ∩ yönlendirici/terminal": {
+  "(d) top-10 volume, own amount|manual ∩ 5–500 $ ∩ router/terminal": {
    "n": 694,
    "row": [
     0.9020172910662824,
@@ -1764,7 +1764,7 @@
     0.9971181556195965
    ]
   },
-  "(d) üst-10 hacim, kendi tutarıyla|elle ∩ Jito ipucu var": {
+  "(d) top-10 volume, own amount|manual ∩ has Jito tip": {
    "n": 323,
    "row": [
     0.978328173374613,
@@ -1775,7 +1775,7 @@
     0.9969040247678018
    ]
   },
-  "(d) üst-10 hacim, kendi tutarıyla|yönlendirici/terminal (tüm sınıflar)": {
+  "(d) top-10 volume, own amount|router/terminal (all classes)": {
    "n": 6223,
    "row": [
     0.8786758798007392,
@@ -1786,7 +1786,7 @@
     0.993893620440302
    ]
   },
-  "(d) üst-10 hacim, kendi tutarıyla|Lighthouse (Phantom koruması) var": {
+  "(d) top-10 volume, own amount|has Lighthouse (Phantom guard)": {
    "n": 134,
    "row": [
     0.6268656716417911,
@@ -1797,7 +1797,7 @@
     0.9626865671641791
    ]
   },
-  "(d) üst-10 hacim, kendi tutarıyla|bot ∩ 5–500 $": {
+  "(d) top-10 volume, own amount|bot ∩ 5–500 $": {
    "n": 21980,
    "row": [
     0.9213375796178344,
@@ -1811,8 +1811,8 @@
  },
  "J2d": [
   {
-   "lbl": "tüm durumlar",
-   "mn": "1-2-3 (kendi tutarı)",
+   "lbl": "all situations",
+   "mn": "1-2-3 (own amount)",
    "sub": 0.9314236111111112,
    "all": 0.9400910770288268,
    "diff": -0.008667465917715611,
@@ -1823,8 +1823,8 @@
    "hi": 0.004204282187826314
   },
   {
-   "lbl": "tüm durumlar",
-   "mn": "2-3-5 (kendi tutarı)",
+   "lbl": "all situations",
+   "mn": "2-3-5 (own amount)",
    "sub": 0.9559962606837606,
    "all": 0.9579499076341453,
    "diff": -0.001953646950384691,
@@ -1835,8 +1835,8 @@
    "hi": 0.0071789526633763145
   },
   {
-   "lbl": "tüm durumlar",
-   "mn": "tek %1",
+   "lbl": "all situations",
+   "mn": "single 1%",
    "sub": 0.8601095085470085,
    "all": 0.8612450057997164,
    "diff": -0.0011354972527078955,
@@ -1847,7 +1847,7 @@
    "hi": 0.02234847846681931
   },
   {
-   "lbl": "tüm durumlar",
+   "lbl": "all situations",
    "mn": "1-2-3 (100 $)",
    "sub": 0.9316239316239316,
    "all": 0.9411822829402414,
@@ -1859,7 +1859,7 @@
    "hi": 0.003157584148713255
   },
   {
-   "lbl": "tüm durumlar",
+   "lbl": "all situations",
    "mn": "2-3-5 (100 $)",
    "sub": 0.9565304487179487,
    "all": 0.9594406495682434,
@@ -1871,8 +1871,8 @@
    "hi": 0.006208933918076753
   },
   {
-   "lbl": "tüm durumlar",
-   "mn": "tek %1 (100 $)",
+   "lbl": "all situations",
+   "mn": "single 1% (100 $)",
    "sub": 0.8605101495726496,
    "all": 0.8625596081969326,
    "diff": -0.0020494586242829627,
@@ -1883,8 +1883,8 @@
    "hi": 0.021658218737973356
   },
   {
-   "lbl": "(a) açılış 2 dk",
-   "mn": "1-2-3 (kendi tutarı)",
+   "lbl": "(a) launch 2 min",
+   "mn": "1-2-3 (own amount)",
    "sub": 0.7019328585961343,
    "all": 0.8005327883808342,
    "diff": -0.09859992978469989,
@@ -1895,8 +1895,8 @@
    "hi": -0.05763646775186104
   },
   {
-   "lbl": "(a) açılış 2 dk",
-   "mn": "2-3-5 (kendi tutarı)",
+   "lbl": "(a) launch 2 min",
+   "mn": "2-3-5 (own amount)",
    "sub": 0.7477110885045778,
    "all": 0.8195817976134,
    "diff": -0.0718707091088222,
@@ -1907,8 +1907,8 @@
    "hi": -0.02761031385885304
   },
   {
-   "lbl": "(a) açılış 2 dk",
-   "mn": "tek %1",
+   "lbl": "(a) launch 2 min",
+   "mn": "single 1%",
    "sub": 0.503560528992879,
    "all": 0.6305513994818086,
    "diff": -0.12699087048892965,
@@ -1919,7 +1919,7 @@
    "hi": -0.07733395675888632
   },
   {
-   "lbl": "(a) açılış 2 dk",
+   "lbl": "(a) launch 2 min",
    "mn": "1-2-3 (100 $)",
    "sub": 0.7029501525940997,
    "all": 0.8055322409955115,
@@ -1931,7 +1931,7 @@
    "hi": -0.06097364166011543
   },
   {
-   "lbl": "(a) açılış 2 dk",
+   "lbl": "(a) launch 2 min",
    "mn": "2-3-5 (100 $)",
    "sub": 0.7487283825025433,
    "all": 0.8273911615516549,
@@ -1943,8 +1943,8 @@
    "hi": -0.03572737356596811
   },
   {
-   "lbl": "(a) açılış 2 dk",
-   "mn": "tek %1 (100 $)",
+   "lbl": "(a) launch 2 min",
+   "mn": "single 1% (100 $)",
    "sub": 0.5045778229908443,
    "all": 0.6349304820640076,
    "diff": -0.1303526590731633,
@@ -1955,8 +1955,8 @@
    "hi": -0.08185677400192048
   },
   {
-   "lbl": "(b) geçiş 5 dk",
-   "mn": "1-2-3 (kendi tutarı)",
+   "lbl": "(b) transition 5 min",
+   "mn": "1-2-3 (own amount)",
    "sub": 0.8950524737631185,
    "all": 0.9096098953377736,
    "diff": -0.014557421574655116,
@@ -1967,8 +1967,8 @@
    "hi": 0.07943629929221441
   },
   {
-   "lbl": "(b) geçiş 5 dk",
-   "mn": "2-3-5 (kendi tutarı)",
+   "lbl": "(b) transition 5 min",
+   "mn": "2-3-5 (own amount)",
    "sub": 0.9580209895052474,
    "all": 0.9500475737392959,
    "diff": 0.007973415765951453,
@@ -1979,8 +1979,8 @@
    "hi": 0.07094280111704321
   },
   {
-   "lbl": "(b) geçiş 5 dk",
-   "mn": "tek %1",
+   "lbl": "(b) transition 5 min",
+   "mn": "single 1%",
    "sub": 0.7061469265367316,
    "all": 0.7603869330796067,
    "diff": -0.054240006542875085,
@@ -1991,7 +1991,7 @@
    "hi": 0.13471495193680405
   },
   {
-   "lbl": "(b) geçiş 5 dk",
+   "lbl": "(b) transition 5 min",
    "mn": "1-2-3 (100 $)",
    "sub": 0.8950524737631185,
    "all": 0.9108785283856644,
@@ -2003,7 +2003,7 @@
    "hi": 0.07526576266672591
   },
   {
-   "lbl": "(b) geçiş 5 dk",
+   "lbl": "(b) transition 5 min",
    "mn": "2-3-5 (100 $)",
    "sub": 0.9580209895052474,
    "all": 0.9522676815731049,
@@ -2015,8 +2015,8 @@
    "hi": 0.0631245836109261
   },
   {
-   "lbl": "(b) geçiş 5 dk",
-   "mn": "tek %1 (100 $)",
+   "lbl": "(b) transition 5 min",
+   "mn": "single 1% (100 $)",
    "sub": 0.7061469265367316,
    "all": 0.761814145258484,
    "diff": -0.0556672187217524,
@@ -2027,8 +2027,8 @@
    "hi": 0.1319452081576793
   },
   {
-   "lbl": "(c) sıradan ≥70 dk",
-   "mn": "1-2-3 (kendi tutarı)",
+   "lbl": "(c) established ≥70 min",
+   "mn": "1-2-3 (own amount)",
    "sub": 0.9736988331172439,
    "all": 0.9899375632482386,
    "diff": -0.01623873013099464,
@@ -2039,8 +2039,8 @@
    "hi": -0.00915284422722551
   },
   {
-   "lbl": "(c) sıradan ≥70 dk",
-   "mn": "2-3-5 (kendi tutarı)",
+   "lbl": "(c) established ≥70 min",
+   "mn": "2-3-5 (own amount)",
    "sub": 0.9837006853120949,
    "all": 0.994367326675959,
    "diff": -0.010666641363864082,
@@ -2051,8 +2051,8 @@
    "hi": -0.005285752982857828
   },
   {
-   "lbl": "(c) sıradan ≥70 dk",
-   "mn": "tek %1",
+   "lbl": "(c) established ≥70 min",
+   "mn": "single 1%",
    "sub": 0.9511020559362845,
    "all": 0.9744524850590953,
    "diff": -0.023350429122810823,
@@ -2063,7 +2063,7 @@
    "hi": -0.013167171885836604
   },
   {
-   "lbl": "(c) sıradan ≥70 dk",
+   "lbl": "(c) established ≥70 min",
    "mn": "1-2-3 (100 $)",
    "sub": 0.9738840526023338,
    "all": 0.9900712199033853,
@@ -2075,7 +2075,7 @@
    "hi": -0.009283412010557601
   },
   {
-   "lbl": "(c) sıradan ≥70 dk",
+   "lbl": "(c) established ≥70 min",
    "mn": "2-3-5 (100 $)",
    "sub": 0.9842563437673644,
    "all": 0.9945009833311057,
@@ -2087,8 +2087,8 @@
    "hi": -0.004762247149814325
   },
   {
-   "lbl": "(c) sıradan ≥70 dk",
-   "mn": "tek %1 (100 $)",
+   "lbl": "(c) established ≥70 min",
+   "mn": "single 1% (100 $)",
    "sub": 0.9514724949064641,
    "all": 0.9747007045615107,
    "diff": -0.023228209655046572,
@@ -2099,8 +2099,8 @@
    "hi": -0.013271699635920231
   },
   {
-   "lbl": "(d) üst-10 hacim",
-   "mn": "1-2-3 (kendi tutarı)",
+   "lbl": "(d) top-10 volume",
+   "mn": "1-2-3 (own amount)",
    "sub": 0.9249056603773584,
    "all": 0.9150016860563143,
    "diff": 0.009903974321044173,
@@ -2111,8 +2111,8 @@
    "hi": 0.05500109139212728
   },
   {
-   "lbl": "(d) üst-10 hacim",
-   "mn": "2-3-5 (kendi tutarı)",
+   "lbl": "(d) top-10 volume",
+   "mn": "2-3-5 (own amount)",
    "sub": 0.9664150943396227,
    "all": 0.9595346484572584,
    "diff": 0.00688044588236425,
@@ -2123,8 +2123,8 @@
    "hi": 0.029701250551031344
   },
   {
-   "lbl": "(d) üst-10 hacim",
-   "mn": "tek %1",
+   "lbl": "(d) top-10 volume",
+   "mn": "single 1%",
    "sub": 0.7969811320754717,
    "all": 0.7844798516270444,
    "diff": 0.012501280448427354,
@@ -2135,7 +2135,7 @@
    "hi": 0.11067490207893949
   },
   {
-   "lbl": "(d) üst-10 hacim",
+   "lbl": "(d) top-10 volume",
    "mn": "1-2-3 (100 $)",
    "sub": 0.9252830188679245,
    "all": 0.9154653515427416,
@@ -2147,7 +2147,7 @@
    "hi": 0.05455649264528861
   },
   {
-   "lbl": "(d) üst-10 hacim",
+   "lbl": "(d) top-10 volume",
    "mn": "2-3-5 (100 $)",
    "sub": 0.9671698113207547,
    "all": 0.9598929354240432,
@@ -2159,8 +2159,8 @@
    "hi": 0.030050570903948137
   },
   {
-   "lbl": "(d) üst-10 hacim",
-   "mn": "tek %1 (100 $)",
+   "lbl": "(d) top-10 volume",
+   "mn": "single 1% (100 $)",
    "sub": 0.7973584905660377,
    "all": 0.7851542741527567,
    "diff": 0.012204216413280955,
@@ -2172,7 +2172,7 @@
   }
  ],
  "J3": {
-  "k = 3 (ana), gereken tabanı %0,5|tümü": {
+  "k = 3 (main), needed floor 0.5%|all": {
    "n": 71873,
    "dmed": 0.10217371679735199,
    "dq1": 0.024293710897903997,
@@ -2186,7 +2186,7 @@
    "r5": 0.567807104197682,
    "r10": 0.4345303521489294
   },
-  "k = 3 (ana), gereken tabanı %0,5|(a) açılış 2 dk": {
+  "k = 3 (main), needed floor 0.5%|(a) launch 2 min": {
    "n": 23693,
    "dmed": 0.05522698911382373,
    "dq1": 3.952393967665557e-14,
@@ -2200,7 +2200,7 @@
    "r5": 0.3486683830667286,
    "r10": 0.3135947326214494
   },
-  "k = 3 (ana), gereken tabanı %0,5|(b) geçiş 5 dk": {
+  "k = 3 (main), needed floor 0.5%|(b) transition 5 min": {
    "n": 61,
    "dmed": 0.9973090333643317,
    "dq1": 0.009012912317154953,
@@ -2214,7 +2214,7 @@
    "r5": 0.6721311475409836,
    "r10": 0.6229508196721312
   },
-  "k = 3 (ana), gereken tabanı %0,5|(c) sıradan ≥70 dk": {
+  "k = 3 (main), needed floor 0.5%|(c) established ≥70 min": {
    "n": 32231,
    "dmed": 0.10287847842614473,
    "dq1": 0.06019646526768141,
@@ -2228,7 +2228,7 @@
    "r5": 0.7449660264962303,
    "r10": 0.4953926344202786
   },
-  "k = 3 (ana), gereken tabanı %0,5|(d) üst-10 hacim": {
+  "k = 3 (main), needed floor 0.5%|(d) top-10 volume": {
    "n": 624,
    "dmed": 0.10841205304056023,
    "dq1": 0.10833501280553703,
@@ -2242,7 +2242,7 @@
    "r5": 0.9663461538461539,
    "r10": 0.8669871794871795
   },
-  "k = 3 (ana), gereken tabanı %0,5|exact-in (min_out)": {
+  "k = 3 (main), needed floor 0.5%|exact-in (min_out)": {
    "n": 34894,
    "dmed": 0.2205058610581423,
    "dq1": 0.17796790389014094,
@@ -2256,7 +2256,7 @@
    "r5": 0.7834011577921706,
    "r10": 0.5436751303949103
   },
-  "k = 3 (ana), gereken tabanı %0,5|max_cost tipi": {
+  "k = 3 (main), needed floor 0.5%|max_cost type": {
    "n": 36979,
    "dmed": 0.051408770468670095,
    "dq1": 2.0672352718520415e-13,
@@ -2270,7 +2270,7 @@
    "r5": 0.3643689661699884,
    "r10": 0.3315395224316504
   },
-  "k = 3 (ana), gereken tabanı %0,5|elle-benzeri": {
+  "k = 3 (main), needed floor 0.5%|manual-like": {
    "n": 14660,
    "dmed": 0.10821342198341122,
    "dq1": 0.05484821511548732,
@@ -2284,7 +2284,7 @@
    "r5": 0.5599590723055935,
    "r10": 0.3765347885402456
   },
-  "k = 3 (ana), gereken tabanı %0,5|bot-benzeri": {
+  "k = 3 (main), needed floor 0.5%|bot-like": {
    "n": 48993,
    "dmed": 0.10135353456452689,
    "dq1": 3.821387650759789e-13,
@@ -2298,7 +2298,7 @@
    "r5": 0.5252382993488866,
    "r10": 0.43755230339028023
   },
-  "k = 3 (ana), gereken tabanı %0,5|elle ∩ 5–500 $": {
+  "k = 3 (main), needed floor 0.5%|manual ∩ 5–500 $": {
    "n": 4955,
    "dmed": 0.20000000060894707,
    "dq1": 0.07811149954530672,
@@ -2312,7 +2312,7 @@
    "r5": 0.6774974772956609,
    "r10": 0.5313824419778002
   },
-  "k = 3 (ana), gereken tabanı %0,5|yönlendirici/terminal": {
+  "k = 3 (main), needed floor 0.5%|router/terminal": {
    "n": 25054,
    "dmed": 0.22916042635700662,
    "dq1": 0.09728392887328141,
@@ -2326,7 +2326,7 @@
    "r5": 0.6867965195178415,
    "r10": 0.6081663606609723
   },
-  "k = 3 (ana), gereken tabanı %0,5|yönlendiricisiz": {
+  "k = 3 (main), needed floor 0.5%|no router": {
    "n": 46819,
    "dmed": 0.0746910629661055,
    "dq1": 1.8982593275040927e-12,
@@ -2340,7 +2340,7 @@
    "r5": 0.504132937482646,
    "r10": 0.34161344753198486
   },
-  "k = 3 (ana), gereken tabanı %0,5|<5 $": {
+  "k = 3 (main), needed floor 0.5%|<5 $": {
    "n": 48277,
    "dmed": 0.10170508476562867,
    "dq1": 0.02141485988965286,
@@ -2354,7 +2354,7 @@
    "r5": 0.5700022785177207,
    "r10": 0.42160863351078154
   },
-  "k = 3 (ana), gereken tabanı %0,5|5–50 $": {
+  "k = 3 (main), needed floor 0.5%|5–50 $": {
    "n": 18938,
    "dmed": 0.10170588507168365,
    "dq1": 0.03006071583302128,
@@ -2368,7 +2368,7 @@
    "r5": 0.5343753300242898,
    "r10": 0.43853627626993347
   },
-  "k = 3 (ana), gereken tabanı %0,5|50–500 $": {
+  "k = 3 (main), needed floor 0.5%|50–500 $": {
    "n": 4555,
    "dmed": 0.21865819829661925,
    "dq1": 0.10170482065439335,
@@ -2382,7 +2382,7 @@
    "r5": 0.6812294182217343,
    "r10": 0.550384193194292
   },
-  "k = 3 (ana), gereken tabanı %0,5|>500 $": {
+  "k = 3 (main), needed floor 0.5%|>500 $": {
    "n": 103,
    "dmed": 0.10843214521430455,
    "dq1": 0.054656363871802616,
@@ -2396,7 +2396,7 @@
    "r5": 0.6699029126213593,
    "r10": 0.6310679611650486
   },
-  "k = 3, gereken tabanı %1 (daha ihtiyatlı)|tümü": {
+  "k = 3, needed floor 1% (more conservative)|all": {
    "n": 71873,
    "dmed": 0.10217371679735199,
    "dq1": 0.024293710897903997,
@@ -2410,7 +2410,7 @@
    "r5": 0.556258956770971,
    "r10": 0.3754956659663573
   },
-  "k = 3, gereken tabanı %1 (daha ihtiyatlı)|(a) açılış 2 dk": {
+  "k = 3, needed floor 1% (more conservative)|(a) launch 2 min": {
    "n": 23693,
    "dmed": 0.05522698911382373,
    "dq1": 3.952393967665557e-14,
@@ -2424,7 +2424,7 @@
    "r5": 0.33541552357236315,
    "r10": 0.294010889292196
   },
-  "k = 3, gereken tabanı %1 (daha ihtiyatlı)|(b) geçiş 5 dk": {
+  "k = 3, needed floor 1% (more conservative)|(b) transition 5 min": {
    "n": 61,
    "dmed": 0.9973090333643317,
    "dq1": 0.009012912317154953,
@@ -2438,7 +2438,7 @@
    "r5": 0.6721311475409836,
    "r10": 0.6229508196721312
   },
-  "k = 3, gereken tabanı %1 (daha ihtiyatlı)|(c) sıradan ≥70 dk": {
+  "k = 3, needed floor 1% (more conservative)|(c) established ≥70 min": {
    "n": 32231,
    "dmed": 0.10287847842614473,
    "dq1": 0.06019646526768141,
@@ -2452,7 +2452,7 @@
    "r5": 0.7366820762619838,
    "r10": 0.3996773292792653
   },
-  "k = 3, gereken tabanı %1 (daha ihtiyatlı)|(d) üst-10 hacim": {
+  "k = 3, needed floor 1% (more conservative)|(d) top-10 volume": {
    "n": 624,
    "dmed": 0.10841205304056023,
    "dq1": 0.10833501280553703,
@@ -2466,7 +2466,7 @@
    "r5": 0.9663461538461539,
    "r10": 0.8621794871794872
   },
-  "k = 3, gereken tabanı %1 (daha ihtiyatlı)|exact-in (min_out)": {
+  "k = 3, needed floor 1% (more conservative)|exact-in (min_out)": {
    "n": 34894,
    "dmed": 0.2205058610581423,
    "dq1": 0.17796790389014094,
@@ -2480,7 +2480,7 @@
    "r5": 0.7680403507766378,
    "r10": 0.4992548862268585
   },
-  "k = 2 (kotasyon 2 slot önce)|tümü": {
+  "k = 2 (quote 2 slots earlier)|all": {
    "n": 71873,
    "dmed": 0.10155289523886046,
    "dq1": 0.004071491591248533,
@@ -2494,7 +2494,7 @@
    "r5": 0.5771847564453968,
    "r10": 0.4459950189918328
   },
-  "k = 2 (kotasyon 2 slot önce)|(a) açılış 2 dk": {
+  "k = 2 (quote 2 slots earlier)|(a) launch 2 min": {
    "n": 23693,
    "dmed": 2.220890138460163e-12,
    "dq1": 5.972999872483342e-14,
@@ -2508,7 +2508,7 @@
    "r5": 0.36964504283965727,
    "r10": 0.3380745367830161
   },
-  "k = 2 (kotasyon 2 slot önce)|(b) geçiş 5 dk": {
+  "k = 2 (quote 2 slots earlier)|(b) transition 5 min": {
    "n": 61,
    "dmed": 0.9973090333643317,
    "dq1": 0.009012912317154953,
@@ -2522,7 +2522,7 @@
    "r5": 0.6885245901639344,
    "r10": 0.6557377049180327
   },
-  "k = 2 (kotasyon 2 slot önce)|(c) sıradan ≥70 dk": {
+  "k = 2 (quote 2 slots earlier)|(c) established ≥70 min": {
    "n": 32231,
    "dmed": 0.10287844434361837,
    "dq1": 0.06019562176913085,
@@ -2536,7 +2536,7 @@
    "r5": 0.7451832087121094,
    "r10": 0.4953926344202786
   },
-  "k = 2 (kotasyon 2 slot önce)|(d) üst-10 hacim": {
+  "k = 2 (quote 2 slots earlier)|(d) top-10 volume": {
    "n": 624,
    "dmed": 0.10839980826631268,
    "dq1": 0.10832208188365655,
@@ -2550,7 +2550,7 @@
    "r5": 0.9823717948717948,
    "r10": 0.9150641025641025
   },
-  "k = 2 (kotasyon 2 slot önce)|exact-in (min_out)": {
+  "k = 2 (quote 2 slots earlier)|exact-in (min_out)": {
    "n": 34894,
    "dmed": 0.22049813379754069,
    "dq1": 0.17894316361590934,
@@ -2564,7 +2564,7 @@
    "r5": 0.8003954834642059,
    "r10": 0.5658565942568923
   },
-  "k = 4 (kotasyon 4 slot önce)|tümü": {
+  "k = 4 (quote 4 slots earlier)|all": {
    "n": 71873,
    "dmed": 0.10357435624000288,
    "dq1": 0.03349820440638762,
@@ -2578,7 +2578,7 @@
    "r5": 0.5599599293197723,
    "r10": 0.4237196165458517
   },
-  "k = 4 (kotasyon 4 slot önce)|(a) açılış 2 dk": {
+  "k = 4 (quote 4 slots earlier)|(a) launch 2 min": {
    "n": 23693,
    "dmed": 0.1058858096842259,
    "dq1": 0,
@@ -2592,7 +2592,7 @@
    "r5": 0.33030852994555354,
    "r10": 0.29236483349512515
   },
-  "k = 4 (kotasyon 4 slot önce)|(b) geçiş 5 dk": {
+  "k = 4 (quote 4 slots earlier)|(b) transition 5 min": {
    "n": 61,
    "dmed": 0.9973090333643317,
    "dq1": 0,
@@ -2606,7 +2606,7 @@
    "r5": 0.6065573770491803,
    "r10": 0.5573770491803278
   },
-  "k = 4 (kotasyon 4 slot önce)|(c) sıradan ≥70 dk": {
+  "k = 4 (quote 4 slots earlier)|(c) established ≥70 min": {
    "n": 32231,
    "dmed": 0.10287805036765163,
    "dq1": 0.0600267675577959,
@@ -2620,7 +2620,7 @@
    "r5": 0.7446557661878316,
    "r10": 0.49514442617355964
   },
-  "k = 4 (kotasyon 4 slot önce)|(d) üst-10 hacim": {
+  "k = 4 (quote 4 slots earlier)|(d) top-10 volume": {
    "n": 624,
    "dmed": 0.10843474482039184,
    "dq1": 0.10834267611324311,
@@ -2634,7 +2634,7 @@
    "r5": 0.9631410256410257,
    "r10": 0.8285256410256411
   },
-  "k = 4 (kotasyon 4 slot önce)|exact-in (min_out)": {
+  "k = 4 (quote 4 slots earlier)|exact-in (min_out)": {
    "n": 34894,
    "dmed": 0.22050769218332567,
    "dq1": 0.16550394660458057,
@@ -2656,7 +2656,7 @@
   }
  },
  "MT": {
-  "o3|3|tümü": {
+  "o3|3|all": {
    "pairs": 2129,
    "obsN": 2685,
    "obsW": 3299,
@@ -2665,7 +2665,7 @@
    "lo": 0.044090177949846196,
    "hi": 0.06102037511610916
   },
-  "o3|3|sandwichsiz": {
+  "o3|3|no sandwich": {
    "pairs": 2127,
    "obsN": 2657,
    "obsW": 3268,
@@ -2674,10 +2674,10 @@
    "lo": 0.04356993871770581,
    "hi": 0.05999335043393973
   },
-  "o3|3|elle-benzeri": {
+  "o3|3|manual-like": {
    "pairs": 16
   },
-  "o3|3|yalnız havuz (A)": {
+  "o3|3|pools only (A)": {
    "pairs": 90,
    "obsN": 125,
    "obsW": 216,
@@ -2686,7 +2686,7 @@
    "lo": -0.0007987146476943792,
    "hi": 0.03461956004634936
   },
-  "o3|3|yalnız eğri (C)": {
+  "o3|3|curves only (C)": {
    "pairs": 2039,
    "obsN": 2560,
    "obsW": 3083,
@@ -2695,7 +2695,7 @@
    "lo": 0.04689873791689585,
    "hi": 0.06406851827447732
   },
-  "o3|3|(a) açılış 2 dk": {
+  "o3|3|(a) launch 2 min": {
    "pairs": 1487,
    "obsN": 1808,
    "obsW": 2296,
@@ -2704,7 +2704,7 @@
    "lo": 0.03996282293276266,
    "hi": 0.06036949559961136
   },
-  "o3|3|(c) sıradan havuz": {
+  "o3|3|(c) established pool": {
    "pairs": 86,
    "obsN": 120,
    "obsW": 212,
@@ -2713,7 +2713,7 @@
    "lo": -0.0009495405998586373,
    "hi": 0.03324319137016187
   },
-  "o3|3|elle+belirsiz (bot hariç)": {
+  "o3|3|manual+ambiguous (bots excluded)": {
    "pairs": 85,
    "obsN": 99,
    "obsW": 125,
@@ -2722,7 +2722,7 @@
    "lo": 0.012191492393506247,
    "hi": 0.03506333002244257
   },
-  "o3|3|k=1 ve k=3 aynı grup": {
+  "o3|3|k=1 and k=3 same group": {
    "pairs": 1642,
    "obsN": 2070,
    "obsW": 2594,
@@ -2731,7 +2731,7 @@
    "lo": -0.0003976987386980804,
    "hi": 0.013682020197889857
   },
-  "o3|3|bot hariç ∩ k=1/k=3 aynı grup": {
+  "o3|3|bots excluded ∩ k=1/k=3 same group": {
    "pairs": 76,
    "obsN": 85,
    "obsW": 111,
@@ -2740,7 +2740,7 @@
    "lo": 0.012757103064209158,
    "hi": 0.03773407939711748
   },
-  "o3|10|tümü": {
+  "o3|10|all": {
    "pairs": 3596,
    "obsN": 6356,
    "obsW": 7356,
@@ -2749,7 +2749,7 @@
    "lo": 0.0714901664960299,
    "hi": 0.08690369857947343
   },
-  "o3|10|sandwichsiz": {
+  "o3|10|no sandwich": {
    "pairs": 3594,
    "obsN": 6328,
    "obsW": 7333,
@@ -2758,7 +2758,7 @@
    "lo": 0.0718613965050736,
    "hi": 0.08717568874178432
   },
-  "o3|10|elle-benzeri": {
+  "o3|10|manual-like": {
    "pairs": 35,
    "obsN": 51,
    "obsW": 56,
@@ -2767,7 +2767,7 @@
    "lo": 0.018886528694301512,
    "hi": 0.08336855106404839
   },
-  "o3|10|yalnız havuz (A)": {
+  "o3|10|pools only (A)": {
    "pairs": 143,
    "obsN": 228,
    "obsW": 401,
@@ -2776,7 +2776,7 @@
    "lo": -0.00045759146297315225,
    "hi": 0.022822997640518476
   },
-  "o3|10|yalnız eğri (C)": {
+  "o3|10|curves only (C)": {
    "pairs": 3453,
    "obsN": 6128,
    "obsW": 6955,
@@ -2785,7 +2785,7 @@
    "lo": 0.07386983564614545,
    "hi": 0.09080726003452018
   },
-  "o3|10|(a) açılış 2 dk": {
+  "o3|10|(a) launch 2 min": {
    "pairs": 2554,
    "obsN": 4452,
    "obsW": 5180,
@@ -2794,7 +2794,7 @@
    "lo": 0.0624164236780085,
    "hi": 0.08000768155334029
   },
-  "o3|10|(c) sıradan havuz": {
+  "o3|10|(c) established pool": {
    "pairs": 135,
    "obsN": 218,
    "obsW": 392,
@@ -2803,7 +2803,7 @@
    "lo": -0.0013085756886923065,
    "hi": 0.0185437323415025
   },
-  "o3|10|elle+belirsiz (bot hariç)": {
+  "o3|10|manual+ambiguous (bots excluded)": {
    "pairs": 146,
    "obsN": 210,
    "obsW": 359,
@@ -2812,7 +2812,7 @@
    "lo": 0.020165549024470854,
    "hi": 0.04767605317923483
   },
-  "o3|10|k=1 ve k=3 aynı grup": {
+  "o3|10|k=1 and k=3 same group": {
    "pairs": 2711,
    "obsN": 4693,
    "obsW": 5676,
@@ -2821,7 +2821,7 @@
    "lo": -0.0267508919823213,
    "hi": -0.010275250772823772
   },
-  "o3|10|bot hariç ∩ k=1/k=3 aynı grup": {
+  "o3|10|bots excluded ∩ k=1/k=3 same group": {
    "pairs": 133,
    "obsN": 185,
    "obsW": 317,
@@ -2830,7 +2830,7 @@
    "lo": 0.013714061639655857,
    "hi": 0.0387750674961048
   },
-  "lxp|3|tümü": {
+  "lxp|3|all": {
    "pairs": 2129,
    "obsN": 2685,
    "obsW": 3299,
@@ -2839,7 +2839,7 @@
    "lo": 0.010024405514614507,
    "hi": 0.02242483766139258
   },
-  "lxp|3|sandwichsiz": {
+  "lxp|3|no sandwich": {
    "pairs": 2127,
    "obsN": 2657,
    "obsW": 3268,
@@ -2848,10 +2848,10 @@
    "lo": 0.010322786975924205,
    "hi": 0.02167264290840991
   },
-  "lxp|3|elle-benzeri": {
+  "lxp|3|manual-like": {
    "pairs": 16
   },
-  "lxp|3|yalnız havuz (A)": {
+  "lxp|3|pools only (A)": {
    "pairs": 90,
    "obsN": 125,
    "obsW": 216,
@@ -2860,7 +2860,7 @@
    "lo": -0.0032332210053279934,
    "hi": 0.01444595972916587
   },
-  "lxp|3|yalnız eğri (C)": {
+  "lxp|3|curves only (C)": {
    "pairs": 2039,
    "obsN": 2560,
    "obsW": 3083,
@@ -2869,7 +2869,7 @@
    "lo": 0.01108147943905469,
    "hi": 0.022816999722803398
   },
-  "lxp|3|(a) açılış 2 dk": {
+  "lxp|3|(a) launch 2 min": {
    "pairs": 1487,
    "obsN": 1808,
    "obsW": 2296,
@@ -2878,7 +2878,7 @@
    "lo": 0.002080044736389554,
    "hi": 0.01744267657170801
   },
-  "lxp|3|(c) sıradan havuz": {
+  "lxp|3|(c) established pool": {
    "pairs": 86,
    "obsN": 120,
    "obsW": 212,
@@ -2887,7 +2887,7 @@
    "lo": -0.0007261627190181431,
    "hi": 0.014547656533798067
   },
-  "lxp|3|elle+belirsiz (bot hariç)": {
+  "lxp|3|manual+ambiguous (bots excluded)": {
    "pairs": 85,
    "obsN": 99,
    "obsW": 125,
@@ -2896,7 +2896,7 @@
    "lo": 0.0022314069428890676,
    "hi": 0.026951234023128653
   },
-  "lxp|3|k=1 ve k=3 aynı grup": {
+  "lxp|3|k=1 and k=3 same group": {
    "pairs": 1642,
    "obsN": 2070,
    "obsW": 2594,
@@ -2905,7 +2905,7 @@
    "lo": -0.015370533961155139,
    "hi": -0.0026930307342040217
   },
-  "lxp|3|bot hariç ∩ k=1/k=3 aynı grup": {
+  "lxp|3|bots excluded ∩ k=1/k=3 same group": {
    "pairs": 76,
    "obsN": 85,
    "obsW": 111,
@@ -2914,7 +2914,7 @@
    "lo": 0.005949637150728043,
    "hi": 0.03198108891411268
   },
-  "lxp|10|tümü": {
+  "lxp|10|all": {
    "pairs": 3596,
    "obsN": 6356,
    "obsW": 7356,
@@ -2923,7 +2923,7 @@
    "lo": 0.015069908303783628,
    "hi": 0.027160767293246218
   },
-  "lxp|10|sandwichsiz": {
+  "lxp|10|no sandwich": {
    "pairs": 3594,
    "obsN": 6328,
    "obsW": 7333,
@@ -2932,7 +2932,7 @@
    "lo": 0.01488817296192462,
    "hi": 0.026951638522892844
   },
-  "lxp|10|elle-benzeri": {
+  "lxp|10|manual-like": {
    "pairs": 35,
    "obsN": 51,
    "obsW": 56,
@@ -2941,7 +2941,7 @@
    "lo": -0.003207931041936941,
    "hi": 0.03525488100641376
   },
-  "lxp|10|yalnız havuz (A)": {
+  "lxp|10|pools only (A)": {
    "pairs": 143,
    "obsN": 228,
    "obsW": 401,
@@ -2950,7 +2950,7 @@
    "lo": -0.0049629377767994925,
    "hi": 0.011005055525405481
   },
-  "lxp|10|yalnız eğri (C)": {
+  "lxp|10|curves only (C)": {
    "pairs": 3453,
    "obsN": 6128,
    "obsW": 6955,
@@ -2959,7 +2959,7 @@
    "lo": 0.01592307259904917,
    "hi": 0.02850838415948024
   },
-  "lxp|10|(a) açılış 2 dk": {
+  "lxp|10|(a) launch 2 min": {
    "pairs": 2554,
    "obsN": 4452,
    "obsW": 5180,
@@ -2968,7 +2968,7 @@
    "lo": 0.00793686700549805,
    "hi": 0.022760100600849167
   },
-  "lxp|10|(c) sıradan havuz": {
+  "lxp|10|(c) established pool": {
    "pairs": 135,
    "obsN": 218,
    "obsW": 392,
@@ -2977,7 +2977,7 @@
    "lo": -0.0019072070646984928,
    "hi": 0.0128250887012263
   },
-  "lxp|10|elle+belirsiz (bot hariç)": {
+  "lxp|10|manual+ambiguous (bots excluded)": {
    "pairs": 146,
    "obsN": 210,
    "obsW": 359,
@@ -2986,7 +2986,7 @@
    "lo": -0.010276220804708474,
    "hi": 0.022925533610412482
   },
-  "lxp|10|k=1 ve k=3 aynı grup": {
+  "lxp|10|k=1 and k=3 same group": {
    "pairs": 2711,
    "obsN": 4693,
    "obsW": 5676,
@@ -2995,7 +2995,7 @@
    "lo": -0.02950802968195837,
    "hi": -0.01651717206503651
   },
-  "lxp|10|bot hariç ∩ k=1/k=3 aynı grup": {
+  "lxp|10|bots excluded ∩ k=1/k=3 same group": {
    "pairs": 133,
    "obsN": 185,
    "obsW": 317,

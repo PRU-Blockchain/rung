@@ -1,10 +1,10 @@
 // Every text on the page, in one file, so it can be checked word for word.
-// Lines marked `// verbatim` are copied from section 10 of the hand-off
-// prompt (devir-promptu-rung.md); `*x*` is the prompt's own italic markup and
-// is rendered as <em>. Do not edit those lines; scripts/check-verbatim.mjs
-// compares each one with the prompt character by character. Where the page
-// lays a prompt sentence out in pieces (the first screen, the band of three
-// numbers), each piece is its own verbatim line: an exact part of the prompt.
+// Lines marked `// verbatim` are the team's approved copy, word for word;
+// `*x*` is the copy's own italic markup and is rendered as <em>.
+// scripts/check-verbatim.mjs compares each one with the copy document
+// character by character. Where the page lays a sentence out in pieces (the
+// first screen, the band of three numbers), each piece is its own verbatim
+// line: an exact part of the copy.
 // Unmarked lines are connecting text written for this page; they add no new
 // number or claim.
 

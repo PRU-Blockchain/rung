@@ -9,9 +9,9 @@
 # 40), smooths the centres over 7 frames and writes the shifted frames on stdout. Frames 48 to 170 of the reversed
 # video are used: from frame 48 the whole phone is inside the frame; it settles at frame 161.
 #
-#   ffmpeg -i kaynak/seeker/seeker-f.mp4 -vf "reverse,trim=start_frame=48:end_frame=171,setpts=PTS-STARTPTS" \
+#   ffmpeg -i design-src/seeker/seeker-f.mp4 -vf "reverse,trim=start_frame=48:end_frame=171,setpts=PTS-STARTPTS" \
 #     -f rawvideo -pix_fmt rgb24 - \
-#   | python3 kaynak/seeker/stabilize.py \
+#   | python3 design-src/seeker/stabilize.py \
 #   | ffmpeg -f rawvideo -pix_fmt rgb24 -s 1280x720 -r 24 -i - -an -c:v libx264 -crf 22 -preset slow \
 #     -pix_fmt yuv420p -movflags +faststart web/public/site/seeker-in.mp4
 #   ffmpeg -sseof -0.1 -i web/public/site/seeker-in.mp4 -frames:v 1 -q:v 82 web/public/site/seeker-poster.webp

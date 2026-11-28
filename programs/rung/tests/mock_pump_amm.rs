@@ -38,7 +38,7 @@ fn harness_quote_matches_the_double() {
 }
 
 /// The derivation checked on mainnet by `scripts/fetch-pumpswap-fixtures.mjs`
-/// (docs/pump-arayuz.md K): mint 76fF…pump, pool C4E4…YUJr.
+/// (docs/PUMP-INTERFACE.md K): mint 76fF…pump, pool C4E4…YUJr.
 #[test]
 fn canonical_pool_derivation_matches_the_mainnet_pool() {
     let mint = pubkey!("76fFhcA142kf9gdg11ahYTmEiZnPXokxJkcF1axupump");

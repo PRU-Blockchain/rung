@@ -3,7 +3,7 @@
 //! This is not pump's real code; it is only an imitation of the interface of
 //! pump's `buy_exact_quote_in_v3`: the account order and flags, the instruction
 //! discriminator, the argument layout and the error codes Rung's tests rely on
-//! (see `docs/pump-arayuz.md`, sections A3, A1, E and G). Rung's tests load it
+//! (see `docs/PUMP-INTERFACE.md`, sections A3, A1, E and G). Rung's tests load it
 //! at pump's address in LiteSVM. Everything it does beyond that interface is an
 //! assumption, to be verified against the real program.
 //!
@@ -213,7 +213,7 @@ fn read_u64(data: &[u8], offset: usize) -> u64 {
 }
 
 /// The 17 accounts of `buy_exact_quote_in_v3`, in pump's order and with pump's
-/// writable/signer flags (`docs/pump-arayuz.md` A3). Accounts the double does
+/// writable/signer flags (`docs/PUMP-INTERFACE.md` A3). Accounts the double does
 /// not use are unchecked.
 #[derive(Accounts)]
 pub struct BuyExactQuoteInV3<'info> {
@@ -264,7 +264,7 @@ pub struct BuyExactQuoteInV3<'info> {
     pub program: UncheckedAccount<'info>,
 }
 
-/// Codes copied from pump's IDL (`docs/pump-arayuz.md` G). Offset 0 so each
+/// Codes copied from pump's IDL (`docs/PUMP-INTERFACE.md` G). Offset 0 so each
 /// variant carries its full code.
 #[error_code(offset = 0)]
 pub enum MockPumpError {

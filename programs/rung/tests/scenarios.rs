@@ -1,4 +1,4 @@
-//! KT1 scenario tests (a)-(i) and (ek) from docs/is-listesi.md: the ladder
+//! Scenario tests (a)-(i) and one extra: the ladder
 //! fills on a later rung, at most one buy, rung timing and cap, who may try,
 //! refund, cancel, per-order limits, the session key's fee budget, and
 //! pre-funded order and vault addresses. Every rejection checks the exact

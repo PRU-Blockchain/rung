@@ -154,7 +154,7 @@ test("PumpSwap PDAs match Rust", () => {
   assert.deepEqual(Object.fromEntries(Object.entries(got).map(([k, p]) => [k, p.toBase58()])), ps.pdas);
 });
 
-test("known PumpSwap addresses derive from their seeds (docs/pump-arayuz.md K1)", () => {
+test("known PumpSwap addresses derive from their seeds (docs/PUMP-INTERFACE.md K1)", () => {
   assert.ok(ammGlobalConfigPda().equals(AMM_GLOBAL_CONFIG));
   assert.ok(ammFeeConfigPda().equals(AMM_FEE_CONFIG));
   assert.equal(ammEventAuthorityPda().toBase58(), "GS4CU59F31iL7aR2Q8zVS8DRrcRnXX1yjQ66TqNVQnaR");
@@ -342,7 +342,7 @@ test("pool tries get a higher compute unit limit; the max fee grows with it", ()
 });
 
 test("pool rent reserve adds the vault's wrapped-SOL account and stays within the limit", async () => {
-  // Mainnet rent (docs/pump-arayuz.md K7): 165 B 1,488,440; 170 B 1,513,840; 137 B 1,346,200.
+  // Mainnet rent (docs/PUMP-INTERFACE.md K7): 165 B 1,488,440; 170 B 1,513,840; 137 B 1,346,200.
   const mainnet: Record<number, bigint> = { 165: 1_488_440n, 170: 1_513_840n, 137: 1_346_200n };
   const rent = async (len: number) => mainnet[len];
   const t22 = await rentReserve(rent, TOKEN_2022_PROGRAM_ID, undefined, "PumpSwap");

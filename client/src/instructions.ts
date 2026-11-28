@@ -117,7 +117,7 @@ function requirePool(mint: PublicKey, pool: PoolAccounts | undefined): PoolAccou
   return pool;
 }
 
-// --- pump buy_exact_quote_in_v3 accounts (docs/pump-arayuz.md A3) --------------------
+// --- pump buy_exact_quote_in_v3 accounts (docs/PUMP-INTERFACE.md A3) --------------------
 
 /**
  * The 17 accounts of pump's `buy_exact_quote_in_v3` / `buy_v3` for `buyer`
@@ -201,7 +201,7 @@ export function pumpCloseVolumeAccumulatorIx(user: PublicKey): TransactionInstru
   );
 }
 
-// --- PumpSwap buy_exact_quote_in_v2 accounts (docs/pump-arayuz.md B2, K2) ------------
+// --- PumpSwap buy_exact_quote_in_v2 accounts (docs/PUMP-INTERFACE.md B2, K2) ------------
 
 /**
  * The 17 accounts of PumpSwap's `buy_exact_quote_in_v2` for `buyer`, whose

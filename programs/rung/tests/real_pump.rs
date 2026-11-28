@@ -418,7 +418,7 @@ fn trade_event(meta: &litesvm::types::TransactionMetadata) -> Option<Trade> {
 // Quote formulas
 // ---------------------------------------------------------------------------
 
-/// `buy_exact_sol_in` docs formula (docs/pump-arayuz.md A1).
+/// `buy_exact_sol_in` docs formula (docs/PUMP-INTERFACE.md A1).
 fn a1_quote(spendable: u64, vt: u64, vq: u64, protocol_bps: u64, creator_bps: u64) -> u64 {
     let (s, p, c) = (spendable as u128, protocol_bps as u128, creator_bps as u128);
     let mut net = s * 10_000 / (10_000 + p + c);

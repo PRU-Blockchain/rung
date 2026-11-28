@@ -4,6 +4,8 @@ The short version is in the [README](../README.md#measured-on-real-trades).
 
 ## A. Our own measurement (scripts in this repository)
 
+Three 13-minute windows of mainnet blocks, 232,770 buys in all.
+
 | number | sample | caveat |
 |---|---|---|
 | Manual-like buys of $5–500: median typed slippage 20.0%, needed 1.10%; 67.7% typed more than 5× | 4,955 successful buys, three windows | Quote assumed 3 slots before the buy; successful buys only; WSOL-based pools excluded |
@@ -13,11 +15,11 @@ The short version is in the [README](../README.md#measured-on-real-trades).
 | 14.9% of buys with ≥20% slippage filled more than 5% above the seen price (average 30.5%); on a typical buy the difference ≈ 0 | 27,878 wide, 20,891 tight buys | Truncation effect; result depends on conditioning |
 | Buys that appear to come through a trading app: 19.0% at exactly 20%, 30.1% unprotected | 9,602 buys with stable price | App names not verified on-chain; the signal is structural |
 | Failed slippage try: median $0.00041 across all; manual-like median $0.016, p90 $0.56; priority fee is charged, Jito tip is not | 135,217 failed (manual-like 362); 35 transactions as direct evidence | Manual-like group small; depends on fee settings. The priority-fee / Jito-tip evidence (35 transactions) is in the method notes, not in the result tables |
-| Team's own buys on mainnet, Nov 24–27, 2026: 23 orders, 20 bought, 3 not bought, no double buy. Filled at the 0.01% rung: 1, at 1%: 13, at 2%: 3, at 5%: 1, at 10%: 2 | 23 orders (counted Nov 27, 2026) | Small sample; tokens chosen by the team; every order is the team's own test buy |
+| Team's own buys on mainnet, Nov 24–27, 2026: 23 orders, 20 bought, 3 not bought, no double buy. Filled at the 0.01% rung: 1, at 1%: 13, at 2%: 3, at 5%: 1, at 10%: 2 | 23 orders (counted Nov 28, 2026) | Small sample; tokens chosen by the team; every order is the team's own test buy |
 
 *Our own buys, not part of this table:* the [web page](https://rungbot.xyz/) counts the program's mainnet transactions: a small sample of the team's own buys, on tokens the team chose. The devnet runs, where we also pushed the price on purpose, are listed under [Devnet runs](RUNS.md#devnet-runs).
 
-The numbers about typed and needed slippage come from our own measurement of three 13-minute windows of mainnet blocks. The scripts are in [`measure/`](../measure/README.md), with the tables they produced on Nov 22, 2026 in [`measure/results/`](../measure/results/), and the method (in Turkish) in [`measure/docs/rapor-ikinci-olcum.md`](../measure/docs/rapor-ikinci-olcum.md). [`measure/README.md`](../measure/README.md#numbers--script) maps every row above to the script and output that produced it. They use public RPC endpoints only; the raw blocks are not in the repository and are downloaded again by the scripts (about 20 to 25 minutes per window). After being cleaned up for this repository the scripts were verified on a small slice against the original ones, not re-run end to end.
+The numbers about typed and needed slippage come from our own measurement of three 13-minute windows of mainnet blocks. The scripts are in [`measure/`](../measure/README.md), with the tables they produced on Nov 22, 2026 in [`measure/results/`](../measure/results/), and the method in [`measure/docs/report-second-measurement.md`](../measure/docs/report-second-measurement.md). [`measure/README.md`](../measure/README.md#numbers--script) maps every row above to the script and output that produced it. They use public RPC endpoints only; the raw blocks are not in the repository and are downloaded again by the scripts (about 20 to 25 minutes per window). After being cleaned up for this repository the scripts were verified on a small slice against the original ones, not re-run end to end.
 
 ## Replay on real trades: one buy with a fixed slippage against the ladder
 

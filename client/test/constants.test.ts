@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 
 import * as client from "../src/index";
-import { CLIENT_DIR, repoFile } from "./helpers";
+import { CLIENT_DIR, idlFile, repoFile } from "./helpers";
 
 test("limits equal programs/rung/src/constants.rs", () => {
   const rust = repoFile("programs/rung/src/constants.rs");
@@ -19,7 +19,7 @@ test("limits equal programs/rung/src/constants.rs", () => {
 });
 
 test("program id, discriminators and seeds equal the IDL", () => {
-  const idl = JSON.parse(repoFile("target/idl/rung.json"));
+  const idl = JSON.parse(idlFile());
   assert.equal(idl.address, client.RUNG_PROGRAM_ID.toBase58());
   const ix = Object.fromEntries(idl.instructions.map((i: { name: string; discriminator: number[] }) => [i.name, i.discriminator]));
   assert.deepEqual(

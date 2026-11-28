@@ -37,9 +37,9 @@ pub const TOKEN_2022: Pubkey = pubkey!("TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPx
 pub const ATA_PROGRAM: Pubkey = pubkey!("ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL");
 pub const WSOL: Pubkey = pubkey!("So11111111111111111111111111111111111111112");
 pub const COMPUTE_BUDGET: Pubkey = pubkey!("ComputeBudget111111111111111111111111111111");
-/// pump `fee_config` (docs/pump-arayuz.md, section 0).
+/// pump `fee_config` (docs/PUMP-INTERFACE.md, section 0).
 pub const PUMP_FEE_CONFIG: Pubkey = pubkey!("8Wf5TiAheLUqBrKXeYg2JtAFFMWtKdG2BSFgqUcPVwTt");
-/// First buyback fee recipient listed in docs/pump-arayuz.md, section J.
+/// First buyback fee recipient listed in docs/PUMP-INTERFACE.md, section J.
 pub const BUYBACK_RECIPIENT: Pubkey = pubkey!("5YxQFdt3Tr9zJLvkFccqXVUwhdTWJQc1fFg2YPbxvxeD");
 
 // ---------------------------------------------------------------------------
@@ -109,7 +109,7 @@ pub fn rung_code(e: RungError) -> u32 {
 pub fn anchor_code(e: anchor_lang::error::ErrorCode) -> u32 {
     u32::from(e)
 }
-/// pump's `BuySlippageBelowMinTokensOut` (docs/pump-arayuz.md, section G).
+/// pump's `BuySlippageBelowMinTokensOut` (docs/PUMP-INTERFACE.md, section G).
 pub const PUMP_SLIPPAGE: u32 = 6042;
 /// System program `ResultWithNegativeLamports`: a transfer or account creation
 /// asked for more lamports than the payer had.
@@ -363,7 +363,7 @@ pub fn open_order_ix(
     }
 }
 
-/// The 17 accounts of pump's `buy_exact_quote_in_v3` (docs/pump-arayuz.md A3)
+/// The 17 accounts of pump's `buy_exact_quote_in_v3` (docs/PUMP-INTERFACE.md A3)
 /// for `buyer` buying `mint` on a SOL-paired curve.
 pub fn buy_accounts(
     buyer: &Pubkey,

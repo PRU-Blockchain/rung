@@ -10,7 +10,7 @@ import { test } from "node:test";
 
 import { TOKEN_2022_PROGRAM_ID, rentReserve, trimReserve } from "../src";
 
-// Mainnet rent (docs/pump-arayuz.md K7): 165 B 1,488,440; 170 B 1,513,840; 137 B 1,346,200.
+// Mainnet rent (docs/PUMP-INTERFACE.md K7): 165 B 1,488,440; 170 B 1,513,840; 137 B 1,346,200.
 const mainnet: Record<number, bigint> = { 165: 1_488_440n, 170: 1_513_840n, 137: 1_346_200n };
 const rent = async (len: number) => mainnet[len];
 

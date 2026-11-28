@@ -14,12 +14,12 @@ import {
   errorName,
   failingProgramFromLogs,
 } from "../src/index";
-import { repoFile, vectors } from "./helpers";
+import { idlFile, vectors } from "./helpers";
 
 const v = vectors();
 
 test("RUNG_ERRORS equals the IDL's error list", () => {
-  const idl = JSON.parse(repoFile("target/idl/rung.json"));
+  const idl = JSON.parse(idlFile());
   const fromIdl = Object.fromEntries(idl.errors.map((e: { code: number; name: string }) => [e.code, pascal(e.name)]));
   assert.deepEqual(RUNG_ERRORS, fromIdl);
 });

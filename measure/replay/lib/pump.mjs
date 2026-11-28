@@ -1,5 +1,5 @@
 // Decode pump.fun bonding-curve trades from a getTransaction (json encoding) result.
-// Read-only, no network. Instruction and event layouts: docs/pump-arayuz.md, measure/lib/parse.mjs.
+// Read-only, no network. Instruction and event layouts: docs/PUMP-INTERFACE.md, measure/lib/parse.mjs.
 import crypto from 'node:crypto';
 import { b58, PUMP } from './solana.mjs';
 

@@ -1,5 +1,5 @@
 //! PumpSwap (pump.fun AMM) part of the harness: addresses and PDAs from
-//! `docs/pump-arayuz.md` (B2, E, K), a hand-packed `Pool` account, wrapped SOL
+//! `docs/PUMP-INTERFACE.md` (B2, E, K), a hand-packed `Pool` account, wrapped SOL
 //! helpers, the 17 accounts of `buy_exact_quote_in_v2`, and `AmmEnv`: the
 //! curve `Env` plus the AMM test double (`test-programs/mock-pump-amm`, at
 //! PumpSwap's address) and one canonical SOL pool for the env's mint.
@@ -10,7 +10,7 @@ use std::ops::{Deref, DerefMut};
 use super::*;
 
 // ---------------------------------------------------------------------------
-// Addresses (docs/pump-arayuz.md, sections 0 and K)
+// Addresses (docs/PUMP-INTERFACE.md, sections 0 and K)
 // ---------------------------------------------------------------------------
 
 pub const PUMP_SWAP: Pubkey = pubkey!("pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA");
@@ -28,7 +28,7 @@ pub const BUY_EXACT_QUOTE_IN_V2: [u8; 8] = [194, 171, 28, 70, 104, 77, 91, 47];
 pub const POOL_DISCRIMINATOR: [u8; 8] = [241, 154, 109, 4, 17, 177, 109, 188];
 
 // ---------------------------------------------------------------------------
-// Error codes (idl/pump_amm.json, docs/pump-arayuz.md G)
+// Error codes (idl/pump_amm.json, docs/PUMP-INTERFACE.md G)
 // ---------------------------------------------------------------------------
 
 /// `BuySlippageBelowMinBaseAmountOut`.
@@ -88,7 +88,7 @@ pub fn amm_accumulator_pda(user: &Pubkey) -> Pubkey {
 pub fn amm_fee_config_pda() -> Pubkey {
     Pubkey::find_program_address(&[b"fee_config", PUMP_SWAP.as_ref()], &PUMP_FEES).0
 }
-/// Wrapped SOL account of the first buyback wallet (docs/pump-arayuz.md J).
+/// Wrapped SOL account of the first buyback wallet (docs/PUMP-INTERFACE.md J).
 pub fn buyback_wsol_account() -> Pubkey {
     ata(&BUYBACK_RECIPIENT, &WSOL, &TOKEN)
 }
@@ -177,7 +177,7 @@ pub struct AmmPool {
 }
 
 /// The 17 accounts of PumpSwap's `buy_exact_quote_in_v2`
-/// (PUMP_SWAP_TRADE_V2.md, docs/pump-arayuz.md B2) for `buyer`, whose base
+/// (PUMP_SWAP_TRADE_V2.md, docs/PUMP-INTERFACE.md B2) for `buyer`, whose base
 /// and wrapped SOL accounts are its associated token accounts.
 pub fn amm_buy_accounts(
     buyer: &Pubkey,

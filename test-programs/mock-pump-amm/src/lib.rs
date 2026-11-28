@@ -3,7 +3,7 @@
 //! An imitation of the interface of PumpSwap's `buy_exact_quote_in_v2` only:
 //! the 17 accounts in PumpSwap's order with its writable/signer flags, the
 //! instruction discriminator, the argument layout, the `Pool` account layout
-//! and the error codes Rung's tests rely on (see `docs/pump-arayuz.md`,
+//! and the error codes Rung's tests rely on (see `docs/PUMP-INTERFACE.md`,
 //! sections B2, E, G and K). Rung's tests load it at PumpSwap's address in
 //! LiteSVM. Everything it does beyond that interface is an assumption; the
 //! real program is exercised by `programs/rung/tests/real_pumpswap.rs`.
@@ -280,7 +280,7 @@ pub mod mock_pump_amm {
 }
 
 /// The 17 accounts of `buy_exact_quote_in_v2`, in PumpSwap's order and with
-/// its writable/signer flags (`docs/pump-arayuz.md` B2). Accounts the double
+/// its writable/signer flags (`docs/PUMP-INTERFACE.md` B2). Accounts the double
 /// does not use are unchecked.
 #[derive(Accounts)]
 pub struct BuyExactQuoteInV2<'info> {
@@ -331,7 +331,7 @@ pub struct BuyExactQuoteInV2<'info> {
     pub program: UncheckedAccount<'info>,
 }
 
-/// Codes copied from PumpSwap's IDL (`docs/pump-arayuz.md` G). Offset 0 so
+/// Codes copied from PumpSwap's IDL (`docs/PUMP-INTERFACE.md` G). Offset 0 so
 /// each variant carries its full code.
 #[error_code(offset = 0)]
 pub enum MockAmmError {

@@ -47,7 +47,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
 .hero-mini { display: none; }
 .lead { margin: 22px 0 0; font-size: 19px; line-height: 1.5; color: var(--muted); max-width: 46ch; }
 
-/* Three big numbers, right under the first screen in their own band. The words are the hand-off's; only the
+/* Three big numbers, right under the first screen in their own band. The words are the approved copy's; only the
    layout changed. */
 .band .wrap { padding-block: 0 56px; }
 .strip { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
@@ -88,7 +88,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
 /* The Seeker behind: a Flow video (Veo, Nov 26, played in reverse). In the video the phone glides in from the left;
    every frame was shifted so the phone stays on the same spot of the frame (73.5% across, 50% down). The page gives
    the path and the spin: the phone comes in from outside the left edge of the screen, turns twice, and slows into
-   place (Merve, Nov 26). No sparkles, particles or light sweeps.
+   place (Marwa, Nov 26). No sparkles, particles or light sweeps.
    Its place: behind the phone in front, its height about 85% of that phone's, about 17° off upright; outside it
    only the top right corner and the edge show. Pure black background; the "screen" blend makes the black disappear.
    It plays once and stays on the last frame. */
@@ -113,7 +113,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
 .seeker-back.on { opacity: var(--sb-o); }
 /* The entrance. The start offset (--sb-dx, --sb-dy) is set by the script from the width of the page. Speed: eases in
    over the first 22%, moves and turns at an even middle speed, eases out over the last 35% (peak speed 1.4 times the
-   average; Merve: "not too fast, not too slow, smooth"). A browser without linear() uses the ease-in-out above.
+   average; Marwa: "not too fast, not too slow, smooth"). A browser without linear() uses the ease-in-out above.
    The 0.8 s delay keeps it from starting before the page shows: the phone comes from outside the screen. */
 .seeker-back.spin {
   animation: sb-move 6s cubic-bezier(0.42, 0, 0.58, 1) 0.8s both, sb-turn 6s cubic-bezier(0.42, 0, 0.58, 1) 0.8s both;
@@ -161,7 +161,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
 }
 
 /* Slanted bars behind the phone that recall Solana; they light up when a rung is tried. As the Seeker comes in from
-   the left, the bars appear one by one from the left too (Merve: life in the background), then keep drifting. */
+   the left, the bars appear one by one from the left too (Marwa: life in the background), then keep drifting. */
 .sol-field { position: absolute; inset: -30px -96px 70px -96px; pointer-events: none; }
 .sol-field i {
   position: absolute;

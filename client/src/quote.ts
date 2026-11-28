@@ -30,7 +30,7 @@ export function rawQuote(lamports: bigint, reserves: Reserves): bigint {
 
 /**
  * Tokens pump's `buy_exact_quote_in_v3` returns for `spendable` lamports: the
- * SOL -> tokens formula from pump's IDL docs (docs/pump-arayuz.md A1).
+ * SOL -> tokens formula from pump's IDL docs (docs/PUMP-INTERFACE.md A1).
  */
 export function expectedTokensSeen(
   spendable: bigint,
@@ -115,7 +115,7 @@ export function quoteOrder(amount: bigint, curve: BondingCurve, feeConfig: FeeCo
   return { ...fees, amount, expectedTokensSeen: seen, rawTokensSeen: raw };
 }
 
-// --- PumpSwap pool (docs/pump-arayuz.md K4, K5) ------------------------------------------
+// --- PumpSwap pool (docs/PUMP-INTERFACE.md K4, K5) ------------------------------------------
 
 /**
  * The reserves a pool's price comes from (`pump_swap.rs` `pool_reserves`): the

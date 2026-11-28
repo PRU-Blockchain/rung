@@ -1,9 +1,9 @@
-# Draws the Rung icon and writes every file the brief asks for (docs/gorsel-istekleri.md, section 2).
+# Draws the Rung icon and writes every file the app, the site and the wallets need.
 # The mark is the one in the site's top bar and in the app: two rails and three rungs on a 20-unit grid, the lowest
 # rung yellow. Here it sits on a 64-unit square, scaled 2.5 times, with thicker strokes so it reads at 16-48 px.
 # No library besides numpy: anti-aliasing from a distance field; PNG and ICO are written by hand.
 #
-#   python3 kaynak/icon/render.py          (from the repository root)
+#   python3 design-src/icon/render.py          (from the repository root)
 import os
 import struct
 import sys

@@ -1,6 +1,6 @@
 # Technical reference
 
-Fees, wallets, the security table, addresses, the toolchain and the tests. How an order works is in the [README](../README.md#how-it-works).
+Fees, wallets, the security table, addresses, the toolchain and the tests. How an order works is in the [README](../README.md#architecture).
 
 ## Fees
 
@@ -10,7 +10,7 @@ Before you approve, the app shows **"If no rung fills, max fee: X SOL"** and **"
 X = rungs × (base fee + compute-unit limit × compute-unit price ÷ 1,000,000)     (lamports; price in micro-lamports per unit)
 ```
 
-With the values of the devnet runs (limit 200,000 units, price 5,000 micro-lamports, base fee 5,000 lamports) each try costs 6,000 lamports, so three rungs cost at most 18,000 lamports. The app also budgets the session key's own `refund` transaction (5,250 lamports) and the transfer that returns its unused fees (5,000 lamports), which is why the buy screen shows 0.00002825 SOL for Tight mode on a bonding curve, and 0.00002915 SOL on a PumpSwap pool, where a try costs 6,300 lamports. These compute values are temporary; they will be chosen from a measurement on mainnet, which has not been done yet. The program caps the fee budget an order can hand to the session key at 0.002 SOL.
+With the values of the devnet runs (limit 200,000 units, price 5,000 micro-lamports, base fee 5,000 lamports) each try costs 6,000 lamports, so three rungs cost at most 18,000 lamports. The app also budgets the session key's own `refund` transaction (5,250 lamports) and the transfer that returns its unused fees (5,000 lamports), which is why the buy screen shows 0.00002825 SOL for Tight mode on a bonding curve, and 0.00002915 SOL on a PumpSwap pool, where a try costs 6,300 lamports. These are the compute values of every run so far. The program caps the fee budget an order can hand to the session key at 0.002 SOL.
 
 The approval itself is a separate fee: the wallet, not Rung, sets the compute budget of the `open_order` transaction.
 
@@ -34,7 +34,7 @@ Phantom asked to connect again before every buy as long as it could not verify t
 
 ## Security and limits
 
-**unaudited, use small amounts.** The program was reviewed twice by independent read-only passes (a separate agent that could only read the code: access control, PDAs and account ownership, overflow, every way SOL can leave the vault; the second pass after the PumpSwap path was added). Those are reviews, not an audit. Neither reported a critical or high finding. Fixed after it, each with a test written first: an upper limit on the SOL a buy may take from the vault, a consistency band between the two quotes the client supplies, a rent-exemption check on the fee budget, and the highest cap lowered to 30%. Deferred on purpose: reclaiming the rent of pump's volume account, rejecting at `open_order` curves that cannot fill (non-SOL pairs, cashback coins), and pinning the remaining pump accounts in the program.
+**unaudited, use small amounts.** The program was reviewed twice by a separate AI code-review agent (it could only read the code: access control, PDAs and account ownership, overflow, every way SOL can leave the vault; the second pass after the PumpSwap path was added). Those are reviews, not an audit. Neither reported a critical or high finding. Fixed after it, each with a test written first: an upper limit on the SOL a buy may take from the vault, a consistency band between the two quotes the client supplies, a rent-exemption check on the fee budget, and the highest cap lowered to 30%. Deferred on purpose: reclaiming the rent of pump's volume account, rejecting at `open_order` curves that cannot fill (non-SOL pairs, cashback coins), and pinning the remaining pump accounts in the program.
 
 | what happens | what follows |
 |---|---|
@@ -45,7 +45,7 @@ Phantom asked to connect again before every buy as long as it could not verify t
 | A bug in the program | The SOL in the vault is at risk. Limits: at most 0.5 SOL per order, one open order per user, tests, a small program |
 | Upgrade authority | Held by the team (the wallet that deployed the program). On devnet it is a test key |
 | Fee budget on the session key | What is left goes back to you when the order ends. If the phone dies first it can be lost; the program limits it to 0.002 SOL per order |
-| pump's volume account | On the first buy that fills, pump opens a volume account for the vault (≈ 0.00135 SOL rent, once per user, paid from the order's rent reserve). Rung does not reclaim it yet |
+| pump's volume account | On the first buy that fills, pump opens a volume account for the vault (≈ 0.00135 SOL rent, once per user, paid from the order's rent reserve). It stays at pump |
 | Your token account | Created from the order's rent reserve if you do not have one. It belongs to you, so its deposit stays with you |
 
 **Limits.**
@@ -54,7 +54,7 @@ Phantom asked to connect again before every buy as long as it could not verify t
 - At most 0.5 SOL per order (`MAX_ORDER_LAMPORTS` in [`constants.rs`](../programs/rung/src/constants.rs)); at least 0.001 SOL. The highest cap any order can set is 30%. Raising the per-order limit is a team decision.
 - Adverse selection: Rung does not buy when the price runs away, and the buys it misses are often the tokens that rise most.
 - Tried on one Android phone (Android 16) and on the Android emulator; not tested on Seeker.
-- On mainnet (counted Nov 27, 2026; the page's counter is live): twenty buys and three not-bought runs so far. Thirteen buys through the script, seven through the app.
+- On mainnet (counted Nov 28, 2026; the page's counter is live): twenty buys and three not-bought runs so far. Thirteen buys through the script, seven through the app.
 - Buys on pump.fun bonding curves and on a token's own (canonical) PumpSwap pool paired with SOL. Other pools and cashback pools: no.
 
 ## Architecture and program addresses
@@ -70,7 +70,7 @@ Phantom asked to connect again before every buy as long as it could not verify t
 
 **Events.** `OrderOpened`, `OrderFilled` (rung, tokens bought, SOL spent and both reference quotes, so the price paid against the price seen can be computed from the event alone), `OrderRefunded` (reason: expired, gave up or cancelled; SOL returned). The web counter is computed from these events.
 
-**The pump.fun call.** The program buys with pump's `buy_exact_quote_in_v3`: spend a fixed amount of SOL, receive at least a minimum number of tokens. It takes 17 accounts and needs no fee-recipient account; it does not support cashback coins (pump error 6094). The comparison with the other buy instructions is in [`docs/pump-arayuz.md`](pump-arayuz.md) (Turkish notes, English quotes from pump's public docs).
+**The pump.fun call.** The program buys with pump's `buy_exact_quote_in_v3`: spend a fixed amount of SOL, receive at least a minimum number of tokens. It takes 17 accounts and needs no fee-recipient account; it does not support cashback coins (pump error 6094). The comparison with the other buy instructions is in [`docs/PUMP-INTERFACE.md`](PUMP-INTERFACE.md) (with quotes from pump's public docs).
 
 | path | what |
 |---|---|
@@ -83,10 +83,9 @@ Phantom asked to connect again before every buy as long as it could not verify t
 | `web/` | Next.js web page with the public counter, deployed on Vercel |
 | `measure/` | The scripts behind the measured numbers (public RPC only, raw data not in the repository), their results of Nov 22, 2026 and the method notes |
 | `scripts/` | Helper scripts: `ladder.ts` (the ladder from the command line) with `network.ts` (which network it may talk to), `fetch-pump-fixtures.mjs` and `fetch-pumpswap-fixtures.mjs` (read-only mainnet snapshots for tests), `set-rpc-url.sh` (stores the RPC URL in the git-ignored `.env.local`) |
-| `docs/pump-arayuz.md` | Extract of pump's public IDL and docs that the buy call is written from (Turkish notes, English quotes) |
-| `docs/shots/` | Screenshots of real devnet buys from the emulator |
-| `kaynak/` | Sources of the site's pictures: the Seeker clip behind the phone (generated with Google's Gemini and Flow from the Solana Mobile press-kit photo; log in `docs/gorsel-istekleri.md`) and the script that draws the icon |
-| `docs/is-listesi.md` | Work list (Turkish), kept in step with the code |
+| `docs/PUMP-INTERFACE.md` | Extract of pump's public IDL and docs that the buy calls are written from |
+| `docs/shots/` | Screenshots of the app: devnet and mainnet buys, from the emulator |
+| `design-src/` | Sources of the site's pictures: the Seeker clip behind the phone (generated with Google's Gemini and Flow from the Solana Mobile press-kit photo) and the script that draws the icon |
 
 ## Setup
 
@@ -100,7 +99,7 @@ The program is developed inside WSL2 (Ubuntu 24.04) with the repository on the W
 | Solana platform-tools | v1.52 |
 | Surfpool | 1.7.0 |
 | Node.js | 24.10.0 |
-| Yarn | 1.22.22 |
+| npm | the one that ships with Node.js 24 |
 | Next.js (`web/`) | 16.4.6 |
 | Expo SDK (`app/`) | 52 (React Native 0.76.9, web3.js 1.99.0); details in [`app/README.md`](../app/README.md#stack) |
 
@@ -204,6 +203,8 @@ On Nov 24, 2026, against a local fork of mainnet (no real SOL):
 - a buy through the freshly deployed program then filled from a live PumpSwap pool on the 1% rung (185,204 compute units for the try).
 
 **On mainnet.** With the team's approval the same script then deployed the program to mainnet on Nov 24, 2026: the build above, to the address above, verified byte for byte after the deploy. It took 1.555817994 SOL from the deploy wallet: 1.55415996 SOL of deposit and the rest in fees.
+
+**Rebuilding the deployed binary.** On Nov 28, 2026 a fresh clone of this repository was built with `anchor build` (toolchain as in [Setup](#setup)): `target/deploy/rung.so` has sha256 `f29024e97072e82642f5bf0fc5b197b6fb0fd2e03f4c91b473b5827d35738acc`, the same hash as the program read back from mainnet and from devnet. The deployed build was made from commit `b97c891` (Nov 24, 2026); since then the program's source has changed in two comment lines only, and the rebuilt binary is the same.
 
 ### Web page
 

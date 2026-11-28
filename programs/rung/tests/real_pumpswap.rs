@@ -42,7 +42,7 @@ const EVENT_IX_TAG: [u8; 8] = [0xe4, 0x45, 0xa5, 0x2e, 0x51, 0xcb, 0x9a, 0x1d];
 /// `BuyEvent` discriminator (idl/pump_amm.json).
 const BUY_EVENT: [u8; 8] = [103, 244, 82, 31, 44, 245, 119, 119];
 const SLOTS_PER_EPOCH: u64 = 432_000;
-/// The 8 buyback fee recipient wallets (docs/pump-arayuz.md J, FEE_RECIPIENTS).
+/// The 8 buyback fee recipient wallets (docs/PUMP-INTERFACE.md J, FEE_RECIPIENTS).
 const BUYBACK_WALLETS: [Pubkey; 8] = [
     pubkey!("5YxQFdt3Tr9zJLvkFccqXVUwhdTWJQc1fFg2YPbxvxeD"),
     pubkey!("9M4giFFMxmFGXtc3feFzRai56WbBqehoSeRE5GK7gf7"),
@@ -171,7 +171,7 @@ impl Real {
         let mint = buy[3];
         let token_program = buy[9];
         let pool = AmmPool { address: buy[0], base_token_account: buy[7], quote_token_account: buy[8] };
-        // The fixture's accounts are the ones our helpers derive (docs/pump-arayuz.md K).
+        // The fixture's accounts are the ones our helpers derive (docs/PUMP-INTERFACE.md K).
         assert_eq!(buy[0], canonical_pool(&mint), "the trade's pool is the canonical pool of its mint");
         assert_eq!(buy[2], AMM_GLOBAL_CONFIG);
         assert_eq!(buy[2], amm_global_config_pda());
@@ -451,7 +451,7 @@ fn fee_tier(tiers: &[(u128, Fees)], market_cap: u128) -> Fees {
     tiers.iter().rev().find(|(t, _)| market_cap >= *t).map(|x| x.1).unwrap_or(tiers[0].1)
 }
 
-/// The quote a `buy_exact_quote_in_v2` gives (docs/pump-arayuz.md K, found by
+/// The quote a `buy_exact_quote_in_v2` gives (docs/PUMP-INTERFACE.md K, found by
 /// T5). The same steps as pump's `buy_exact_sol_in` docs (docs A1), with the
 /// three PumpSwap fees, on the effective quote reserves:
 /// 1. `net = floor(spendable * 10_000 / (10_000 + lp + protocol + creator))`

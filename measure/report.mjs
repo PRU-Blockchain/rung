@@ -1,7 +1,7 @@
 // Second-measurement tables (formerly report3.mjs). Reads <data>/rows_<W>.json (build-rows.mjs) and writes
 // <data>/report-tables.md and <data>/report.json; the tables are also printed.
-// Markdown labels are English. JSON keys keep the labels of the 2026-11-22 run (Turkish) so that a re-run can be
-// compared key by key with results/report-2026-11-22.json; each label below is [JSON key, Markdown label].
+// Labels are English. Each label below is [JSON key, Markdown label]; the JSON keys are the same keys as in
+// results/report-2026-11-22.json, so that a re-run can be compared with it key by key.
 import fs from 'node:fs';
 import { parseArgs } from 'node:util';
 import { dataPath, requireFile, usageExit } from './lib/config.mjs';
@@ -52,10 +52,10 @@ function diffBoot(R, inSub, fn, B = 300) { // subset rate − overall rate, venu
   return { ...est, lo: ds[(ds.length * 0.025) | 0], hi: ds[(ds.length * 0.975) | 0] };
 }
 // situations: [code, JSON key, label]
-const SITS = [['a', '(a) açılış 2 dk', '(a) launch 2 min'], ['b', '(b) geçiş 5 dk', '(b) transition 5 min'], ['c', '(c) sıradan ≥70 dk', '(c) established ≥70 min'], ['d', '(d) üst-10 hacim', '(d) top-10 volume']];
+const SITS = [['a', '(a) launch 2 min', '(a) launch 2 min'], ['b', '(b) transition 5 min', '(b) transition 5 min'], ['c', '(c) established ≥70 min', '(c) established ≥70 min'], ['d', '(d) top-10 volume', '(d) top-10 volume']];
 const selS = (R, s) => R.filter((r) => r.ss.includes(s));
 const ancR = ALL.filter((r) => r.anc);
-const ALL_W = 'hepsi'; // JSON key for "all windows combined"
+const ALL_W = 'all'; // JSON key for "all windows combined"
 const wName = (id) => (id === ALL_W ? 'all' : id);
 
 // ================= PART 1
@@ -104,15 +104,15 @@ P('\n## Part 2 · Subsets (3 windows combined; ladder simulated with the anchor 
 const band = (r) => (r.usd < 5 ? '<5$' : r.usd < 50 ? '5–50$' : r.usd < 500 ? '50–500$' : '>500$');
 // subsets: [JSON key, label, filter]
 const SUBS = [
-  ['tümü', 'all', () => true],
+  ['all', 'all', () => true],
   ['<5 $', '<5 $', (r) => band(r) === '<5$'], ['5–50 $', '5–50 $', (r) => band(r) === '5–50$'], ['50–500 $', '50–500 $', (r) => band(r) === '50–500$'], ['>500 $', '>500 $', (r) => band(r) === '>500$'],
-  ['elle-benzeri', 'manual-like', (r) => r.cls === 'man'], ['bot-benzeri', 'bot-like', (r) => r.cls === 'bot'], ['belirsiz', 'ambiguous', (r) => r.cls === 'amb'],
-  ['elle ∩ 5–500 $', 'manual ∩ 5–500 $', (r) => r.cls === 'man' && r.usd >= 5 && r.usd < 500],
-  ['elle ∩ 5–500 $ ∩ yönlendiricisiz', 'manual ∩ 5–500 $ ∩ no router', (r) => r.cls === 'man' && r.usd >= 5 && r.usd < 500 && !r.term],
-  ['elle ∩ 5–500 $ ∩ yönlendirici/terminal', 'manual ∩ 5–500 $ ∩ router/terminal', (r) => r.cls === 'man' && r.usd >= 5 && r.usd < 500 && r.term],
-  ['elle ∩ Jito ipucu var', 'manual ∩ has Jito tip', (r) => r.cls === 'man' && r.tip > 0],
-  ['yönlendirici/terminal (tüm sınıflar)', 'router/terminal (all classes)', (r) => r.term],
-  ['Lighthouse (Phantom koruması) var', 'has Lighthouse (Phantom guard)', (r) => r.lh],
+  ['manual-like', 'manual-like', (r) => r.cls === 'man'], ['bot-like', 'bot-like', (r) => r.cls === 'bot'], ['ambiguous', 'ambiguous', (r) => r.cls === 'amb'],
+  ['manual ∩ 5–500 $', 'manual ∩ 5–500 $', (r) => r.cls === 'man' && r.usd >= 5 && r.usd < 500],
+  ['manual ∩ 5–500 $ ∩ no router', 'manual ∩ 5–500 $ ∩ no router', (r) => r.cls === 'man' && r.usd >= 5 && r.usd < 500 && !r.term],
+  ['manual ∩ 5–500 $ ∩ router/terminal', 'manual ∩ 5–500 $ ∩ router/terminal', (r) => r.cls === 'man' && r.usd >= 5 && r.usd < 500 && r.term],
+  ['manual ∩ has Jito tip', 'manual ∩ has Jito tip', (r) => r.cls === 'man' && r.tip > 0],
+  ['router/terminal (all classes)', 'router/terminal (all classes)', (r) => r.term],
+  ['has Lighthouse (Phantom guard)', 'has Lighthouse (Phantom guard)', (r) => r.lh],
   ['bot ∩ 5–500 $', 'bot ∩ 5–500 $', (r) => r.cls === 'bot' && r.usd >= 5 && r.usd < 500],
 ];
 const J2 = {};
@@ -130,15 +130,15 @@ function tableSubs(titleKey, title, sitFilter, mode) {
     P(`| ${nm} | ${R.length} | ${f1(R.length / base.length)} | ` + row.map((x) => f1(x)).join(' | ') + ` | ${f1(mean(hh.map((x) => Math.max(x.paid, 0))), 2)} |`);
   }
 }
-tableSubs('Tüm durumlar, kendi tutarıyla', 'All situations, own amount', null, 'own');
-tableSubs('Tüm durumlar, X = 100 $ sabit (karşılaştırma)', 'All situations, fixed X = 100 $ (comparison)', null, '100');
-for (const [s, key, lbl] of SITS) tableSubs(`${key}, kendi tutarıyla`, `${lbl}, own amount`, (r) => r.ss.includes(s), 'own');
+tableSubs('All situations, own amount', 'All situations, own amount', null, 'own');
+tableSubs('All situations, fixed X = 100 $ (comparison)', 'All situations, fixed X = 100 $ (comparison)', null, '100');
+for (const [s, key, lbl] of SITS) tableSubs(`${key}, own amount`, `${lbl}, own amount`, (r) => r.ss.includes(s), 'own');
 P('\n### Does "manual-like ∩ 5–500 $" differ from the whole sample? (subset fill − whole; 95% CI, venue-clustered bootstrap)');
 P('| situation | measure | subset (n) | whole (n) | difference | CI |'); P('|---|---|---|---|---|---|');
 const J2d = [];
-for (const [lblKey, lbl, filt] of [['tüm durumlar', 'all situations', null], ...SITS.map(([s, k, l]) => [k, l, (r) => r.ss.includes(s)])]) {
+for (const [lblKey, lbl, filt] of [['all situations', 'all situations', null], ...SITS.map(([s, k, l]) => [k, l, (r) => r.ss.includes(s)])]) {
   const base = filt ? ancR.filter(filt) : ancR;
-  for (const [mnKey, mn, fn] of [['1-2-3 (kendi tutarı)', '1-2-3 (own amount)', (r) => hitL(r.ladO, LAD['1-2-3'])], ['2-3-5 (kendi tutarı)', '2-3-5 (own amount)', (r) => hitL(r.ladO, LAD['2-3-5'])], ['tek %1', 'single 1%', (r) => hitS(r.ladO, 1)], ['1-2-3 (100 $)', '1-2-3 (100 $)', (r) => hitL(r.lad.d3, LAD['1-2-3'])], ['2-3-5 (100 $)', '2-3-5 (100 $)', (r) => hitL(r.lad.d3, LAD['2-3-5'])], ['tek %1 (100 $)', 'single 1% (100 $)', (r) => hitS(r.lad.d3, 1)]]) {
+  for (const [mnKey, mn, fn] of [['1-2-3 (own amount)', '1-2-3 (own amount)', (r) => hitL(r.ladO, LAD['1-2-3'])], ['2-3-5 (own amount)', '2-3-5 (own amount)', (r) => hitL(r.ladO, LAD['2-3-5'])], ['single 1%', 'single 1%', (r) => hitS(r.ladO, 1)], ['1-2-3 (100 $)', '1-2-3 (100 $)', (r) => hitL(r.lad.d3, LAD['1-2-3'])], ['2-3-5 (100 $)', '2-3-5 (100 $)', (r) => hitL(r.lad.d3, LAD['2-3-5'])], ['single 1% (100 $)', 'single 1% (100 $)', (r) => hitS(r.lad.d3, 1)]]) {
     const d = diffBoot(base, (r) => r.cls === 'man' && r.usd >= 5 && r.usd < 500, fn);
     if (!d.nSub) continue;
     J2d.push({ lbl: lblKey, mn: mnKey, ...d });
@@ -172,11 +172,11 @@ function gapTable(titleKey, title, subs, k = 2, floor = 0.005) {
   P('| group | n | declared: median [quartiles] | needed: median / p75 / p90 | gap (declared−needed) median [quartiles] | declared > 5× needed | declared > 10× needed |'); P('|---|---|---|---|---|---|---|');
   for (const [key, nm, f] of subs) { const R = T.filter(f); if (R.length < 30) { P(`| ${nm} | ${R.length} | insufficient |`); continue; } const g = gapRow(R, k, floor); J3[`${titleKey}|${key}`] = g; P(`| ${nm} | ${g.n} | ${f1(g.dmed)} [${f1(g.dq1)}–${f1(g.dq3)}] | ${f1(g.rmed, 2)} / ${f1(g.rq3, 2)} / ${f1(g.rp90, 2)} | ${f1(g.gmed)} [${f1(g.gq1)}–${f1(g.gq3)}] | ${f1(g.r5)} | ${f1(g.r10)} |`); }
 }
-const SUB3 = [['tümü', 'all', () => true], ...SITS.map(([s, k, l]) => [k, l, (r) => r.ss.includes(s)]), ['exact-in (min_out)', 'exact-in (min_out)', (r) => r.typ === 'ex'], ['max_cost tipi', 'max_cost type', (r) => r.typ === 'mc'], ['elle-benzeri', 'manual-like', (r) => r.cls === 'man'], ['bot-benzeri', 'bot-like', (r) => r.cls === 'bot'], ['elle ∩ 5–500 $', 'manual ∩ 5–500 $', (r) => r.cls === 'man' && r.usd >= 5 && r.usd < 500], ['yönlendirici/terminal', 'router/terminal', (r) => r.term], ['yönlendiricisiz', 'no router', (r) => !r.term], ['<5 $', '<5 $', (r) => r.usd < 5], ['5–50 $', '5–50 $', (r) => r.usd >= 5 && r.usd < 50], ['50–500 $', '50–500 $', (r) => r.usd >= 50 && r.usd < 500], ['>500 $', '>500 $', (r) => r.usd >= 500]];
-gapTable('k = 3 (ana), gereken tabanı %0,5', 'k = 3 (main), needed floor 0.5%', SUB3, 2, 0.005);
-gapTable('k = 3, gereken tabanı %1 (daha ihtiyatlı)', 'k = 3, needed floor 1% (more conservative)', SUB3.slice(0, 6), 2, 0.01);
-gapTable('k = 2 (kotasyon 2 slot önce)', 'k = 2 (quote 2 slots earlier)', SUB3.slice(0, 6), 1, 0.005);
-gapTable('k = 4 (kotasyon 4 slot önce)', 'k = 4 (quote 4 slots earlier)', SUB3.slice(0, 6), 3, 0.005);
+const SUB3 = [['all', 'all', () => true], ...SITS.map(([s, k, l]) => [k, l, (r) => r.ss.includes(s)]), ['exact-in (min_out)', 'exact-in (min_out)', (r) => r.typ === 'ex'], ['max_cost type', 'max_cost type', (r) => r.typ === 'mc'], ['manual-like', 'manual-like', (r) => r.cls === 'man'], ['bot-like', 'bot-like', (r) => r.cls === 'bot'], ['manual ∩ 5–500 $', 'manual ∩ 5–500 $', (r) => r.cls === 'man' && r.usd >= 5 && r.usd < 500], ['router/terminal', 'router/terminal', (r) => r.term], ['no router', 'no router', (r) => !r.term], ['<5 $', '<5 $', (r) => r.usd < 5], ['5–50 $', '5–50 $', (r) => r.usd >= 5 && r.usd < 50], ['50–500 $', '50–500 $', (r) => r.usd >= 50 && r.usd < 500], ['>500 $', '>500 $', (r) => r.usd >= 500]];
+gapTable('k = 3 (main), needed floor 0.5%', 'k = 3 (main), needed floor 0.5%', SUB3, 2, 0.005);
+gapTable('k = 3, needed floor 1% (more conservative)', 'k = 3, needed floor 1% (more conservative)', SUB3.slice(0, 6), 2, 0.01);
+gapTable('k = 2 (quote 2 slots earlier)', 'k = 2 (quote 2 slots earlier)', SUB3.slice(0, 6), 1, 0.005);
+gapTable('k = 4 (quote 4 slots earlier)', 'k = 4 (quote 4 slots earlier)', SUB3.slice(0, 6), 3, 0.005);
 // per window
 P('\n### Per window (k = 3, floor 0.5%)');
 P('| window | n | declared median [quartiles] | needed median / p90 | gap median | >5× | >10× |'); P('|---|---|---|---|---|---|---|');
@@ -218,7 +218,7 @@ function matched(binSlots, mode, filt) {
 const MT = {};
 P('| measure | slot bin | filter | matched (venue, bin) | tight buys / wide buys | difference (wide − tight) weighted mean | median difference | 95% CI |'); P('|---|---|---|---|---|---|---|---|');
 for (const [mn, mode] of [['realised overpayment o3 (vs the k=3 quote)', 'o3'], ['execution price on common ground (log, ≈ %)', 'lxp']]) {
-  for (const bs of [3, 10]) for (const [key, fn, ff] of [['tümü', 'all', null], ['sandwichsiz', 'no sandwich', (r) => !r.sw], ['elle-benzeri', 'manual-like', (r) => r.cls === 'man'], ['yalnız havuz (A)', 'pools only (A)', (r) => r.kd === 'A'], ['yalnız eğri (C)', 'curves only (C)', (r) => r.kd === 'C'], ['(a) açılış 2 dk', '(a) launch 2 min', (r) => r.ss.includes('a')], ['(c) sıradan havuz', '(c) established pool', (r) => r.ss.includes('c')], ['elle+belirsiz (bot hariç)', 'manual+ambiguous (bots excluded)', (r) => r.cls !== 'bot'], ['k=1 ve k=3 aynı grup', 'k=1 and k=3 same group', Object.assign((r) => true, { agree: true })], ['bot hariç ∩ k=1/k=3 aynı grup', 'bots excluded ∩ k=1/k=3 same group', Object.assign((r) => r.cls !== 'bot', { agree: true })]]) {
+  for (const bs of [3, 10]) for (const [key, fn, ff] of [['all', 'all', null], ['no sandwich', 'no sandwich', (r) => !r.sw], ['manual-like', 'manual-like', (r) => r.cls === 'man'], ['pools only (A)', 'pools only (A)', (r) => r.kd === 'A'], ['curves only (C)', 'curves only (C)', (r) => r.kd === 'C'], ['(a) launch 2 min', '(a) launch 2 min', (r) => r.ss.includes('a')], ['(c) established pool', '(c) established pool', (r) => r.ss.includes('c')], ['manual+ambiguous (bots excluded)', 'manual+ambiguous (bots excluded)', (r) => r.cls !== 'bot'], ['k=1 and k=3 same group', 'k=1 and k=3 same group', Object.assign((r) => true, { agree: true })], ['bots excluded ∩ k=1/k=3 same group', 'bots excluded ∩ k=1/k=3 same group', Object.assign((r) => r.cls !== 'bot', { agree: true })]]) {
     const m = matched(bs, mode, ff); MT[`${mode}|${bs}|${key}`] = m;
     if (!m.est && m.est !== 0) { P(`| ${mn} | ${bs} | ${fn} | ${m.pairs} | insufficient |`); continue; }
     P(`| ${mn} | ${bs} | ${fn} | ${m.pairs} | ${m.obsN} / ${m.obsW} | ${f1(m.est, 2)} | ${f1(m.med, 2)} | ${f1(m.lo, 2)} … ${f1(m.hi, 2)} |`);

@@ -1,6 +1,6 @@
 // Today's real state of the project, in one place. Change these lines when
 // the state changes (mainnet deploy, APK published, tested on a phone).
-// Lines marked `// verbatim` are quoted from the hand-off prompt; keep them
+// Lines marked `// verbatim` are the team's approved copy, kept
 // word for word (scripts/check-verbatim.mjs compares them).
 
 export type Network = "devnet" | "mainnet-beta";
@@ -13,7 +13,7 @@ export const STATUS = {
   /** Public endpoint used when the server-side `RPC_URL` is not set. */
   publicRpc: "https://api.mainnet-beta.solana.com",
   audit: "unaudited, use small amounts", // verbatim
-  // The hand-off's line was "Android emulator; not tested on a real device or Seeker"; since Nov 27, 2026 the
+  // The first version of this line was "Android emulator; not tested on a real device or Seeker"; since Nov 27, 2026 the
   // app has been used on a real phone, so the line says what is true now.
   devices: "Tried on an Android 16 phone and on the Android emulator",
   /** The published APK (release v0.1.0, Nov 27, 2026: mainnet build, signed with Rung's release key). */

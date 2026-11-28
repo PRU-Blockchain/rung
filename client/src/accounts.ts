@@ -1,6 +1,6 @@
 // Decoders for the accounts the client reads: Rung's `Order`, pump's
 // `BondingCurve` and `Global`, Pump Fees' `FeeConfig`, PumpSwap's `Pool` and
-// `GlobalConfig`, and SPL token accounts (docs/pump-arayuz.md E).
+// `GlobalConfig`, and SPL token accounts (docs/PUMP-INTERFACE.md E).
 
 import { PublicKey } from "@solana/web3.js";
 
@@ -140,7 +140,7 @@ export interface PumpGlobal {
   buybackBasisPoints: bigint;
 }
 
-/** Offsets from the `Global` field list in docs/pump-arayuz.md E. */
+/** Offsets from the `Global` field list in docs/PUMP-INTERFACE.md E. */
 const GLOBAL_FEE_BPS = 105;
 const GLOBAL_CREATOR_FEE_BPS = 154;
 const GLOBAL_BUYBACK_RECIPIENTS = 741;
@@ -295,7 +295,7 @@ export interface AmmGlobalConfig {
 }
 
 /**
- * Offsets from the `GlobalConfig` field list in docs/pump-arayuz.md E (the
+ * Offsets from the `GlobalConfig` field list in docs/PUMP-INTERFACE.md E (the
  * buyback basis points offset is the one real_pumpswap.rs T5 reads).
  */
 const AMM_LP_FEE_BPS = 40;

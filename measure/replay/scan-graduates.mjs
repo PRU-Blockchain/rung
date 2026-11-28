@@ -22,7 +22,7 @@ const SIG_DIR = path.join(CACHE_DIR, 'sigs2');
 fs.mkdirSync(SIG_DIR, { recursive: true });
 const LOG = path.join(CACHE_DIR, 'scan.log');
 const log = (...a) => { const l = `${new Date().toISOString()} ${a.join(' ')}`; console.log(l); fs.appendFileSync(LOG, l + '\n'); };
-// pump slippage errors (docs/pump-arayuz.md): 6002 TooMuchSolRequired, 6003 TooLittleSolReceived, 6042 BuySlippageBelowMinTokensOut
+// pump slippage errors (docs/PUMP-INTERFACE.md): 6002 TooMuchSolRequired, 6003 TooLittleSolReceived, 6042 BuySlippageBelowMinTokensOut
 const SLIP = new Set([6002, 6003, 6042]);
 const errCode = (e) => { const ie = e?.InstructionError; const c = ie?.[1]; return c && typeof c === 'object' ? c.Custom ?? null : null; };
 
