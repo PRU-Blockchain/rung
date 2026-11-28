@@ -16,7 +16,7 @@ Your wallet signs one order; the SOL waits in a vault that only the program can 
 
 | | |
 |---|---|
-| Demo video | [YouTube, 2:24](https://youtu.be/H-a8bBl0X3Y) |
+| Demo video | [YouTube, 2:38](https://youtu.be/rLzjiFoalLM) |
 | Live demo | [rungbot.xyz](https://rungbot.xyz/): replays three real mainnet orders, with a live counter of the program's events |
 | Program ID | [`Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio`](https://explorer.solana.com/address/Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio) on Solana mainnet; the same address and build on [devnet](https://explorer.solana.com/address/Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio?cluster=devnet) |
 | Android app | [APK, release v0.1.0](https://github.com/PRU-Blockchain/rung/releases/tag/v0.1.0) (mainnet build) |
@@ -26,7 +26,7 @@ Your wallet signs one order; the SOL waits in a vault that only the program can 
 | On X | [@rung_sol](https://x.com/rung_sol) |
 | Event and license | Dev3pack Global Hackathon, Nov 27–29, 2026 · [MIT](LICENSE) |
 
-<p align="center"><a href="https://youtu.be/H-a8bBl0X3Y"><img src="docs/shots/video-cover.png" width="640" alt="Rung demo video on YouTube, 2 minutes 24 seconds"></a><br><a href="https://youtu.be/H-a8bBl0X3Y">▶ Watch the video (2:24)</a></p>
+<p align="center"><a href="https://youtu.be/rLzjiFoalLM"><img src="docs/shots/video-cover.png" width="640" alt="Rung demo video on YouTube, 2 minutes 38 seconds"></a><br><a href="https://youtu.be/rLzjiFoalLM">▶ Watch the video (2:38)</a></p>
 
 <p align="center">
   <img src="docs/shots/app-34-buy-mainnet.png" width="250" alt="Rung buy screen on mainnet: Buy and Sell tabs, the token Catecoin, the mode Tight 1% to 2% to 3%, the amount 0.01 SOL, the max fee line and the Buy once button">
@@ -129,7 +129,7 @@ Everything in this table is in the repository and has run on mainnet or in the t
 | On-chain order program (`programs/rung/`) | on mainnet and devnet, same build, verified byte for byte after the deploy. A fresh clone builds the same binary: `anchor build` gives `target/deploy/rung.so` with sha256 `f29024e97072e82642f5bf0fc5b197b6fb0fd2e03f4c91b473b5827d35738acc`, the hash of the program read back from mainnet ([how it was compared](docs/TECHNICAL.md#deploy-rehearsal)). Buys on pump.fun bonding curves and on PumpSwap pools |
 | Android app (`app/`) | works on mainnet on an Android 16 phone with Solflare, and on an Android 15 emulator: paste a token (also from a copied link), pick a mode, one wallet approval, live ladder, receipt, not-bought screen with a retry in the mode you pick, selling with the same ladder, history that opens offline |
 | APK | [release v0.1.0](https://github.com/PRU-Blockchain/rung/releases/tag/v0.1.0): the mainnet build, signed with Rung's release key |
-| Demo video | [on YouTube](https://youtu.be/H-a8bBl0X3Y), 2 minutes 24 seconds |
+| Demo video | [on YouTube](https://youtu.be/rLzjiFoalLM), 2 minutes 38 seconds |
 | Web page (`web/`) | live at https://rungbot.xyz/; the phone on the first screen replays three real mainnet orders of Nov 24, 2026, step by step; the counter is computed live from the program's mainnet events |
 | TypeScript client (`client/`) and command-line script (`scripts/ladder.ts`) | build every instruction and run the ladder on devnet, on a local fork of mainnet and on mainnet |
 | Tests | 226 Rust tests of the program and 240 client tests. 17 of the Rust tests run the program against the real pump.fun and PumpSwap programs, dumped from mainnet by two scripts in `scripts/`; further runs were made on a local fork of mainnet |
