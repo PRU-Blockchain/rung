@@ -23,6 +23,7 @@ Your wallet signs one order; the SOL waits in a vault that only the program can 
 | On mainnet so far | 23 orders, 20 bought, 3 not bought with the SOL returned, no double buy: [every order with its transactions](docs/RUNS.md#all-23-mainnet-orders) |
 | Integrates | pump.fun bonding curves and PumpSwap pools (calls from the program), Mobile Wallet Adapter, Pyth, Jito bundles |
 | Team | [Buğra Yavaşcan](https://github.com/mryavascann) and [Marwa İpek](https://github.com/mrvipek259-ui), PRU Blockchain |
+| On X | [@rung_sol](https://x.com/rung_sol) |
 | Event and license | Dev3pack Global Hackathon, Nov 27–29, 2026 · [MIT](LICENSE) |
 
 <p align="center"><a href="https://youtu.be/H-a8bBl0X3Y"><img src="docs/shots/video-cover.png" width="640" alt="Rung demo video on YouTube, 2 minutes 24 seconds"></a><br><a href="https://youtu.be/H-a8bBl0X3Y">▶ Watch the video (2:24)</a></p>
@@ -181,7 +182,7 @@ Every figure with its sample size and caveat, our own measurement kept apart fro
 
 **People who buy memecoins by hand.** They paste a token address, pick a mode and approve once. They do not have to type a slippage number.
 
-**Other apps.** The Android app is the showcase; the product is the on-chain program behind it. Wallets, Telegram bots and trading terminals can give their users the same ladder without writing an on-chain program of their own. The program is live on mainnet, the code is open, and the TypeScript client in the repository builds every instruction. Want it in your product? Write to us on X: [@yavascan](https://x.com/yavascan)
+**Other apps.** The Android app is the showcase; the product is the on-chain program behind it. Wallets, Telegram bots and trading terminals can give their users the same ladder without writing an on-chain program of their own. The program is live on mainnet, the code is open, and the TypeScript client in the repository builds every instruction. Want it in your product? Write to us on X: [@rung_sol](https://x.com/rung_sol)
 
 **Business model.** Rung earns a small share of every filled buy: buys made in our own app, and buys made in any Telegram bot, wallet or terminal that plugs Rung in. No fill, no fee. For comparison: pump.fun's own app takes a 0.45% platform fee per trade, on top of the venue's trading fee ([its fee page](https://pump.fun/docs/fees)). During the hackathon the share is zero; switching it on is the first item of the [roadmap](#roadmap).
 

@@ -28,8 +28,8 @@ export const STATUS = {
   videoUrl: "https://www.youtube-nocookie.com/embed/H-a8bBl0X3Y" as string | null,
   repoUrl: "https://github.com/PRU-Blockchain/rung",
   license: "MIT",
-  /** Where to reach the team: Buğra's X account (Nov 27; there is no project account yet). */
-  contact: { handle: "@yavascan", url: "https://x.com/yavascan" },
+  /** Where to reach the team: Rung's X account (opened Nov 28, 2026). */
+  contact: { handle: "@rung_sol", url: "https://x.com/rung_sol" },
   /** The two people who built Rung, as they write their names (Nov 28, 2026). */
   team: "Buğra Yavaşcan and Marwa İpek",
 } as const;
