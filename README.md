@@ -2,7 +2,7 @@
 
 # Rung — stop guessing slippage. Stop feeding sandwich bots.
 
-> **2nd place overall** at the Dev3pack Global Hackathon (Nov 27–29, 2026), out of 551 projects from 73 countries, and 2nd in the Türkiye track.
+> **2nd place overall** at the Dev3pack Global Hackathon (Nov 27–29, 2026), out of 551 projects from 73 countries, and 2nd in the Türkiye track ([results](https://app.dev3pack.xyz/hackathon/projects)).
 
 **Rung is an on-chain order program and Android app that finds the lowest slippage that fills, for people who buy pump.fun and PumpSwap tokens by hand on Solana.**
 
@@ -26,7 +26,7 @@ Your wallet signs one order; the SOL waits in a vault that only the program can 
 | Integrates | pump.fun bonding curves and PumpSwap pools (calls from the program), Mobile Wallet Adapter, Pyth, Jito bundles |
 | Team | [Buğra Yavaşcan](https://github.com/mryavascann) and [Marwa İpek](https://github.com/mrvipek259-ui), PRU Blockchain |
 | On X | [@rung_sol](https://x.com/rung_sol) |
-| Event and license | Dev3pack Global Hackathon, Nov 27–29, 2026: 2nd place overall, 2nd in Türkiye · [MIT](LICENSE) |
+| Event and license | Dev3pack Global Hackathon, Nov 27–29, 2026: [2nd place overall](https://app.dev3pack.xyz/hackathon/projects), 2nd in Türkiye · [MIT](LICENSE) |
 
 <p align="center"><a href="https://youtu.be/rLzjiFoalLM"><img src="docs/shots/video-cover.png" width="640" alt="Rung demo video on YouTube, 2 minutes 38 seconds"></a><br><a href="https://youtu.be/rLzjiFoalLM">▶ Watch the video (2:38)</a></p>
 
