@@ -8,7 +8,7 @@ import { JITO_HOSTS } from "@rung/client";
 import type { RelayerSigner } from "./cosign-rules.ts";
 import { DEFAULT_RELAYER_TIP_MAX_LAMPORTS } from "./cosign-rules.ts";
 import { CG_DEFAULTS } from "./ladder/coingecko.ts";
-import { CLOSE_LIMITS, COSIGN_LIMITS, DEFAULT_MAX_AMOUNT_LAMPORTS, RELAY_LIMITS, jitoHostsFor, maxAmountFrom, rateWindowsFrom, relayerTipMaxFrom } from "./mainnet.ts";
+import { CLOSE_LIMITS, COSIGN_LIMITS, DEFAULT_MAX_AMOUNT_LAMPORTS, RELAY_LIMITS, RPC_LIMITS, jitoHostsFor, maxAmountFrom, rateWindowsFrom, relayerTipMaxFrom } from "./mainnet.ts";
 import { type Network, PUBLIC_DEVNET_RPC, checkMainnetRpcUrl, checkRpcUrl, networkOf } from "./rpc.ts";
 import type { RateWindow, ServiceState } from "./state.ts";
 
@@ -22,6 +22,8 @@ export interface ServiceLimits {
   cosign: RateWindow[];
   relay: RateWindow[];
   close: RateWindow[];
+  /** Requests through the public RPC proxy (RPC_RATE). */
+  rpc: RateWindow[];
   /** CoinGecko budget controls (see ladder/coingecko.ts). */
   coingecko: { maxCallsPerMinute: number; maxCallsTotal: number; minIntervalSeconds: number; maxPagesPerFetch: number };
 }
@@ -118,6 +120,7 @@ export function serviceEnvFromVars(vars: EnvVars, deps: EnvDeps): ServiceEnv {
       cosign: rateWindowsFrom(v("COSIGN_RATE"), COSIGN_LIMITS, `${p}COSIGN_RATE`),
       relay: rateWindowsFrom(v("RELAY_RATE"), RELAY_LIMITS, `${p}RELAY_RATE`),
       close: rateWindowsFrom(v("CLOSE_RATE"), CLOSE_LIMITS, `${p}CLOSE_RATE`),
+      rpc: rateWindowsFrom(v("RPC_RATE"), RPC_LIMITS, `${p}RPC_RATE`),
       coingecko: {
         maxCallsPerMinute: positiveInt(v("CG_MAX_CALLS_PER_MINUTE"), CG_DEFAULTS.maxCallsPerMinute, `${p}CG_MAX_CALLS_PER_MINUTE`),
         maxCallsTotal: positiveInt(v("CG_MAX_CALLS_TOTAL"), CG_DEFAULTS.maxCallsTotal, `${p}CG_MAX_CALLS_TOTAL`),
@@ -145,6 +148,7 @@ export function defaultLimits(): ServiceLimits {
     cosign: COSIGN_LIMITS,
     relay: RELAY_LIMITS,
     close: CLOSE_LIMITS,
+    rpc: RPC_LIMITS,
     coingecko: {
       maxCallsPerMinute: CG_DEFAULTS.maxCallsPerMinute,
       maxCallsTotal: CG_DEFAULTS.maxCallsTotal,

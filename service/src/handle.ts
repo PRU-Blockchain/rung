@@ -206,6 +206,12 @@ export function ladderDepsOf(env: ServiceEnv): LadderDeps {
 async function rpcRoute(env: ServiceEnv, body: any): Promise<Response> {
   const check = checkRpcRequest(body, env.network === "mainnet" ? MAINNET_RPC_METHODS : RPC_METHODS);
   if (!check.ok) return jsonOf(400, { jsonrpc: "2.0", id: body?.id ?? null, error: { code: -32601, message: check.reason } });
+  // The proxy is public: its own limit keeps a stranger from spending the provider's quota.
+  const lim = await rateLimiter(env.state, "rpc", env.limits.rpc, env.now).take();
+  if (!lim.ok) {
+    const id = Array.isArray(body) ? (body[0]?.id ?? null) : (body?.id ?? null);
+    return jsonOf(429, { jsonrpc: "2.0", id, error: { code: -32005, message: `RPC proxy rate limit reached (${lim.limit} for the whole server); retry in ${Math.ceil(lim.retryAfterMs / 1000)} s` } });
+  }
   await ensureNetwork(env);
   const out = await forwarderOf(env)(JSON.stringify(body));
   return respond(out.status, out.body);

@@ -62,6 +62,11 @@ export const RELAY_LIMITS = [
   { windowMs: 60_000, max: 120 },
 ];
 export const CLOSE_LIMITS = [{ windowMs: 60_000, max: 3 }];
+/**
+ * Requests through the public RPC proxy, for the whole backend. One buy polls about ten reads a
+ * second while it is being sent, so this leaves room for a few buyers at once and no more.
+ */
+export const RPC_LIMITS = [{ windowMs: 60_000, max: 3_000 }];
 /** Fees the relayer needs on top of one record's rent: a few transactions with a priority fee. */
 export const RELAYER_FEE_RESERVE_LAMPORTS = 50_000n;
 /** At most this many records are closed per call (3 per transaction). */
