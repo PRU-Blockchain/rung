@@ -21,7 +21,12 @@
 //      (default 40), means no set_level; a record that shows up later is
 //      still used as the program uses it;
 //  (e) once per slot: read the price, decide the level (`decideLevel`), submit
-//      the buy alone or as the bundle [set_level(level), buy], or wait;
+//      the buy alone or, for a raise, either the pair [set_level(level), buy]
+//      (only on a transport that lands a pair whole or not at all:
+//      `Transport.atomicPair`) or set_level ALONE on the relayed road with the
+//      buy alone beside it (Jito: the buy carries jitodontfront and must be at
+//      index 0 of its bundle); or wait. Before each buy submission the status
+//      of the buy is read: once it has any status it is not submitted again;
 //  (f) stop on a fill (read from the DirectFilled event), on expiry ("not
 //      bought", only once valid_until_slot or the blockhash has passed and a
 //      last look found no landing), or on cancel ("cancelled", only once the
@@ -37,7 +42,7 @@
 // `bundleTransport` (Jito-style block engine), `preflightTransport` (devnet and
 // local), `connectionChain` and `connectionPreflight` (web3.js adapters).
 
-import { Connection, Keypair, Message, PACKET_DATA_SIZE, PublicKey, Transaction, TransactionInstruction, VersionedTransaction } from "@solana/web3.js";
+import { Connection, Keypair, Message, PACKET_DATA_SIZE, PublicKey, SystemProgram, Transaction, TransactionInstruction, VersionedTransaction } from "@solana/web3.js";
 
 import { DEFAULT_CU_PRICE, cuLimitFor, priorityFeeLamports } from "./budget";
 import { base64Encode, readU64 } from "./bytes";
@@ -48,10 +53,10 @@ import {
   type ReferenceRecord,
   buildDirectBuyTransaction,
   buildRecordTransaction,
+  buildSetLevelTransaction,
   decodeReferenceRecord,
   directMinTokensOut,
   referencePda,
-  setLevelIx,
 } from "./direct";
 import { classifyFailure, describeFailure } from "./errors";
 import { findEvent } from "./events";
@@ -110,6 +115,12 @@ export interface Chain {
   readReference(refKey: PublicKey): Promise<ReferenceRecord | null>;
   /** `null` until the transaction has landed (confirmed). */
   getSignatureStatus(signature: string): Promise<LandedStatus | null>;
+  /**
+   * Optional: true once the chain shows ANY status for the signature (processed included). Read
+   * right before each buy submission: a buy with a status is not submitted again (a duplicate
+   * would only be refused by the block engine).
+   */
+  getSignatureSeen?(signature: string): Promise<boolean>;
   getTransactionLogs(signature: string): Promise<string[] | null>;
 }
 
@@ -120,15 +131,20 @@ export interface SubmitResult {
 
 /**
  * How transactions reach the chain.
- * - `submitBuy`: the user's buy alone ([buy]) or with a level raise
- *   ([set_level, buy]). On mainnet this must be a road where a failing
- *   transaction is NOT included (a Jito bundle): a failing buy that lands
- *   burns the user's one signature. A pair must land whole or not at all.
- * - `submitRelayed`: a record or a cancel, paid by the relayer. Its failure
- *   costs only the relayer a fee, so any road will do.
+ * - `submitBuy`: the user's buy alone ([buy]), or, only when `atomicPair` is true, with a
+ *   level raise ([set_level, buy]). On mainnet this must be a road where a failing
+ *   transaction is NOT included (a Jito bundle): a failing buy that lands burns the user's
+ *   one signature. A pair must land whole or not at all.
+ * - `submitRelayed`: a record, a set_level (a raise on a transport without `atomicPair`) or
+ *   a cancel, paid by the relayer. Its failure costs only the relayer a fee, so any road will
+ *   do; the faster the better.
+ * - `atomicPair`: true only if `submitBuy([set_level, buy])` lands both or neither. Absent or
+ *   false: the sender never hands it a pair. Jito is false: the buy carries jitodontfront, and a
+ *   bundle in which it is not at index 0 is refused.
  */
 export interface Transport {
   name: string;
+  atomicPair?: boolean;
   submitBuy(txs: Transaction[]): Promise<SubmitResult>;
   submitRelayed(tx: Transaction): Promise<SubmitResult>;
 }
@@ -281,6 +297,8 @@ export type DirectAction =
   | "relayer-error"
   | "submit-buy"
   | "submit-bundle"
+  /** A co-signed set_level(1 or 2) went out alone on the relayed road (first time; re-sends are not logged). */
+  | "level-sent"
   | "transport-refused"
   | "wait"
   | "expired"
@@ -330,6 +348,14 @@ export const DEFAULT_RECORD_TIMEOUT_SLOTS = 40;
  */
 export const DEFAULT_SETTLE_SLOTS = 32;
 
+/**
+ * Slots between two sends of the same relayed record or set_level while the chain does not show
+ * it yet (the same bytes: at most one can land). A bundle of one that loses its auction is gone,
+ * so it is sent again; about once a second, which is what Jito gives one region without a key.
+ * 0: sent once only.
+ */
+export const DEFAULT_RELAYED_RESEND_SLOTS = 5;
+
 export interface DirectRunParams {
   /** The buyer and fee payer of the buy; signs once. */
   user: Signer;
@@ -378,6 +404,15 @@ export interface DirectRunParams {
   settleSlots?: number;
   /** Jito tip, paid inside the buy (its last instruction): only a fill pays it. */
   tip?: { account: PublicKey; lamports: bigint };
+  /**
+   * The relayer's own Jito tip on each relayed transaction (record, set_level, cancel): the
+   * last instruction, a plain transfer from the relayer (no jitodontfront), so the transport
+   * can send it as a bundle of one. Paid by the relayer each time one of them lands. Absent:
+   * relayed transactions carry no tip (as before).
+   */
+  relayedTip?: { account: PublicKey; lamports: bigint };
+  /** Slots between sends of a relayed record or set_level not yet seen (`DEFAULT_RELAYED_RESEND_SLOTS`, 5; 0: once). */
+  relayedResendSlots?: number;
   /** Defaults: the venue's compute-unit limit and `DEFAULT_CU_PRICE`. */
   computeUnitLimit?: number;
   computeUnitPriceMicroLamports?: bigint;
@@ -422,11 +457,19 @@ export interface DirectRunResult {
   refKey: Keypair;
   /**
    * The reference. After a fill whose event was read, what the chain used: "record" (the
-   * event's reference slot is a record's), "fallback" (rung 0 against the seen price,
-   * although a record was written: the buy landed before it could be used). Otherwise
-   * "record" once a record was seen. "no-record": no record was ever seen.
+   * event's reference slot is a record's), "fallback" (rung 0 against the seen price although a
+   * record was sent: it landed after the buy, or was still in flight), "no-record" (the seen
+   * price, and no record was ever sent: the relayer failed or had not answered). Otherwise
+   * "record" once a record was seen, "no-record" before.
    */
   mode: "record" | "fallback" | "no-record";
+  /**
+   * The level-0 record as the sender followed it (slots): `sentSlot` when it first went to the
+   * transport, `confirmedSlot` when the sender first saw it on chain, `writtenSlot` the record's
+   * own slot (from the chain; also read once at the fill, so a record that landed after the buy
+   * shows here with a slot above `fill.slot`).
+   */
+  record: { sentSlot?: bigint; confirmedSlot?: bigint; writtenSlot?: bigint };
   /** The one signature of the buy (none when refused, or when the wallet returned too late). */
   buySignature?: string;
   /** The slot read when the wallet returned. */
@@ -761,6 +804,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     outcome: "refused",
     refKey,
     mode: "no-record",
+    record: {},
     signSlot,
     validUntilSlot,
     lastValidBlockHeight,
@@ -858,8 +902,30 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     });
   };
 
+  /**
+   * A buy submission the transport refused, held for one status read: if the very next read
+   * shows the buy landed, the refusal was of a duplicate (the block engine refuses the same
+   * bytes again) and is dropped; otherwise it is logged then, with its own slot.
+   */
+  let heldRefusal: DirectLogEntry | null = null;
+  const flushRefusal = (landedNow: boolean) => {
+    if (heldRefusal && !landedNow) {
+      log.push(heldRefusal);
+      p.onLog?.(heldRefusal);
+    }
+    heldRefusal = null;
+  };
+
+  /** The record's slot on chain, read once more when the run ends without having seen it. */
+  const readWrittenSlot = async () => {
+    if (result.record.writtenSlot !== undefined) return;
+    const rec = await chain.readReference(refKey.publicKey);
+    if (rec && rec.level !== LEVEL_CANCELLED) result.record.writtenSlot = rec.slot;
+  };
+
   // Ends a run on a landing.
   const landed = async (status: LandedStatus, slot: bigint): Promise<DirectRunResult> => {
+    flushRefusal(true);
     if (status.err) {
       const failure = classifyFailure(status.err, (await chain.getTransactionLogs(buySignature)) ?? []);
       note({ slot, action: "landed-failed", reason: `the buy landed in slot ${status.slot} and failed: ${describeFailure(failure)}` });
@@ -872,9 +938,12 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     }
     const event = logs ? findEvent(logs, "DirectFilled") : undefined;
     if (event) {
-      // What the chain used: a record's slot, or 0 for rung 0 against the seen price.
+      // What the chain used: a record's slot, or 0 for rung 0 against the seen price. The
+      // seen price although a record was sent (landed after the buy, or still in flight) is
+      // "fallback"; "no-record" only when none was ever sent and none is on chain.
+      await readWrittenSlot();
       if (event.referenceSlot > 0n) result.mode = "record";
-      else result.mode = recordSeen || (await chain.readReference(refKey.publicKey)) ? "fallback" : "no-record";
+      else result.mode = result.record.sentSlot !== undefined || recordSeen || result.record.writtenSlot !== undefined ? "fallback" : "no-record";
       result.fill = {
         rungIndex: event.rungIndex,
         tokensBought: event.tokensBought,
@@ -900,6 +969,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
    * for `settleSlots` slots, then makes one last status check; only that decides "not bought".
    */
   const settle = async (slot: bigint, why: string): Promise<DirectRunResult> => {
+    flushRefusal(false);
     note({ slot, action: "expired", reason: why });
     const settleSlots = p.settleSlots ?? DEFAULT_SETTLE_SLOTS;
     for (let i = 0; i < settleSlots; i++) {
@@ -915,6 +985,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
 
   /** Cancel: level 255 through the relayer; "cancelled" only once the chain shows it; a fill still counts. */
   const cancelPhase = async (slot: bigint): Promise<DirectRunResult> => {
+    flushRefusal(false);
     note({ slot, action: "cancel-requested", reason: "the caller cancelled; no more buy submissions" });
     let pending: { kind: "set-level" | "record"; t: Tracked<Transaction>; sent: boolean } | undefined;
     for (;;) {
@@ -935,9 +1006,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
         const { blockhash: fresh } = await chain.getLatestBlockhash();
         const tx =
           kind === "set-level"
-            ? new Transaction({ feePayer: relayer.publicKey, recentBlockhash: fresh }).add(
-                setLevelIx({ refKey: refKey.publicKey, payer: relayer.publicKey, newLevel: LEVEL_CANCELLED }),
-              )
+            ? buildSetLevelTransaction({ refKey: refKey.publicKey, payer: relayer.publicKey, newLevel: LEVEL_CANCELLED, recentBlockhash: fresh, tip: p.relayedTip })
             : buildRecordTransaction({
                 refKey: refKey.publicKey,
                 payer: relayer.publicKey,
@@ -946,6 +1015,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
                 initialLevel: LEVEL_CANCELLED,
                 pool: p.pool,
                 recentBlockhash: fresh,
+                tip: p.relayedTip,
               });
         pending = { kind, t: relayed(tx), sent: false };
       }
@@ -978,39 +1048,87 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
       initialLevel: 0,
       pool: p.pool,
       recentBlockhash: blockhash,
+      tip: p.relayedTip,
     }),
   );
-  let recordSent = false;
+  /** The slot of the last send of the co-signed record (undefined: never sent). */
+  let recordLastSent: bigint | undefined;
+  const resendEvery = BigInt(Math.max(0, Math.floor(p.relayedResendSlots ?? DEFAULT_RELAYED_RESEND_SLOTS)));
+  const resendDue = (last: bigint | undefined, now: bigint) => last === undefined || (resendEvery > 0n && now - last >= resendEvery);
 
   // (e) once per slot until landed, expired or cancelled. Until the record is confirmed the
   // decision is made against the fallback (rung 0, seen price), exactly as the program
   // decides a buy that lands before a usable record.
   const estimate = p.estimateTokens ?? ((now: PriceReserves) => estimateTokensNow(args, now));
-  /** One co-signed set_level per level, built once: re-sent as the same bytes. */
-  const levelTxs = new Map<number, Tracked<Transaction>>();
+  /**
+   * One co-signed set_level per level, built once: re-sent as the same bytes. `sentSlot`: its
+   * last send on the relayed road (transports without `atomicPair` only).
+   */
+  const levelTxs = new Map<number, { t: Tracked<Transaction>; sentSlot?: bigint }>();
+  /** Hands set_level(level) to the relayer. From this moment the level counts as open (released). */
+  const handLevel = (level: number) => {
+    const entry: { t: Tracked<Transaction>; sentSlot?: bigint } = { t: relayed(buildSetLevelTransaction({ refKey: refKey.publicKey, payer: relayer.publicKey, newLevel: level, recentBlockhash: blockhash, tip: p.relayedTip })) };
+    levelTxs.set(level, entry);
+    // The ref_key-signed set_level has left the device: the relayer alone can now complete
+    // and land it, whatever it answers. From now on this level counts as open.
+    if (level > released) released = level;
+    return entry;
+  };
+  /**
+   * The buy alone. Its status is read first: a buy the chain already shows (any commitment) is
+   * not submitted again. A refusal is held for the next status read (`flushRefusal`).
+   */
+  const submitBuyAlone = async (e: Omit<DirectLogEntry, "released" | "action">) => {
+    if (chain.getSignatureSeen && (await chain.getSignatureSeen(buySignature))) {
+      note({ ...e, action: "wait", reason: "the buy already has a status on chain (not yet confirmed): not submitted again" });
+      return;
+    }
+    const r = await transport.submitBuy([buy]);
+    if (r.accepted) note({ ...e, action: "submit-buy" });
+    else heldRefusal = { ...e, action: "transport-refused", released, reason: `buy refused: ${r.detail ?? "no detail"}` };
+  };
+  let seenNoted = false;
   for (;;) {
-    if (p.cancel?.aborted) return cancelPhase(slot);
+    // The status first: a landing ends the run, and a refusal held from the last slot is
+    // dropped if it was only a duplicate of the landed buy.
     const status = await chain.getSignatureStatus(buySignature);
     if (status) return landed(status, slot);
+    flushRefusal(false);
+    if (p.cancel?.aborted) return cancelPhase(slot);
     slot = await chain.getSlot();
     const why = expiry(slot, await chain.getBlockHeight());
     if (why) return settle(slot, why);
 
-    // The record's progress; it never holds the buy back.
-    if (recordState === "waiting" && recordCosign.done) {
-      if (recordCosign.error) {
-        recordState = "failed";
-        note({ slot, action: "relayer-error", reason: `record: ${describeErr(recordCosign.error)}` });
-        note({ slot, action: "no-record", reason: "the relayer failed: rung 0 against the seen price, no level raises" });
-      } else if (recordCosign.value && !recordSent) {
-        const r = await transport.submitRelayed(recordCosign.value);
+    // A buy the chain already shows (any commitment) has run: the reserves now carry its own
+    // effect, so the price read below would be the price AFTER our buy and could look like it
+    // needs a wider level. Nothing is decided, handed or sent until its status confirms; if the
+    // status disappears again (a dropped block), the loop goes on as before.
+    if (chain.getSignatureSeen && (await chain.getSignatureSeen(buySignature))) {
+      if (!seenNoted) note({ slot, action: "wait", reason: "the buy already has a status on chain (not yet confirmed): nothing is decided or sent until it confirms" });
+      seenNoted = true;
+      slot = await chain.waitForSlotAfter(slot);
+      continue;
+    }
+    seenNoted = false;
+
+    // The record's progress; it never holds the buy back. Re-sent (same bytes) until seen.
+    if (recordState === "waiting" && recordCosign.done && recordCosign.error) {
+      recordState = "failed";
+      note({ slot, action: "relayer-error", reason: `record: ${describeErr(recordCosign.error)}` });
+      note({ slot, action: "no-record", reason: "the relayer failed: rung 0 against the seen price, no level raises" });
+    } else if (recordCosign.done && recordCosign.value && !recordSeen && (recordLastSent !== undefined || recordState === "waiting") && resendDue(recordLastSent, slot)) {
+      const r = await transport.submitRelayed(recordCosign.value);
+      if (recordLastSent === undefined) {
         note({ slot, action: "record-sent", level: 0, reason: r.accepted ? "record_reference at level 0" : `record refused: ${r.detail ?? "no detail"}` });
-        recordSent = true;
+        result.record.sentSlot = slot;
       }
+      recordLastSent = slot;
     }
     const record = await chain.readReference(refKey.publicKey);
     if (record && record.level !== LEVEL_CANCELLED && !recordSeen) {
       recordSeen = true;
+      result.record.confirmedSlot = slot;
+      result.record.writtenSlot = record.slot;
       if (recordState === "waiting") {
         recordState = "confirmed";
         result.mode = "record";
@@ -1043,21 +1161,49 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     const base = { slot, reference: reference.kind, tokensNow, limit: d.limit };
 
     if (d.action === "buy") {
-      const r = await transport.submitBuy([buy]);
-      note({ ...base, action: r.accepted ? "submit-buy" : "transport-refused", level: d.level, reason: r.accepted ? `inside level ${d.level}` : `buy refused: ${r.detail ?? "no detail"}` });
-    } else if (d.action === "raise") {
-      let t = levelTxs.get(d.level);
-      if (!t) {
-        t = relayed(
-          new Transaction({ feePayer: relayer.publicKey, recentBlockhash: blockhash }).add(
-            setLevelIx({ refKey: refKey.publicKey, payer: relayer.publicKey, newLevel: d.level }),
-          ),
-        );
-        levelTxs.set(d.level, t);
-        // The ref_key-signed set_level has left the device: the relayer alone can now complete
-        // and land it, whatever it answers. From now on this level counts as open.
-        if (d.level > released) released = d.level;
+      await submitBuyAlone({ ...base, level: d.level, reason: `inside level ${d.level}` });
+    } else if (d.action === "raise" && !transport.atomicPair) {
+      // No atomic pair (Jito): set_level goes ALONE on the relayed road; the buy goes alone,
+      // every slot, and fills at the raised level only once the chain shows it (the decision
+      // above reads the chain's record). While a raise is in flight:
+      //  - a level already handed is never handed again (re-sent as the same bytes, spaced);
+      //  - a set_level at or above the level the price needs is enough (the program takes any
+      //    higher level): if 2 is in flight and the price needs 1, nothing new is handed;
+      //  - a higher level is handed only when the price needs it; a price that needs 2 at once
+      //    gets one set_level(2), never 1 first.
+      let target = -1;
+      for (const level of levelTxs.keys()) if (level >= d.level && level > target) target = level;
+      const entry = target >= 0 ? levelTxs.get(target)! : handLevel(d.level);
+      if (target < 0) target = d.level;
+      let state = "relayer co-signing";
+      if (entry.t.done && entry.t.value) {
+        state = "in flight";
+        if (resendDue(entry.sentSlot, slot)) {
+          const r = await transport.submitRelayed(entry.t.value);
+          if (entry.sentSlot === undefined) {
+            note({
+              ...base,
+              action: "level-sent",
+              level: target,
+              reason: `set_level(${target}) alone on the relayed road: the price needs level ${d.level} (open: ${d.from})${r.accepted ? "" : `; refused: ${r.detail ?? "no detail"}`}`,
+            });
+          }
+          entry.sentSlot = slot;
+        }
+      } else if (entry.t.done) {
+        note({ ...base, action: "relayer-error", level: target, reason: `set_level(${target}): ${describeErr(entry.t.error)}` });
+        levelTxs.delete(target);
+        state = "refused by the relayer";
       }
+      await submitBuyAlone({
+        ...base,
+        level: d.level,
+        reason: `the price needs level ${d.level} (open: ${d.from}); set_level(${target}) ${state}: the buy fills at it only once the chain shows it`,
+      });
+    } else if (d.action === "raise") {
+      let entry = levelTxs.get(d.level);
+      if (!entry) entry = handLevel(d.level);
+      const t = entry.t;
       if (t.done && t.value) {
         const r = await transport.submitBuy([t.value, buy]);
         note({
@@ -1122,34 +1268,47 @@ async function blockEngine(fetchFn: FetchLike, url: string, method: string, para
   }
 }
 
+/** True when the transaction's last instruction is a System transfer: the tip a bundle needs. */
+function endsWithTransfer(tx: Transaction): boolean {
+  const last = tx.instructions[tx.instructions.length - 1];
+  if (!last || !last.programId.equals(SystemProgram.programId)) return false;
+  const d = Uint8Array.from(last.data);
+  return d.length === 12 && d[0] === 2 && d[1] === 0 && d[2] === 0 && d[3] === 0;
+}
+
 /**
- * Jito-style block engine (docs.jito.wtf, low-latency send): a lone buy goes
- * as `sendTransaction` with `bundleOnly=true` (a bundle of one: if it would
- * fail, it is not included); [set_level, buy] goes as one `sendBundle`, which
- * lands whole or not at all. The tip is inside the buy. Relayed transactions
- * (record, cancel) go to `sendRelayed` (e.g. an RPC's sendRawTransaction).
+ * Jito-style block engine (docs.jito.wtf, low-latency send).
+ * - The buy goes ALONE as `sendTransaction` with `bundleOnly=true` (a bundle of one: if it
+ *   would fail, it is not included). It carries the tip and jitodontfront, so it may only ever
+ *   be at index 0 of a bundle: a pair is refused here (`atomicPair: false`), and the sender
+ *   sends a raise's set_level through `submitRelayed` instead.
+ * - A relayed transaction (record, set_level, cancel) goes through `sendRelayed` (e.g. an RPC's
+ *   sendRawTransaction) AND, when it ends with a tip (the relayer's own, `relayedTip`), also to
+ *   the block engine as a bundle of one. Both roads carry the same bytes: at most one can land.
+ *   Accepted when either road accepted it.
  * Written against an injected `fetch`; not exercised against the network here.
  */
 export function bundleTransport(options: { url: string; fetch: FetchLike; sendRelayed: (raw: Uint8Array) => Promise<string> }): Transport {
   const base = options.url.replace(/\/+$/, "");
+  const bundleOfOne = (raw: Uint8Array) =>
+    blockEngine(options.fetch, `${base}/api/v1/transactions?bundleOnly=true`, "sendTransaction", [base64Encode(raw), { encoding: "base64" }]);
   return {
     name: "bundle",
+    atomicPair: false,
     submitBuy: async (txs) => {
-      if (txs.length === 1) {
-        return blockEngine(options.fetch, `${base}/api/v1/transactions?bundleOnly=true`, "sendTransaction", [base64Encode(serialize(txs[0])), { encoding: "base64" }]);
-      }
-      if (txs.length === 2) {
-        return blockEngine(options.fetch, `${base}/api/v1/bundles`, "sendBundle", [txs.map((tx) => base64Encode(serialize(tx))), { encoding: "base64" }]);
-      }
-      return { accepted: false, detail: "a submission is [buy] or [set_level, buy]" };
+      if (txs.length !== 1) return { accepted: false, detail: "the buy goes alone: Jito refuses a bundle whose jitodontfront buy is not at index 0" };
+      return bundleOfOne(serialize(txs[0]));
     },
     submitRelayed: async (tx) => {
-      try {
-        await options.sendRelayed(serialize(tx));
-        return { accepted: true };
-      } catch (e) {
-        return { accepted: false, detail: describeErr(e) };
-      }
+      const raw = serialize(tx);
+      const viaRpc = options.sendRelayed(raw).then(
+        (): SubmitResult => ({ accepted: true }),
+        (e): SubmitResult => ({ accepted: false, detail: describeErr(e) }),
+      );
+      if (!endsWithTransfer(tx)) return viaRpc;
+      const [jito, rpc] = await Promise.all([bundleOfOne(raw), viaRpc]);
+      if (jito.accepted || rpc.accepted) return { accepted: true };
+      return { accepted: false, detail: `block engine: ${jito.detail ?? "refused"}; rpc: ${rpc.detail ?? "refused"}` };
     },
   };
 }
@@ -1161,7 +1320,9 @@ export function bundleTransport(options: { url: string; fetch: FetchLike; sendRe
  * and fail (burning its signature); and it is not private (the transaction is
  * public as soon as it is sent). A pair [set_level, buy] is NOT atomic here:
  * set_level is sent and confirmed first, then the buy is simulated, so the
- * level can rise without a fill. Never use it on mainnet.
+ * level can rise without a fill. It therefore reports `atomicPair: false`, and
+ * the sender raises through `submitRelayed` (set_level alone) as on Jito; a pair
+ * handed to it directly is still handled as before. Never use it on mainnet.
  */
 export function preflightTransport(deps: {
   simulate: (tx: Transaction) => Promise<{ err: unknown; logs: string[] }>;
@@ -1182,6 +1343,7 @@ export function preflightTransport(deps: {
   };
   return {
     name: "preflight",
+    atomicPair: false,
     submitBuy: async (txs) => {
       if (txs.length === 1) return checkedSend(txs[0]);
       if (txs.length !== 2) return { accepted: false, detail: "a submission is [buy] or [set_level, buy]" };
@@ -1246,6 +1408,7 @@ export function connectionChain(connection: Connection, options: { pool?: PoolAc
       if (!s || (s.confirmationStatus !== "confirmed" && s.confirmationStatus !== "finalized")) return null;
       return { slot: BigInt(s.slot), err: s.err ?? null };
     },
+    getSignatureSeen: async (signature) => Boolean((await connection.getSignatureStatuses([signature])).value[0]),
     getTransactionLogs: async (signature) => {
       const tx = await connection.getTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
       return tx?.meta?.logMessages ?? null;

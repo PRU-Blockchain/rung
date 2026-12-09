@@ -33,9 +33,13 @@ import {
   associatedTokenAddress,
   buildDirectBuyInstructions,
   buildDirectBuyTransaction,
+  buildCloseReferenceTransaction,
   buildLevelAndBuyBundle,
   buildRecordTransaction,
+  buildSetLevelTransaction,
   canonicalPoolPda,
+  JITO_DONT_FRONT,
+  relayedTipIx,
   classifyFailure,
   closeReferenceIx,
   decodeReferenceRecord,
@@ -253,6 +257,55 @@ test("the record transaction has two signers and the payer pays", () => {
   assert.equal(m.header.numRequiredSignatures, 2);
   assert.ok(m.accountKeys[0].equals(payer));
   assert.equal(size(tx), v.records.curve_level_0.size);
+});
+
+test("relayed transactions may carry the relayer's own Jito tip: a plain transfer from the payer, last, without jitodontfront", () => {
+  const tipAccount = Keypair.generate().publicKey;
+  const tip = { account: tipAccount, lamports: 1_000n };
+  const isTip = (i: Transaction["instructions"][number]) => i.programId.equals(SystemProgram.programId);
+  const check = (tx: Transaction, rungIxs: number) => {
+    assert.equal(tx.instructions.length, rungIxs + 1);
+    const last = tx.instructions[tx.instructions.length - 1];
+    assert.ok(isTip(last), "the tip is the last instruction");
+    assert.equal(tx.instructions.filter(isTip).length, 1);
+    assert.deepEqual(
+      last.keys.map((k) => [k.pubkey.toBase58(), k.isSigner, k.isWritable]),
+      [
+        [payer.toBase58(), true, true],
+        [tipAccount.toBase58(), false, true],
+      ],
+      "from the payer to the tip account, nothing else (no jitodontfront)",
+    );
+    assert.equal(last.data.readUInt32LE(0), 2);
+    assert.equal(last.data.readBigUInt64LE(4), 1_000n);
+    const m = tx.compileMessage();
+    assert.ok(m.accountKeys[0].equals(payer), "the payer pays the fee");
+    assert.ok(!m.accountKeys.some((k) => k.equals(JITO_DONT_FRONT)));
+    assert.ok(!m.accountKeys.some((k) => k.toBase58().startsWith("jitodontfront")));
+  };
+  const rec = buildRecordTransaction({ refKey, payer, mint, venue: "Curve", initialLevel: 0, recentBlockhash: BLOCKHASH, tip });
+  check(rec, 1);
+  assert.equal(toHex(rec.instructions[0].data), toHex(recordReferenceIx({ refKey, payer, mint, venue: "Curve", initialLevel: 0 }).data), "the instruction itself is unchanged");
+  const pool = buildRecordTransaction({ refKey, payer, mint, venue: "PumpSwap", initialLevel: 0, pool: poolFor(TOKEN_PROGRAM_ID), recentBlockhash: BLOCKHASH, tip });
+  check(pool, 1);
+  assert.ok(size(pool) <= 1232);
+  const level = buildSetLevelTransaction({ refKey, payer, newLevel: 2, recentBlockhash: BLOCKHASH, tip });
+  check(level, 1);
+  assert.deepEqual(ixJson(level.instructions[0]), v.records.set_level_2, "set_level as Rust builds it");
+  const close = buildCloseReferenceTransaction({ references: [referencePda(refKey), referencePda(user)], payer, recentBlockhash: BLOCKHASH, tip });
+  check(close, 2);
+  assert.deepEqual(ixJson(close.instructions[0]), v.records.close);
+
+  // Without a tip: exactly the instruction(s), as before.
+  assert.equal(buildRecordTransaction({ refKey, payer, mint, venue: "Curve", initialLevel: 0, recentBlockhash: BLOCKHASH }).instructions.length, 1);
+  assert.equal(buildSetLevelTransaction({ refKey, payer, newLevel: 1, recentBlockhash: BLOCKHASH }).instructions.length, 1);
+  assert.equal(buildCloseReferenceTransaction({ references: [referencePda(refKey)], payer, recentBlockhash: BLOCKHASH }).instructions.length, 1);
+  assert.throws(() => buildCloseReferenceTransaction({ references: [], payer, recentBlockhash: BLOCKHASH }), /at least one/);
+  assert.throws(() => buildSetLevelTransaction({ refKey, payer, newLevel: 3, recentBlockhash: BLOCKHASH }), /level/);
+  assert.throws(() => buildRecordTransaction({ refKey, payer, mint, venue: "Curve", initialLevel: 0, recentBlockhash: BLOCKHASH, tip: { account: tipAccount, lamports: 0n } }), /tip/);
+  // The helper: a plain transfer, never the buy's marker.
+  const plain = relayedTipIx(payer, tipAccount, 1_000n);
+  assert.equal(plain.keys.length, 2);
 });
 
 test("the level-and-buy bundle puts set_level first and the buy second", () => {

@@ -46,8 +46,12 @@ import {
   programReference,
   rawQuote,
   readComputeBudget,
+  relayedTipIx,
   runDirectBuy,
   toHex,
+  connectionChain,
+  DEFAULT_RELAYED_RESEND_SLOTS,
+  JITO_DONT_FRONT,
   u16,
   u64,
   u8,
@@ -164,6 +168,19 @@ interface WorldOpts {
   blockhashAhead?: bigint;
   /** Slots from sending set_level(255) until it is written. */
   cancelDelay?: number;
+  /** Slots from sending a relayed set_level(1 or 2) until it is written. Default 1. */
+  levelDelay?: number;
+  /**
+   * false: the transport is not atomic for a pair (Jito: a buy carrying jitodontfront must be
+   * at index 0), and the fake fails the test if it is ever handed one. Default true.
+   */
+  pair?: boolean;
+  /** The chain reports a status of any commitment from the landing slot on (`getSignatureSeen`). */
+  anyStatus?: boolean;
+  /** A submission of a buy that already landed is refused (as a block engine refuses a duplicate). */
+  refuseLanded?: boolean;
+  /** The first N buy submissions are refused by the transport (and do not land). */
+  refuseFirst?: number;
   onSlot?: (slot: bigint, w: World) => void;
 }
 
@@ -181,7 +198,10 @@ class World {
   buySignatures = new Set<string>();
   signCalls = 0;
   relayerCalls = 0;
+  /** Every transaction the relayer was asked to co-sign (as handed over, ref_key-signed). */
+  cosigned: Transaction[] = [];
   dropped = 0;
+  refused = 0;
   cancel = { aborted: false };
   constructor(public o: WorldOpts = {}) {}
 
@@ -200,7 +220,16 @@ class World {
   }
 
   chain(): Chain {
+    const seen = this.o.anyStatus
+      ? {
+          getSignatureSeen: async (signature: string) => {
+            const l = this.landed.get(signature);
+            return l !== undefined && l.slot <= this.slot;
+          },
+        }
+      : {};
     return {
+      ...seen,
       getSlot: async () => this.slot,
       getBlockHeight: async () => this.height,
       getLatestBlockhash: async () => {
@@ -247,14 +276,21 @@ class World {
   }
 
   transport(): Transport {
+    const pair = this.o.pair ?? true;
     return {
       name: "fake",
+      atomicPair: pair,
       submitBuy: async (txs: Transaction[]) => {
+        if (!pair) assert.equal(txs.length, 1, "a transport that is not atomic for a pair is never handed one");
         this.buySubmissions.push({ slot: this.slot, txs });
         const buy = txs[txs.length - 1];
         assert.ok(buy.verifySignatures(true), "the buy is fully signed");
         this.buySignatures.add(sigOf(buy));
-        if (this.landed.has(sigOf(buy))) return { accepted: true };
+        if (this.landed.has(sigOf(buy))) return this.o.refuseLanded ? { accepted: false, detail: "bundle already processed" } : { accepted: true };
+        if (this.refused < (this.o.refuseFirst ?? 0)) {
+          this.refused++;
+          return { accepted: false, detail: "HTTP 429" };
+        }
         if (this.o.land === "never") return { accepted: true };
         if (this.dropped < (this.o.dropFirst ?? 0)) {
           this.dropped++;
@@ -301,7 +337,7 @@ class World {
         } else if (isIx(ix, DIRECT_IX.setLevel)) {
           const level = ix.data[8];
           this.pending.push({
-            at: this.slot + BigInt(this.o.cancelDelay ?? 1),
+            at: this.slot + BigInt(level === LEVEL_CANCELLED ? (this.o.cancelDelay ?? 1) : (this.o.levelDelay ?? 1)),
             apply: () => {
               if (this.record && level > this.record.level) this.record.level = level;
             },
@@ -318,6 +354,7 @@ class World {
       publicKey: RELAYER.publicKey,
       cosign: async (tx: Transaction) => {
         this.relayerCalls++;
+        this.cosigned.push(Transaction.from(tx.serialize({ requireAllSignatures: false, verifySignatures: false })));
         const mode = this.o.relayer ?? "ok";
         if (mode === "down" || (mode === "down-first" && this.relayerCalls === 1)) throw new Error("relayer down");
         if (mode === "withholds-later" && this.relayerCalls > 1) throw new Error("relayer withholds");
@@ -530,10 +567,11 @@ test("fills at level 0 when the price is within rung 0", async () => {
   const r = await runDirectBuy(params(w, { onRefKey: (k) => (persisted = k.publicKey) }));
   assert.equal(r.outcome, "filled");
   // The buy goes out in the slot the wallet returns, before any record exists: the chain
-  // used the seen price (reference slot 0). "fallback" if a record was written after all,
-  // "no-record" if the fill came before the relayer's answer and no record was ever sent.
+  // used the seen price (reference slot 0). "fallback" once a record was sent (landed after
+  // the fill or still in flight), "no-record" if the fill came before the relayer's answer
+  // and no record was ever sent.
   assert.equal(r.fill?.referenceSlot, 0n);
-  assert.equal(r.mode, w.record ? "fallback" : "no-record");
+  assert.equal(r.mode, actions(r, "record-sent").length > 0 || w.record ? "fallback" : "no-record");
   assert.equal(r.fill?.rungIndex, 0);
   assert.equal(r.fill?.tokensBought, venueTokens(up(50)));
   assert.equal(r.fill?.lamportsSpent, AMOUNT);
@@ -1064,6 +1102,7 @@ test("a wallet that only re-prices the fee: its own bytes are what every submiss
   const inner = w.transport();
   const transport: Transport = {
     name: "fake+jito",
+    atomicPair: jito.atomicPair,
     submitBuy: async (txs) => {
       await jito.submitBuy(txs);
       return inner.submitBuy(txs);
@@ -1074,7 +1113,11 @@ test("a wallet that only re-prices the fee: its own bytes are what every submiss
   assert.equal(r.outcome, "filled", r.reason);
   assert.ok(returned);
   const walletWire = toHex(returned.serialize());
-  assert.ok(w.bundles().length >= 1, "a level raise went out as a bundle");
+  // Jito takes no pair: the raise went out as set_level alone on the relayed road.
+  assert.equal(w.bundles().length, 0);
+  assert.ok(setLevelsSent(w).length >= 1, "a level raise went out");
+  assert.equal(r.fill?.rungIndex, 1);
+  for (const p of posted) assert.equal(p.length, 1, "the block engine only ever gets the buy alone");
   for (const s of w.buySubmissions) assert.equal(toHex(s.txs[s.txs.length - 1].serialize()), walletWire);
   for (const p of posted) assert.equal(toHex(base64Decode(p[p.length - 1])), walletWire, "the block engine gets the wallet's buy");
   assert.equal(r.buySignature, sigOf(returned));
@@ -1214,7 +1257,7 @@ function signedPair(): [Transaction, Transaction] {
   return [level, buy];
 }
 
-test("bundleTransport: a lone buy goes as a bundle-only transaction, a pair as one bundle, relayed ones elsewhere", async () => {
+test("bundleTransport: the buy goes alone as a bundle-only transaction; it never takes a pair; a tipped relayed transaction goes as a bundle of one AND through the RPC", async () => {
   const calls: { url: string; body: { method: string; params: unknown[] } }[] = [];
   const relayedRaw: Uint8Array[] = [];
   const t = bundleTransport({
@@ -1228,19 +1271,52 @@ test("bundleTransport: a lone buy goes as a bundle-only transaction, a pair as o
       return "sig";
     },
   });
+  assert.equal(t.atomicPair, false, "Jito refuses a bundle whose jitodontfront buy is not at index 0");
   const [level, buy] = signedPair();
   assert.equal((await t.submitBuy([buy])).accepted, true);
   assert.equal(calls[0].url, "https://block-engine.example/api/v1/transactions?bundleOnly=true");
   assert.equal(calls[0].body.method, "sendTransaction");
   assert.deepEqual(base64Decode(calls[0].body.params[0] as string), Uint8Array.from(buy.serialize()));
-  assert.equal((await t.submitBuy([level, buy])).accepted, true);
-  assert.equal(calls[1].url, "https://block-engine.example/api/v1/bundles");
-  assert.equal(calls[1].body.method, "sendBundle");
-  const list = calls[1].body.params[0] as string[];
-  assert.deepEqual(list.map((x) => toHex(base64Decode(x))), [level, buy].map((x) => toHex(x.serialize())));
-  await t.submitRelayed(level);
-  assert.equal(calls.length, 2, "relayed transactions never go to the block engine");
+  // A pair is refused here, before any request: the buy may only ever be alone (index 0).
+  const pair = await t.submitBuy([level, buy]);
+  assert.equal(pair.accepted, false);
+  assert.match(pair.detail ?? "", /alone/);
+  assert.equal(calls.length, 1);
+  // Without a tip, a relayed transaction cannot be a bundle (Jito's minimum): the RPC only.
+  assert.equal((await t.submitRelayed(level)).accepted, true);
+  assert.equal(calls.length, 1, "an untipped relayed transaction never goes to the block engine");
   assert.equal(relayedRaw.length, 1);
+  // With the relayer's tip: a bundle of one AND the RPC, the same bytes on both roads.
+  const ref = Keypair.generate();
+  const tipped = new Transaction({ feePayer: RELAYER.publicKey, recentBlockhash: BLOCKHASH }).add(
+    new TransactionInstruction({ programId: RUNG_PROGRAM_ID, keys: [{ pubkey: ref.publicKey, isSigner: true, isWritable: false }], data: Buffer.from([1]) }),
+    relayedTipIx(RELAYER.publicKey, TIP_ACCOUNT, 1_000n),
+  );
+  tipped.sign(RELAYER, ref);
+  assert.equal((await t.submitRelayed(tipped)).accepted, true);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].url, "https://block-engine.example/api/v1/transactions?bundleOnly=true");
+  assert.deepEqual(base64Decode(calls[1].body.params[0] as string), Uint8Array.from(tipped.serialize()));
+  assert.equal(relayedRaw.length, 2);
+  assert.deepEqual(relayedRaw[1], Uint8Array.from(tipped.serialize()));
+  // Accepted when either road accepts; refused, with both reasons, when neither does.
+  const half = bundleTransport({
+    url: "https://block-engine.example",
+    fetch: async () => ({ ok: false, status: 429, json: async () => ({}) }),
+    sendRelayed: async () => "sig",
+  });
+  assert.equal((await half.submitRelayed(tipped)).accepted, true);
+  const none = bundleTransport({
+    url: "https://block-engine.example",
+    fetch: async () => ({ ok: false, status: 429, json: async () => ({}) }),
+    sendRelayed: async () => {
+      throw new Error("rpc down");
+    },
+  });
+  const both = await none.submitRelayed(tipped);
+  assert.equal(both.accepted, false);
+  assert.match(both.detail ?? "", /429/);
+  assert.match(both.detail ?? "", /rpc down/);
 
   const refusing = bundleTransport({
     url: "https://block-engine.example",
@@ -1269,6 +1345,7 @@ test("preflightTransport: sends only what simulates cleanly", async () => {
     confirm: async () => true,
   });
   const [level, buy] = signedPair();
+  assert.equal(t.atomicPair, false, "set_level then the buy is not atomic: the sender raises through submitRelayed here too");
   const refused = await t.submitBuy([buy]);
   assert.equal(refused.accepted, false);
   assert.equal(sent.length, 0, "a failing simulation sends nothing");
@@ -1340,4 +1417,228 @@ test("keypairRelayer co-signs as fee payer; keypairSigner signs as the user", as
     SystemProgram.transfer({ fromPubkey: USER.publicKey, toPubkey: TIP_ACCOUNT, lamports: 1 }),
   );
   assert.equal((await keypairSigner(USER).signTransaction(buy)).verifySignatures(true), true);
+});
+
+// --- Jito: no atomic pair, the relayer's own tip, honest mode, quiet duplicates -------------------
+
+const isSetLevelTx = (tx: Transaction) => isIx(tx.instructions[0], DIRECT_IX.setLevel);
+const levelOf = (tx: Transaction) => tx.instructions[0].data[8];
+const relayedSetLevels = (w: World) => w.relayed.filter((x) => isSetLevelTx(x.tx));
+const handedLevels = (w: World) => w.cosigned.filter(isSetLevelTx).map(levelOf);
+
+test("Jito (no atomic pair): a raise goes as set_level alone on the relayed road; the buy goes alone every slot and fills at the raised level once the chain shows it", async () => {
+  const w = new World({ price: afterRecordFrom(200, 200), pair: false, levelDelay: 3 });
+  const r = await runDirectBuy(params(w));
+  assert.equal(r.outcome, "filled", r.reason);
+  assert.equal(r.fill?.rungIndex, 1);
+  assert.equal(w.bundles().length, 0, "never a pair");
+  assert.ok(w.buySubmissions.every((s) => s.txs.length === 1));
+  const levels = relayedSetLevels(w);
+  assert.ok(levels.length >= 1);
+  assert.equal(new Set(levels.map((x) => sigOf(x.tx))).size, 1, "one set_level, re-sent as the same bytes");
+  assert.equal(levelOf(levels[0].tx), 1);
+  assert.deepEqual(handedLevels(w), [1], "handed to the relayer once");
+  const sent = actions(r, "level-sent");
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].level, 1);
+  assert.equal(sent[0].released, 1);
+  assert.equal(r.highestLevelReleased, 1);
+  // The buy kept going out alone while the raise was in flight; it filled only once the level was written.
+  const written = levels[0].slot + 3n;
+  const during = actions(r, "submit-buy").filter((e) => e.slot >= sent[0].slot && e.slot < written);
+  assert.ok(during.length >= 2, `${during.length} submissions while the raise was in flight`);
+  for (const e of during) assert.match(e.reason, /set_level\(1\) in flight/);
+  assert.ok(r.fill!.slot >= written, "filled at level 1 only once the chain showed it");
+  assert.equal(w.record?.level, 1);
+});
+
+test("Jito: while a raise is in flight the same level is never handed again; level 2 only once the price needs it, and a price that needs 2 at once gets one set_level(2)", async () => {
+  // (a) the price needs 1 and set_level(1) never lands: handed once, re-sent as the same bytes, spaced.
+  const a = new World({ price: afterRecordFrom(200, 200), pair: false, levelDelay: 10_000 });
+  const ra = await runDirectBuy(params(a, { lifetimeSlots: 30n }));
+  assert.equal(ra.outcome, "not-bought");
+  assert.deepEqual(handedLevels(a), [1]);
+  const sends = relayedSetLevels(a);
+  assert.ok(sends.length >= 3, `${sends.length} sends`);
+  assert.equal(new Set(sends.map((x) => sigOf(x.tx))).size, 1);
+  for (let i = 1; i < sends.length; i++) assert.equal(sends[i].slot - sends[i - 1].slot, BigInt(DEFAULT_RELAYED_RESEND_SLOTS));
+  assert.equal(ra.highestLevelReleased, 1);
+
+  // (b) the price needs 2 at once: one set_level(2), never a set_level(1).
+  const b = new World({ price: afterRecordFrom(200, 500), pair: false, levelDelay: 2 });
+  const rb = await runDirectBuy(params(b));
+  assert.equal(rb.outcome, "filled", rb.reason);
+  assert.equal(rb.fill?.rungIndex, 2);
+  assert.deepEqual(handedLevels(b), [2]);
+  assert.equal(rb.highestLevelReleased, 2);
+
+  // (c) 1 first; set_level(1) is slow; the price then needs 2: set_level(2) is handed (once), and it fills at 2.
+  const c = new World({
+    pair: false,
+    levelDelay: 8,
+    price: (s, w) => (w.record && s >= w.record.slot ? (s < w.record.slot + 4n ? upFrom(200, 200) : upFrom(200, 500)) : up(200)),
+  });
+  const rc = await runDirectBuy(params(c));
+  assert.equal(rc.outcome, "filled", rc.reason);
+  assert.equal(rc.fill?.rungIndex, 2);
+  assert.deepEqual(handedLevels(c), [1, 2]);
+  assert.deepEqual(
+    actions(rc, "level-sent").map((e) => e.level),
+    [1, 2],
+  );
+});
+
+test("relayedTip: the record, the set_level and the cancel carry the relayer's tip (last, a plain transfer, no jitodontfront); the buy keeps its own tip with jitodontfront", async () => {
+  const RT = Keypair.generate().publicKey;
+  const relayedTip = { account: RT, lamports: 1_000n };
+  const isRelayerTip = (tx: Transaction) => {
+    const last = tx.instructions[tx.instructions.length - 1];
+    return (
+      last.programId.equals(SystemProgram.programId) &&
+      last.keys.length === 2 &&
+      last.keys[0].pubkey.equals(RELAYER.publicKey) &&
+      last.keys[1].pubkey.equals(RT) &&
+      last.data.readBigUInt64LE(4) === 1_000n
+    );
+  };
+  const noMarker = (tx: Transaction) => !tx.compileMessage().accountKeys.some((k) => k.toBase58().startsWith("jitodontfront"));
+  const w = new World({ price: afterRecordFrom(200, 200), pair: false, levelDelay: 2 });
+  const r = await runDirectBuy(params(w, { tip: { account: TIP_ACCOUNT, lamports: 5_000n }, relayedTip }));
+  assert.equal(r.outcome, "filled", r.reason);
+  assert.equal(r.fill?.rungIndex, 1);
+  const kinds = new Set<string>();
+  for (const x of w.relayed) {
+    assert.ok(isRelayerTip(x.tx), "the relayer's tip is the last instruction");
+    assert.ok(noMarker(x.tx), "no jitodontfront in a relayed transaction");
+    kinds.add(isSetLevelTx(x.tx) ? "set_level" : "record");
+  }
+  assert.deepEqual([...kinds].sort(), ["record", "set_level"]);
+  for (const s of w.buySubmissions) {
+    const buy = s.txs[0];
+    assert.ok(buy.instructions[buy.instructions.length - 1].keys.some((k) => k.pubkey.equals(JITO_DONT_FRONT)), "the buy keeps jitodontfront");
+  }
+
+  // The cancel too.
+  const w2 = new World({
+    price: afterRecordFrom(1_000, 1_000),
+    pair: false,
+    onSlot: (s, world) => {
+      if (s === START + 8n) world.cancel.aborted = true;
+    },
+  });
+  const r2 = await runDirectBuy(params(w2, { relayedTip }));
+  assert.equal(r2.outcome, "cancelled");
+  const cancels = w2.relayed.filter((x) => isSetLevelTx(x.tx) && levelOf(x.tx) === LEVEL_CANCELLED);
+  assert.ok(cancels.length >= 1);
+  for (const x of w2.relayed) assert.ok(isRelayerTip(x.tx) && noMarker(x.tx));
+
+  // Without relayedTip: exactly the instruction, as before.
+  const w3 = new World({ price: () => up(50) });
+  await runDirectBuy(params(w3));
+  for (const x of w3.relayed) assert.equal(x.tx.instructions.length, 1);
+});
+
+test("a relayed record not seen yet is re-sent as the same bytes every relayedResendSlots slots, and no more once the chain shows it", async () => {
+  assert.equal(DEFAULT_RELAYED_RESEND_SLOTS, 5);
+  const records = (w: World) => w.relayed.filter((x) => isIx(x.tx.instructions[0], DIRECT_IX.recordReference));
+  const w = new World({ price: () => up(200), recordDelay: 12 });
+  const r = await runDirectBuy(params(w, { lifetimeSlots: 30n }));
+  const sent = records(w);
+  assert.equal(new Set(sent.map((x) => sigOf(x.tx))).size, 1);
+  assert.equal(sent.length, 3, sent.map((x) => x.slot).join(","));
+  for (let i = 1; i < sent.length; i++) assert.equal(sent[i].slot - sent[i - 1].slot, 5n);
+  assert.ok(sent.every((x) => x.slot < w.record!.slot), "nothing after the record was written");
+  assert.equal(actions(r, "record-sent").length, 1, "re-sends are not logged as new records");
+  // 0: sent once, never again.
+  const w2 = new World({ price: () => up(200), recordDelay: 12 });
+  await runDirectBuy(params(w2, { lifetimeSlots: 30n, relayedResendSlots: 0 }));
+  assert.equal(records(w2).length, 1);
+});
+
+test("mode: 'fallback' whenever the fill used the seen price although a record was sent (landed after the fill, or still in flight); the record's slots are reported", async () => {
+  // The record is written 6 slots after it is sent; the buy lands before it and is seen at once.
+  const w = new World({ price: () => up(50), recordDelay: 6, dropFirst: 1 });
+  const r = await runDirectBuy(params(w));
+  assert.equal(r.outcome, "filled");
+  assert.equal(r.fill?.referenceSlot, 0n);
+  assert.equal(actions(r, "record-sent").length, 1);
+  assert.equal(r.mode, "fallback", "a record was sent: the fill used the fallback, not 'no record'");
+  assert.equal(r.record.sentSlot, actions(r, "record-sent")[0].slot);
+  assert.equal(r.record.writtenSlot, undefined, "still in flight when the fill was read");
+  assert.equal(r.record.confirmedSlot, undefined);
+
+  // The landing becomes visible only after the record is written: still the fallback, and the
+  // record's slot is known (after the fill's).
+  const w2 = new World({ price: () => up(50), recordDelay: 3, fillVisibleDelay: 8, dropFirst: 1 });
+  const r2 = await runDirectBuy(params(w2));
+  assert.equal(r2.outcome, "filled");
+  assert.equal(r2.fill?.referenceSlot, 0n);
+  assert.equal(r2.mode, "fallback");
+  assert.equal(r2.record.writtenSlot, w2.record!.slot);
+  assert.ok(r2.record.writtenSlot! > r2.fill!.slot, "the record landed after the buy");
+  assert.ok(r2.record.confirmedSlot !== undefined);
+
+  // A fill that used the record says "record", with the record's slots.
+  const w3 = new World({ price: () => up(50), dropFirst: 4, recordDelay: 2 });
+  const r3 = await runDirectBuy(params(w3));
+  assert.equal(r3.mode, "record");
+  assert.equal(r3.record.writtenSlot, r3.fill?.referenceSlot);
+
+  // The relayer failed: no record was sent: "no-record".
+  const w4 = new World({ relayer: "down", price: () => up(50) });
+  const r4 = await runDirectBuy(params(w4));
+  assert.equal(r4.mode, "no-record");
+  assert.equal(r4.record.sentSlot, undefined);
+});
+
+test("quiet duplicates: once the chain shows any status for the buy it is not submitted again (read before each submission)", async () => {
+  // The landing shows as "processed" at once and as confirmed 4 slots later.
+  const w = new World({ price: () => up(50), anyStatus: true, fillVisibleDelay: 4, dropFirst: 1 });
+  const r = await runDirectBuy(params(w));
+  assert.equal(r.outcome, "filled");
+  const landedAt = r.fill!.slot;
+  assert.equal(w.buySubmissions.filter((s) => s.slot > landedAt).length, 0, "no submission after the landing");
+  assert.ok(actions(r, "wait").some((e) => /already has a status/.test(e.reason)));
+  // Without such a status (only confirmed ones), the same world re-submits until confirmed.
+  const w2 = new World({ price: () => up(50), fillVisibleDelay: 4, dropFirst: 1 });
+  const r2 = await runDirectBuy(params(w2));
+  assert.ok(w2.buySubmissions.filter((s) => s.slot > r2.fill!.slot).length > 0);
+});
+
+test("quiet duplicates: a submission refused after the buy landed is not logged as transport-refused when the next status read shows the landing; refusals before it are", async () => {
+  // Refused at START and START+1 (not landed), lands at START+2, a duplicate at START+3 is refused, confirmed at START+4.
+  const w = new World({ price: () => up(50), refuseFirst: 2, refuseLanded: true, fillVisibleDelay: 2 });
+  const r = await runDirectBuy(params(w));
+  assert.equal(r.outcome, "filled");
+  assert.equal(r.fill?.slot, START + 2n);
+  assert.ok(w.buySubmissions.some((s) => s.slot === START + 3n), "the duplicate was submitted and refused");
+  const refused = actions(r, "transport-refused");
+  assert.deepEqual(
+    refused.map((e) => e.slot),
+    [START, START + 1n],
+  );
+  for (const e of refused) assert.match(e.reason, /429/);
+});
+
+test("a buy the chain already shows moves the price itself: no level is handed while its status is not confirmed yet", async () => {
+  // Inside level 0 until the buy lands; from then on the reserves carry the buy's own effect
+  // (+2%: it would "need" level 1). The landing is confirmed 4 slots later. Seen on devnet,
+  // 10 Dec 2026: the sender handed set_level(2) for a buy that had already filled at rung 0.
+  const w = new World({ price: (_s, world) => (world.landed.size > 0 ? up(200) : up(50)), anyStatus: true, fillVisibleDelay: 4, dropFirst: 3 });
+  const r = await runDirectBuy(params(w));
+  assert.equal(r.outcome, "filled");
+  assert.equal(r.fill?.rungIndex ?? 0, 0);
+  assert.deepEqual(handedLevels(w), [], "no set_level left the device");
+  assert.equal(r.highestLevelReleased, 0);
+  assert.equal(actions(r, "level-sent").length, 0);
+  assert.equal(w.buySubmissions.filter((s) => s.slot > r.fill!.slot).length, 0);
+});
+
+test("connectionChain.getSignatureSeen: any status of any commitment counts; none does not", async () => {
+  const statuses: Record<string, unknown> = { a: { slot: 5, confirmationStatus: "processed", err: null }, b: null };
+  const fake = { getSignatureStatuses: async (sigs: string[]) => ({ value: sigs.map((s) => statuses[s] ?? null) }) } as unknown as Parameters<typeof connectionChain>[0];
+  const c = connectionChain(fake);
+  assert.equal(await c.getSignatureSeen!("a"), true);
+  assert.equal(await c.getSignatureSeen!("b"), false);
+  assert.equal(await c.getSignatureStatus("a"), null, "processed is not yet a landing");
 });

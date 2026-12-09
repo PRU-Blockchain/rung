@@ -16,7 +16,9 @@
 // fails and no tip is paid. No SetAuthority and no Approve anywhere.
 //
 // The record transaction [record_reference] and the level transaction
-// [set_level] are signed by the ref_key and paid by a payer (the relayer).
+// [set_level] are signed by the ref_key and paid by a payer (the relayer). They may carry the
+// payer's own Jito tip as their last instruction (a plain transfer, no jitodontfront) so that
+// each can go to the block engine as a bundle of one.
 // Rents differ between clusters: the caller fetches them and passes them in.
 //
 // Not here: the sender that resubmits the buy (a later task).
@@ -54,7 +56,7 @@ import {
   pumpBuyAccounts,
   pumpSwapBuyAccounts,
 } from "./instructions";
-import { jitoTipIx } from "./jito";
+import { jitoTipIx, relayedTipIx } from "./jito";
 import { associatedTokenAddress, bondingCurvePda, canonicalPoolPda } from "./pdas";
 import { minTokensForRung, quotesAgree, rawQuote } from "./quote";
 
@@ -347,15 +349,32 @@ export function recordReferenceIx(p: {
   return ix(RUNG_PROGRAM_ID, keys, concat(Uint8Array.from(DIRECT_IX.recordReference), u8(venue), u8(p.initialLevel)));
 }
 
-/** The record transaction: two signers (ref_key authorises, payer pays fee and rent). */
-export function buildRecordTransaction(p: Parameters<typeof recordReferenceIx>[0] & { recentBlockhash: string }): Transaction {
-  return new Transaction({ feePayer: p.payer, recentBlockhash: p.recentBlockhash }).add(recordReferenceIx(p));
+/**
+ * The payer's own Jito tip on a relayed transaction: one of Jito's tip accounts and the lamports.
+ * Added as the LAST instruction, a plain transfer from the payer (`relayedTipIx`, no
+ * jitodontfront), so the transaction can go to the block engine as a bundle of one.
+ */
+export interface RelayedTip {
+  account: PublicKey;
+  lamports: bigint;
+}
+
+const withTip = (tx: Transaction, payer: PublicKey, tip?: RelayedTip) => (tip ? tx.add(relayedTipIx(payer, tip.account, tip.lamports)) : tx);
+
+/** The record transaction: two signers (ref_key authorises, payer pays fee and rent); optionally the payer's tip, last. */
+export function buildRecordTransaction(p: Parameters<typeof recordReferenceIx>[0] & { recentBlockhash: string; tip?: RelayedTip }): Transaction {
+  return withTip(new Transaction({ feePayer: p.payer, recentBlockhash: p.recentBlockhash }).add(recordReferenceIx(p)), p.payer, p.tip);
 }
 
 /** `set_level(new_level)`: 1, 2 or 255, above the current level. */
 export function setLevelIx(p: { refKey: PublicKey; payer: PublicKey; newLevel: number }): TransactionInstruction {
   if (![1, 2, LEVEL_CANCELLED].includes(p.newLevel)) throw new RangeError("level must be 1, 2 or 255");
   return ix(RUNG_PROGRAM_ID, [r(p.refKey, true), r(p.payer, true), w(referencePda(p.refKey))], concat(Uint8Array.from(DIRECT_IX.setLevel), u8(p.newLevel)));
+}
+
+/** The level transaction [set_level] (ref_key and payer sign; the payer pays); optionally the payer's tip, last. */
+export function buildSetLevelTransaction(p: { refKey: PublicKey; payer: PublicKey; newLevel: number; recentBlockhash: string; tip?: RelayedTip }): Transaction {
+  return withTip(new Transaction({ feePayer: p.payer, recentBlockhash: p.recentBlockhash }).add(setLevelIx(p)), p.payer, p.tip);
 }
 
 /**
@@ -366,12 +385,24 @@ export function closeReferenceIx(p: { reference: PublicKey; payer: PublicKey }):
   return ix(RUNG_PROGRAM_ID, [w(p.reference), w(p.payer)], Uint8Array.from(DIRECT_IX.closeReference));
 }
 
+/** close_reference for each of `references` (all of the same payer, who pays the fee and gets the rent); optionally the payer's tip, last. */
+export function buildCloseReferenceTransaction(p: { references: PublicKey[]; payer: PublicKey; recentBlockhash: string; tip?: RelayedTip }): Transaction {
+  if (p.references.length === 0) throw new RangeError("close needs at least one reference");
+  const tx = new Transaction({ feePayer: p.payer, recentBlockhash: p.recentBlockhash });
+  for (const reference of p.references) tx.add(closeReferenceIx({ reference, payer: p.payer }));
+  return withTip(tx, p.payer, p.tip);
+}
+
 /**
  * The two transactions of a Jito bundle: [set_level (ref_key + payer), the
  * user's signed buy]. The bundle lands both or neither, but it does not tie
  * them together: a party that sees the bundle can land `set_level` alone, so
  * once a device has sent this bundle, treat the level it opens as open whether
  * or not the buy lands.
+ *
+ * NOT for Jito: the buy carries jitodontfront (`jitoTipIx`), and Jito refuses a bundle in which
+ * such a transaction is not at index 0 (and does not share a signer with the first). On Jito a
+ * raise goes as `buildSetLevelTransaction` alone; the sender asks the transport (`atomicPair`).
  */
 export function buildLevelAndBuyBundle(p: {
   refKey: PublicKey;
