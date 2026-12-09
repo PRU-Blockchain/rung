@@ -1,0 +1,216 @@
+{
+ "name": "D1",
+ "source": "coingecko only (cg-live-window.mjs), cut to the test venues by tools/pick-fixtures.mjs",
+ "fromUnix": 1796726760,
+ "toUnix": 1796727539,
+ "from": "2026-12-08T10:46:00.000Z",
+ "to": "2026-12-08T10:58:59.000Z",
+ "solUsd": 59.992613109727564,
+ "venues": [
+  {
+   "address": "2so76wNBAjEBPdTyF1oYB6GhWQffgYa2hVkbbzhLtd6j",
+   "type": "curve",
+   "dex": "pump-fun",
+   "mint": "GGMxA37gUNM8HLBN5UfnE8tUFF5daToGosjVFA9qpump",
+   "solSide": "quote",
+   "created": 1796725881,
+   "foundBy": [
+    "megafilter"
+   ],
+   "seenIn": [
+    0,
+    1
+   ],
+   "last": {
+    "at": "2026-12-08T10:53:45.506Z",
+    "reserve_in_usd": "0.0",
+    "fdv_usd": "21963.45411",
+    "m5": {
+     "buys": 27,
+     "sells": 7,
+     "buyers": 27,
+     "sellers": 3,
+     "unique_traders": 30
+    },
+    "price_native": "0.000000326617030723646"
+   },
+   "atEnd": {
+    "reserve_in_usd": "0.0",
+    "base_token_balance": "0.0",
+    "quote_token_balance": "0.0",
+    "launchpad_details": {
+     "graduation_percentage": 100,
+     "completed": true,
+     "completed_at": "2026-12-08T10:51:37.000Z",
+     "migrated_destination_pool_address": "956dg1C26TsC1UVH8Jx17JWxVh9BrCkgSrtN9jcTLNhR"
+    },
+    "pool_created_at": "2026-12-08T10:31:21Z"
+   },
+   "role": "older-curve"
+  },
+  {
+   "address": "9bwnvo95fQoF2GzwHJZPRopsCxDPsjYbFLu4334pg8f7",
+   "type": "curve",
+   "dex": "pump-fun",
+   "mint": "J2ZjSWyd1WouWrx6NVvt5fCBqJLt4yeMio7M6768pump",
+   "solSide": "quote",
+   "created": 1796727132,
+   "foundBy": [
+    "megafilter",
+    "new_pools"
+   ],
+   "seenIn": [
+    1,
+    2,
+    3
+   ],
+   "last": {
+    "at": "2026-12-08T11:00:22.717Z",
+    "reserve_in_usd": "82730.0857",
+    "fdv_usd": "264230.6594",
+    "m5": {
+     "buys": 146,
+     "sells": 124,
+     "buyers": 5,
+     "sellers": 6,
+     "unique_traders": 6
+    },
+    "price_native": "0.00000219937914388424"
+   },
+   "atEnd": {
+    "reserve_in_usd": "82831.771",
+    "base_token_balance": "625796878.389396",
+    "quote_token_balance": "0.09106502",
+    "launchpad_details": {
+     "graduation_percentage": 21.09,
+     "completed": false,
+     "completed_at": null,
+     "migrated_destination_pool_address": null
+    },
+    "pool_created_at": "2026-12-08T10:52:12Z"
+   },
+   "role": "mayhem-curve"
+  },
+  {
+   "address": "C913tqz6M3fWv8Kj7dUZR5qU4JUMGUCUFxCUZY83oLSV",
+   "type": "curve",
+   "dex": "pump-fun",
+   "mint": "DJHGaMfa6E4Fc6BPiED7U2x2TuRBRvAg7WoYntBPpump",
+   "solSide": "quote",
+   "created": 1796722520,
+   "foundBy": [
+    "megafilter"
+   ],
+   "seenIn": [
+    1
+   ],
+   "last": {
+    "at": "2026-12-08T10:53:47.336Z",
+    "reserve_in_usd": "1365.6027",
+    "fdv_usd": "1720.73889",
+    "m5": {
+     "buys": 0,
+     "sells": 4,
+     "buyers": 0,
+     "sellers": 4,
+     "unique_traders": 4
+    },
+    "price_native": "0.0000000286953620270274"
+   },
+   "atEnd": {
+    "reserve_in_usd": "1365.3302",
+    "base_token_balance": "793100000.0",
+    "quote_token_balance": "0.000000029",
+    "launchpad_details": {
+     "graduation_percentage": 0,
+     "completed": false,
+     "completed_at": null,
+     "migrated_destination_pool_address": null
+    },
+    "pool_created_at": "2026-12-08T09:35:20Z"
+   },
+   "role": "thin"
+  },
+  {
+   "address": "DNbigxWkHfPoV3e2VXgdAFD1vNHu1tkhNB7qBxYAUFgc",
+   "type": "pool",
+   "dex": "pumpswap",
+   "mint": "GVzhPxhxLNBvV7jQJBBa5RvzGexxm6PxcE2NGohLpump",
+   "solSide": "quote",
+   "created": 1796136019,
+   "foundBy": [
+    "megafilter"
+   ],
+   "seenIn": [
+    0,
+    2,
+    3
+   ],
+   "last": {
+    "at": "2026-12-08T11:00:08.462Z",
+    "reserve_in_usd": "36984.911",
+    "fdv_usd": "317329.85484158",
+    "m5": {
+     "buys": 156,
+     "sells": 154,
+     "buyers": 156,
+     "sellers": 154,
+     "unique_traders": 160
+    },
+    "price_native": "0.00000547282892898349"
+   },
+   "atEnd": {
+    "reserve_in_usd": "36801.6222",
+    "base_token_balance": "57882192.043568",
+    "quote_token_balance": "298.566082147",
+    "launchpad_details": null,
+    "pool_created_at": "2026-12-01T14:40:19Z"
+   },
+   "role": "pool"
+  },
+  {
+   "address": "FQpcQfTLAgTRssRZa6rBaxuJAupUDsfJfWcTgbbYTNuf",
+   "type": "curve",
+   "dex": "pump-fun",
+   "mint": "BJAhnZQbWKak1ZvQw3WGoPZnBsSH4SRjrjnCPFiDpump",
+   "solSide": "quote",
+   "created": 1796726870,
+   "foundBy": [
+    "megafilter",
+    "new_pools"
+   ],
+   "seenIn": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "last": {
+    "at": "2026-12-08T11:00:24.973Z",
+    "reserve_in_usd": "1584.0726",
+    "fdv_usd": "2020.527359",
+    "m5": {
+     "buys": 2,
+     "sells": 15,
+     "buyers": 2,
+     "sellers": 15,
+     "unique_traders": 17
+    },
+    "price_native": "0.0000000336262245239782"
+   },
+   "atEnd": {
+    "reserve_in_usd": "1584.0726",
+    "base_token_balance": "698964577.569388",
+    "quote_token_balance": "2.885039405",
+    "launchpad_details": {
+     "graduation_percentage": 11.87,
+     "completed": false,
+     "completed_at": null,
+     "migrated_destination_pool_address": null
+    },
+    "pool_created_at": "2026-12-08T10:47:50Z"
+   },
+   "role": "young-curve"
+  }
+ ]
+}

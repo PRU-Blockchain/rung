@@ -58,7 +58,8 @@ test("Order account length is 8 + Order::INIT_SPACE", () => {
 
 test("src/ uses no Node-only APIs (it also runs in React Native and browsers)", () => {
   const dir = join(CLIENT_DIR, "src");
-  for (const file of readdirSync(dir)) {
+  // src/web/ (the website's browser side) included
+  for (const file of (readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith(".ts"))) {
     const text = readFileSync(join(dir, file), "utf8");
     for (const banned of [/from "node:/, /from "(fs|path|os|crypto|child_process)"/, /\bprocess\./, /\brequire\(/, /\bBuffer\.from\b/]) {
       assert.ok(!banned.test(text), `${file} uses ${banned}`);

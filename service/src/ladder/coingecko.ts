@@ -1,0 +1,304 @@
+// CoinGecko onchain trades over REST, with a per-venue cache and hard call limits, for `getLadder`'s
+// `fetchTrades` dependency.
+//
+// Endpoint: GET {base}/networks/solana/pools/{address}/trades/range?from=<unix>&to=<unix>&per_page=300&include_anomalous=true
+// [&cursor=...] (https://docs.coingecko.com/reference/pool-trades-contract-address-range).
+// Rows come newest first, 300 per page, `meta.next_cursor` until null. A pump.fun curve is listed under its bonding-curve
+// account, a PumpSwap pool under its pool account.
+//
+// The key: given by the caller (`apiKey`, from the service's environment), read at call time; sent ONLY in the
+// `x-cg-pro-api-key` header; never in a URL, never logged (this module logs nothing), never in an error message or a
+// thrown object (every text that leaves the module passes through `redact`). Only CoinGecko's host gets it; a local mock
+// (127.0.0.1 / localhost) only gets a key that starts with "mock-".
+//
+// Budget (defaults; all are options):
+//   minIntervalSeconds 15  -> at most one call per venue per 15 s; requests in between are served from the cache. CoinGecko
+//                             asks not to poll trade lists more often than every 10 s, and its REST list runs ~11 s (median)
+//                             behind the chain, so polling faster buys almost nothing.
+//   maxCallsPerMinute  30  -> across all venues; 6% of the Analyst plan's 500/min.
+//   maxCallsTotal  20,000  -> hard stop for one state (one process with the in-memory state): ~15% of the ~135,000
+//                             credits left for the hackathon.
+//   maxPagesPerFetch    2  -> at most 600 rows per refresh; the rule needs the latest ~130 buys.
+//   lateArrivalSeconds 180 -> each refresh re-asks the last 180 s, because rows reach the list up to ~181 s late;
+//                             duplicates are dropped by swap id.
+// The cache and the counters live in the service's `state` (keys `cg:*`). With the in-memory state every serverless
+// instance has its own; a shared store makes them one (README.md, "What persists").
+
+import { type ServiceState, exclusive, memoryState } from "../state.ts";
+import { rowKey } from "./reconstruct.ts";
+import type { CgTradeRow, FetchTradesOptions } from "./types.ts";
+
+export const PRO_BASE = "https://pro-api.coingecko.com/api/v3/onchain";
+
+export interface CoinGeckoTradesOptions {
+  /** The key, or a function giving it at call time. */
+  apiKey?: string | (() => string | undefined);
+  /** Where the cache and the counters live (default: a private in-memory state). */
+  state?: ServiceState;
+  /** Injected fetch (tests); default globalThis.fetch. */
+  fetch?: typeof fetch;
+  baseUrl?: string;
+  /** Milliseconds since the epoch; default Date.now. */
+  now?: () => number;
+  minIntervalSeconds?: number;
+  maxCallsPerMinute?: number;
+  maxCallsTotal?: number;
+  maxPagesPerFetch?: number;
+  perPage?: number;
+  lateArrivalSeconds?: number;
+  /** Rows older than this are dropped from the cache (seconds; default 1,800); also the cache entry's lifetime. */
+  keepSeconds?: number;
+  /** After a 429, no call for this long (seconds; default 60). */
+  cooldownAfter429Seconds?: number;
+  timeoutMs?: number;
+}
+
+export const CG_DEFAULTS = {
+  minIntervalSeconds: 15,
+  maxCallsPerMinute: 30,
+  maxCallsTotal: 20_000,
+  maxPagesPerFetch: 2,
+  perPage: 300,
+  lateArrivalSeconds: 180,
+  keepSeconds: 1800,
+  cooldownAfter429Seconds: 60,
+  timeoutMs: 15_000,
+} as const;
+
+/** Thrown by the adapter. Its message never holds the key. */
+export class CoinGeckoError extends Error {
+  status: number | null;
+  constructor(message: string, status: number | null = null) {
+    super(message);
+    this.name = "CoinGeckoError";
+    this.status = status;
+  }
+}
+
+export interface CoinGeckoStats {
+  /** HTTP calls started (each one costs a credit, possibly more on trade endpoints). */
+  calls: number;
+  byStatus: Record<string, number>;
+  rowsReceived: number;
+  cacheHits: number;
+  /** Requests answered from the cache because a limit (rate, total, cooldown) held the call back. */
+  heldBack: number;
+  callsLeft: number;
+  stopped: string | null;
+}
+
+/** One venue's cache entry, as stored in the state (plain JSON). */
+interface Entry {
+  rows: CgTradeRow[];
+  /** Oldest block time the cache is complete from (unix s); null: nothing cached yet. */
+  coveredSince: number | null;
+  /** Newest row's block time (unix s); null: none. */
+  newestTs: number | null;
+  /** When the last refresh started (ms); 0: never. */
+  lastFetchMs: number;
+}
+
+const BASE58 = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const tsOf = (d: CgTradeRow) => Date.parse(d.attributes.block_timestamp) / 1000;
+const K = {
+  calls: "cg:calls",
+  minute: "cg:minute",
+  cooldown: "cg:cooldownUntil",
+  stopped: "cg:stopped",
+  rows: "cg:rowsReceived",
+  hits: "cg:cacheHits",
+  held: "cg:heldBack",
+  statuses: "cg:statuses",
+  status: (s: string | number) => `cg:status:${s}`,
+  venue: (a: string) => `cg:venue:${a}`,
+};
+
+export interface CoinGeckoTrades {
+  fetchTrades(venueAddress: string, opt: FetchTradesOptions): Promise<CgTradeRow[]>;
+  stats(): Promise<CoinGeckoStats>;
+  /** Number of HTTP calls made so far through this adapter object. */
+  readonly calls: number;
+}
+
+export function makeCoinGeckoTrades(options: CoinGeckoTradesOptions = {}): CoinGeckoTrades {
+  const defined = Object.fromEntries(Object.entries(options).filter(([, v]) => v !== undefined));
+  const o = { ...CG_DEFAULTS, ...defined } as typeof CG_DEFAULTS & CoinGeckoTradesOptions;
+  const doFetch = options.fetch ?? globalThis.fetch;
+  const baseUrl = (options.baseUrl ?? PRO_BASE).replace(/\/+$/, "");
+  const now = options.now ?? Date.now;
+  const state = options.state ?? memoryState({ now });
+  const keyNow = () => (typeof options.apiKey === "function" ? options.apiKey() : options.apiKey) ?? "";
+  let localCalls = 0;
+
+  const redact = (s: string) => {
+    const key = keyNow();
+    return key && key.length >= 4 ? s.split(key).join("[REDACTED]") : s;
+  };
+
+  function keyOrThrow(): string {
+    const key = keyNow();
+    if (key.length < 8) throw new CoinGeckoError("COINGECKO_API_KEY is not set in the environment");
+    const host = new URL(baseUrl).hostname;
+    if (host === "pro-api.coingecko.com") return key;
+    if ((host === "127.0.0.1" || host === "localhost") && key.startsWith("mock-")) return key;
+    throw new CoinGeckoError(`refusing to send the key to ${host} (only CoinGecko; a local mock needs a key starting with "mock-")`);
+  }
+
+  /** Why a call cannot start now, or null. */
+  async function blocked(t: number): Promise<string | null> {
+    const stopped = await state.get<string>(K.stopped);
+    if (stopped) return stopped;
+    if (((await state.get<number>(K.calls)) ?? 0) >= o.maxCallsTotal) return `call budget of ${o.maxCallsTotal} reached`;
+    if (t < ((await state.get<number>(K.cooldown)) ?? 0)) return "cooling down after HTTP 429";
+    const recent = await state.hits(K.minute, t - 60_000);
+    if (recent.length >= o.maxCallsPerMinute) return `more than ${o.maxCallsPerMinute} calls in the last minute`;
+    return null;
+  }
+
+  const countStatus = async (s: string | number) => {
+    await state.incr(K.status(s));
+    const seen = (await state.get<string[]>(K.statuses)) ?? [];
+    if (!seen.includes(String(s))) await state.set(K.statuses, [...seen, String(s)]);
+  };
+
+  async function call(path: string): Promise<{ data: CgTradeRow[]; next: string | null }> {
+    const key = keyOrThrow();
+    const t = now();
+    await exclusive(state, "cg:budget", async () => {
+      const why = await blocked(t);
+      if (why) throw new CoinGeckoError(`CoinGecko call held back: ${why}`);
+      await state.incr(K.calls);
+      await state.addHit(K.minute, t, 60_000);
+    });
+    localCalls++;
+    let res: Response;
+    try {
+      res = await doFetch(baseUrl + path, { headers: { accept: "application/json", "x-cg-pro-api-key": key }, signal: AbortSignal.timeout(o.timeoutMs) });
+    } catch (e) {
+      await countStatus("error");
+      throw new CoinGeckoError(redact(`CoinGecko request failed: ${e instanceof Error ? e.message : String(e)}`));
+    }
+    await countStatus(res.status);
+    const text = redact(await res.text().catch(() => ""));
+    if (res.status === 401 || res.status === 403) {
+      const stopped = `HTTP ${res.status} from CoinGecko (key refused or plan without this endpoint); no further calls`;
+      await state.set(K.stopped, stopped);
+      throw new CoinGeckoError(stopped, res.status);
+    }
+    if (res.status === 429) {
+      await state.set(K.cooldown, now() + o.cooldownAfter429Seconds * 1000);
+      throw new CoinGeckoError("HTTP 429 from CoinGecko (rate limit)", 429);
+    }
+    if (res.status !== 200) throw new CoinGeckoError(`HTTP ${res.status} from CoinGecko: ${text.slice(0, 200)}`, res.status);
+    let body: { data?: unknown; meta?: { next_cursor?: string | null } };
+    try {
+      body = JSON.parse(text);
+    } catch {
+      throw new CoinGeckoError("CoinGecko answered with something that is not JSON", res.status);
+    }
+    const data = Array.isArray(body?.data) ? (body.data as CgTradeRow[]) : [];
+    await state.incr(K.rows, data.length);
+    return { data, next: body?.meta?.next_cursor || null };
+  }
+
+  const rowsSince = (e: Entry, sinceUnix: number) => e.rows.filter((d) => tsOf(d) >= sinceUnix);
+  const emptyEntry = (): Entry => ({ rows: [], coveredSince: null, newestTs: null, lastFetchMs: 0 });
+  const readEntry = async (address: string) => (await state.get<Entry>(K.venue(address))) ?? emptyEntry();
+  const writeEntry = (address: string, e: Entry) => state.set(K.venue(address), e, o.keepSeconds * 1000);
+
+  async function refresh(address: string, e: Entry, sinceUnix: number): Promise<Entry> {
+    const t = now();
+    const toUnix = Math.floor(t / 1000);
+    const incremental = e.rows.length > 0 && e.coveredSince !== null && e.coveredSince <= sinceUnix;
+    const fromUnix = incremental && e.newestTs !== null ? Math.max(sinceUnix, Math.floor(e.newestTs - o.lateArrivalSeconds)) : sinceUnix;
+    const got: CgTradeRow[] = [];
+    let cursor: string | null = null;
+    let pages = 0;
+    do {
+      const q: string = `/networks/solana/pools/${address}/trades/range?from=${fromUnix}&to=${toUnix}&per_page=${o.perPage}&include_anomalous=true` + (cursor ? `&cursor=${encodeURIComponent(cursor)}` : "");
+      const r = await call(q);
+      got.push(...r.data);
+      cursor = r.next;
+      pages++;
+    } while (cursor && pages < o.maxPagesPerFetch);
+    const truncated = cursor !== null;
+    let oldestGot = Infinity;
+    for (const d of got) oldestGot = Math.min(oldestGot, tsOf(d));
+    const rows = new Map<string, CgTradeRow>();
+    let coveredSince = e.coveredSince;
+    if (truncated) {
+      // the page cap cut the range: rows between fromUnix and the oldest row received are missing, so keep only what is
+      // continuous (this call's rows) and say from when the cache is complete
+      coveredSince = Math.ceil(oldestGot);
+    } else if (!incremental) {
+      coveredSince = fromUnix;
+    } else {
+      for (const d of e.rows) rows.set(rowKey(d), d);
+    }
+    for (const d of got) rows.set(rowKey(d), d);
+    let newestTs = e.newestTs;
+    for (const d of got) newestTs = newestTs === null ? tsOf(d) : Math.max(newestTs, tsOf(d));
+    // prune old rows
+    const keepFrom = toUnix - o.keepSeconds;
+    for (const [k, d] of rows) if (tsOf(d) < keepFrom) rows.delete(k);
+    const next: Entry = { rows: [...rows.values()], coveredSince: Math.max(coveredSince ?? keepFrom, keepFrom), newestTs, lastFetchMs: t };
+    await writeEntry(address, next);
+    return next;
+  }
+
+  async function fetchTrades(venueAddress: string, opt: FetchTradesOptions): Promise<CgTradeRow[]> {
+    const address = String(venueAddress ?? "");
+    if (!BASE58.test(address)) throw new CoinGeckoError("venue address is not a base58 address");
+    const sinceUnix = Math.floor(Number(opt?.sinceUnix));
+    if (!Number.isFinite(sinceUnix)) throw new CoinGeckoError("sinceUnix must be a number");
+    // One venue at a time in this process: concurrent requests wait for the refresh in progress and then find the
+    // cache fresh, so they share one call.
+    return exclusive(state, K.venue(address), async () => {
+      const t = now();
+      const e = await readEntry(address);
+      const fresh = e.lastFetchMs > 0 && t - e.lastFetchMs < o.minIntervalSeconds * 1000;
+      if (fresh) {
+        await state.incr(K.hits);
+        return rowsSince(e, sinceUnix);
+      }
+      const why = await blocked(t);
+      if (why && e.rows.length > 0) {
+        await state.incr(K.held);
+        return rowsSince(e, sinceUnix);
+      }
+      try {
+        return rowsSince(await refresh(address, e, sinceUnix), sinceUnix);
+      } catch (err) {
+        if (err instanceof CoinGeckoError) {
+          if (e.rows.length > 0 && err.status !== 401 && err.status !== 403) {
+            await state.incr(K.held);
+            return rowsSince(e, sinceUnix);
+          }
+          throw err;
+        }
+        throw new CoinGeckoError(redact(`CoinGecko trades could not be read: ${err instanceof Error ? err.message : String(err)}`));
+      }
+    });
+  }
+
+  return {
+    fetchTrades,
+    async stats() {
+      const calls = (await state.get<number>(K.calls)) ?? 0;
+      const byStatus: Record<string, number> = {};
+      for (const s of (await state.get<string[]>(K.statuses)) ?? []) byStatus[s] = (await state.get<number>(K.status(s))) ?? 0;
+      return {
+        calls,
+        byStatus,
+        rowsReceived: (await state.get<number>(K.rows)) ?? 0,
+        cacheHits: (await state.get<number>(K.hits)) ?? 0,
+        heldBack: (await state.get<number>(K.held)) ?? 0,
+        callsLeft: Math.max(0, o.maxCallsTotal - calls),
+        stopped: (await state.get<string>(K.stopped)) ?? null,
+      };
+    },
+    get calls() {
+      return localCalls;
+    },
+  };
+}

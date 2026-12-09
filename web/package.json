@@ -9,6 +9,8 @@
     "lint": "eslint"
   },
   "dependencies": {
+    "@rung/client": "file:../client",
+    "@rung/service": "file:../service",
     "next": "16.4.6",
     "react": "19.3.0",
     "react-dom": "19.3.0"
