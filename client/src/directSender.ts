@@ -1160,6 +1160,16 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     const d = decideLevel({ args, reference, tokensNow, mayRaise: recordState === "confirmed" && reference.kind === "record" });
     const base = { slot, reference: reference.kind, tokensNow, limit: d.limit };
 
+    // Asked again AFTER the price was read: if the buy landed between the check at the top of
+    // this slot and the reserve read, the price above already carries the buy's own effect. A
+    // raise decided from it would open a level for a buy that has already run.
+    if (d.action === "raise" && chain.getSignatureSeen && (await chain.getSignatureSeen(buySignature))) {
+      if (!seenNoted) note({ ...base, action: "wait", reason: "the buy already has a status on chain (not yet confirmed): no level is raised from a price it moved itself" });
+      seenNoted = true;
+      slot = await chain.waitForSlotAfter(slot);
+      continue;
+    }
+
     if (d.action === "buy") {
       await submitBuyAlone({ ...base, level: d.level, reason: `inside level ${d.level}` });
     } else if (d.action === "raise" && !transport.atomicPair) {
