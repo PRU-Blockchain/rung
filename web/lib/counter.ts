@@ -280,7 +280,9 @@ async function readTransactions(sigs: SignatureInfo[], programId: string, signal
       const s = queue[next++];
       const raw = await rpc<RawTransaction | null>(
         "getTransaction",
-        [s.signature, { encoding: "json", maxSupportedTransactionVersion: 0, commitment: "finalized" }],
+        // Version 1: the program's own upgrade transaction of 9 Dec 2026 is a version-1
+        // transaction, and with 0 here the RPC refuses it and the whole count fails.
+        [s.signature, { encoding: "json", maxSupportedTransactionVersion: 1, commitment: "finalized" }],
         signal,
       );
       if (!raw) {
