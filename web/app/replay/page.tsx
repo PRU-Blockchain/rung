@@ -19,7 +19,7 @@ export default function ReplayPage() {
       <AppNav current="replay" />
       <main className="tool">
         <div className="wrap">
-          <AppHead />
+          <AppHead compact />
           {/* The token comes from the address (?mint=), which is only known in the browser. */}
           <Suspense fallback={<p className="tool-note">{APP.configLoading}</p>}>
             <ReplayApp />

@@ -30,8 +30,9 @@ import {
   parseMint,
   parseTip,
   pctText,
-  percentileText,
   receipt,
+  rungSourceText,
+  levelOpenedLine,
   solText,
   splitWarnings,
   statusText,
@@ -115,16 +116,16 @@ function readStore(): { amount?: string; cap?: string } {
   }
 }
 
-/** Mounted only in the browser (after GET /api/config), so the saved inputs can be read on the first render. */
+/** Mounted only in the browser (after GET /api/config), so the remembered inputs can be read on the first render. */
 function BuyForm({ config }: { config: ServiceConfig }) {
   const mainnet = config.network === "mainnet";
   const maxAmount = BigInt(config.maxAmountLamports);
   const ranges = tipRanges(config);
 
-  const [saved] = useState(readStore);
+  const [remembered] = useState(readStore);
   const [mintText, setMintText] = useState("");
-  const [amountText, setAmountText] = useState(saved.amount ?? "");
-  const [capText, setCapText] = useState(saved.cap ?? DEFAULT_CAP_PERCENT);
+  const [amountText, setAmountText] = useState(remembered.amount ?? "");
+  const [capText, setCapText] = useState(remembered.cap ?? DEFAULT_CAP_PERCENT);
   const [jitoText, setJitoText] = useState(config.defaultTipLamports);
   const [relayerText, setRelayerText] = useState(config.relayerTipDefaultLamports);
   const [touched, setTouched] = useState({ mint: false, amount: false });
@@ -417,16 +418,20 @@ function BuyForm({ config }: { config: ServiceConfig }) {
           <button type="button" className="btn primary buy-btn" onClick={startBuy} disabled={!canBuy} aria-describedby="buy-hint">
             {B.buyButton}
           </button>
-          {running && (
-            <button type="button" className="btn" onClick={cancel} disabled={cancelAsked}>
-              {B.cancel}
-            </button>
-          )}
         </div>
         <p id="buy-hint" className="field-help">
           {buyNote ?? B.buyHint}
         </p>
-        {running && <p className="field-help">{B.cancelNote}</p>}
+        {running && (
+          <div className="cancel-row">
+            <button type="button" className="btn" onClick={cancel} disabled={cancelAsked} aria-describedby="cancel-note">
+              {B.cancel}
+            </button>
+            <p id="cancel-note" className="field-help">
+              {B.cancelNote}
+            </p>
+          </div>
+        )}
 
         {live.phase !== "idle" && snapshot && (
           <LiveStatus live={live} rungsBps={snapshot.rungsBps} walletLine={walletLine} receiptData={paid} network={snapshot.network} />
@@ -507,7 +512,6 @@ function LadderCard(p: { state: LadderState; live: Live; liveRungs: [number, num
 }
 
 function LadderBody({ data, live, liveRungs, stale, at }: { data: LadderResult; live: Live; liveRungs: [number, number, number] | null; stale: boolean; at: number | null }) {
-  const measured = data.kind === "measured" || data.kind === "measured+prior";
   const heights = barHeights(data.rungsBps, data.capBps);
   // While a buy runs (or after it), the steps show its levels; they are the ladder it was built with.
   const showLive = live.phase !== "idle" && liveRungs !== null && liveRungs.every((b, i) => b === data.rungsBps[i]);
@@ -534,8 +538,7 @@ function LadderBody({ data, live, liveRungs, stale, at }: { data: LadderResult; 
               {steps && <span className="step-state">{B.steps[steps[i]]}</span>}
             </p>
             <p className="step-src">
-              {r.source}
-              {measured && <span>. {B.horizon(r.horizonSlots, percentileText(r.percentile))}</span>}
+              {rungSourceText(r)}
               {r.cappedByUser && <span className="capped">. {B.cappedByUser}</span>}
             </p>
           </li>
@@ -588,6 +591,7 @@ function LiveStatus({ live, rungsBps, walletLine, receiptData, network }: { live
       <p className="status-line" role="status" aria-live="polite">
         {statusText(live, rungsBps)}
       </p>
+      {levelOpenedLine(live, rungsBps) && <p className="field-help">{levelOpenedLine(live, rungsBps)}</p>}
       {walletLine && <p className="field-help">{walletLine}</p>}
 
       {live.phase === "filled" && receiptData && (

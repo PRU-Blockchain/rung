@@ -272,7 +272,7 @@ export function statusText(l: Live, rungsBps: readonly number[]): string {
     case "wallet":
       return S.wallet;
     case "sending":
-      return l.open <= 1 ? S.sending(pctText(rungsBps[0])) : S.level(l.open, pctText(rungsBps[l.open - 1]));
+      return l.open <= 1 ? S.sending(pctText(rungsBps[0])) : S.level(l.open);
     case "filled":
       return l.filledLevel ? S.filled(l.filledLevel) : APP.buy.receiptHeading;
     case "not-bought":
@@ -294,6 +294,18 @@ export function stepStates(l: Live): [StepState, StepState, StepState] {
     if (l.phase === "idle") return "pending";
     return n <= l.open ? "tried" : "unused";
   }) as [StepState, StepState, StepState];
+}
+
+/** While a buy runs and a higher level has been opened: what that level now allows. */
+export function levelOpenedLine(l: Live, rungsBps: readonly number[]): string | null {
+  if (!isRunning(l) || l.open < 2) return null;
+  return APP.buy.levelOpened(l.open, pctText(rungsBps[l.open - 1]));
+}
+
+/** One plain sentence on where a level came from: the server's own text, or the horizon when it sent none. */
+export function rungSourceText(r: { source?: string | null; horizonSlots: number; percentile: number }): string {
+  const s = (r.source ?? "").trim();
+  return s !== "" ? s : APP.buy.horizon(r.horizonSlots, percentileText(r.percentile));
 }
 
 /** The line for "not bought" / "cancelled": what was paid. */

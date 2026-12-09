@@ -1,12 +1,15 @@
 // Every text of the two app pages (/buy and /replay), in one file, as lib/copy.ts does for the
-// home page. Plain and short; no measured claim, no fill rate, no comparison word. The title line
-// will change later: it lives here only.
+// home page. Plain and short. The headline, its fine print and the lead are the team's exact
+// words (Dec 10, 2026); every other line adds no number or comparison of its own.
 // Pure (no imports): lib/app-logic.ts and its node tests read it too.
 
 export const APP = {
   // --- shared -------------------------------------------------------------------
   name: "Rung Auto",
+  headline: "Close to GMGN's Auto fill rate, with at least 3 times less room for sandwich bots.",
   lead: "Buy a pump.fun token with one signature, straight from your wallet. Three rising slippage levels measured from the token's own recent trades.",
+  fineprint:
+    "Replayed on 125,609 real pump.fun buys across three windows, 20–22 Nov 2026. 'Room' is an upper limit: the most a bot could have taken, not money actually taken.",
   nav: { home: "Home", buy: "Buy", replay: "Replay", label: "Pages" },
   dataBy: "Data by CoinGecko API",
   dataByUrl: "https://www.coingecko.com/en/api",
@@ -75,7 +78,7 @@ export const APP = {
     needLadder: "Enter a token and an amount to see the levels.",
     buyDisabled: "Buying is off on this server right now.",
     cancel: "Cancel",
-    cancelNote: "Cancel stops new tries. A try already sent can still fill until the cancel shows on chain or the order expires.",
+    cancelNote: "Cancel stops new attempts; a buy already on its way can still fill until the cancel shows on chain.",
     facts: [
       "You sign one transaction.",
       "Nothing is deposited to this site, and no token approval is given.",
@@ -91,6 +94,7 @@ export const APP = {
     rung: (n: number) => `Level ${n}`,
     cappedByUser: "held at your cap",
     horizon: (slots: number, pctl: string) => `${pctl} percentile of the move within ${slots} slots`,
+    levelOpened: (n: number, pct: string) => `Level ${n} opened: the buy may now fill up to ${pct} above the reference until it fills or expires.`,
     kind: {
       "young-curve": "A new bonding curve: fixed levels for young curves, not measured from its trades.",
       measured: "Measured from this token's own recent trades.",
@@ -122,7 +126,7 @@ export const APP = {
       building: "Building the buy…",
       wallet: "Approve the transaction in your wallet.",
       sending: (pct: string) => `Sent. Trying level 1, up to ${pct}…`,
-      level: (n: number, pct: string) => `Level ${n} open, up to ${pct}…`,
+      level: (n: number) => `Trying level ${n}…`,
       filled: (n: number) => `Bought on level ${n}.`,
       refused: "Not signed. Nothing was sent and nothing was paid.",
       error: "The buy could not start. Nothing was sent.",

@@ -43,11 +43,16 @@ export function AppNav({ current }: { current: AppPage }) {
   );
 }
 
-export function AppHead({ children }: { children?: ReactNode }) {
+/** The product name small on top, the headline as the sentence read first, then the lead and the fine print. */
+export function AppHead({ children, compact = false }: { children?: ReactNode; compact?: boolean }) {
   return (
-    <div className="tool-head">
-      <h1>{APP.name}</h1>
+    <div className={compact ? "tool-head compact" : "tool-head"}>
+      <h1>
+        <span className="tool-name">{APP.name}</span>
+        <span className="tool-claim">{APP.headline}</span>
+      </h1>
       <p className="tool-lead">{APP.lead}</p>
+      <p className="tool-fine">{APP.fineprint}</p>
       <p className="tool-tags">
         <span className="tag">{APP.free}</span>
         <span className="tag">{STATUS.audit}</span>

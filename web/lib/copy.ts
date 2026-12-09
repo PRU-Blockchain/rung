@@ -174,6 +174,24 @@ export const COPY = {
   failedTriesLine: (slippage: number, orderFilled: number, other: number) =>
     `Failed tries: ${slippage} on slippage (pump error 6042 or PumpSwap error 6040), ${orderFilled} refused because the order had already bought (Rung error 6012), ${other} other.`,
 
+  // Two flows in one counter (Dec 10, 2026): classic ladder orders (open_order, try_rung) and direct
+  // buys (buy_direct, one transaction from the user's wallet).
+  counterSummary: (classic: number, direct: number, network: string) =>
+    `${classic} classic ladder ${classic === 1 ? "order" : "orders"} · ${direct} direct ${direct === 1 ? "buy" : "buys"} on ${network}`,
+  counterByTeam: "all by the team so far",
+  classicHeading: "Classic ladder orders",
+  directHeading: "Direct buys",
+  directLine: (buys: number, pools: number) => `${buys} direct ${buys === 1 ? "buy" : "buys"}: ${pools} from a PumpSwap pool, ${buys - pools} from a bonding curve.`,
+  directLevels: "Filled on",
+  directLevel: (rung: number, slippage: string) => `level ${rung} (${slippage})`,
+  directOnlyBuys: "Direct buys go out as Jito bundles: a buy that would not fill does not land, so only buys are counted.",
+  directFailed: (n: number) => `Landed and failed, bought nothing: ${n}.`,
+  directRecentHeading: "Recent direct buys",
+  directRecentEmpty: "No direct buys in the transactions read.",
+  directRecentHeader: ["time (UTC)", "filled on", "transaction"],
+  navBuy: "Buy",
+  navReplay: "Replay",
+
   // --- 7. Recent buys ---------------------------------------------------------
   recentHeading: "Recent buys",
   recentEmpty: "No bought or not-bought orders in the transactions read.",

@@ -224,6 +224,9 @@ tbody th { font-weight: 600; }
 .num { font-variant-numeric: tabular-nums; }
 .mono { font-family: var(--f-mono); font-size: 13px; }
 .recent td:first-child { white-space: nowrap; color: var(--muted); }
+/* The counter's two flows (classic ladder orders, direct buys): the summary line on top. */
+.block .counter-sum { margin: 0 0 4px; font-size: 18px; }
+.direct-caption { caption-side: top; text-align: left; padding: 6px 0 10px; }
 .block .more-link { margin-top: 14px; }
 .block .gap-top { margin-top: 14px; }
 

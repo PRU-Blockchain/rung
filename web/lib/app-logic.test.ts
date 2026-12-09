@@ -1,10 +1,12 @@
 // node --test lib/*.test.ts (node 24 runs TypeScript by stripping the types; no extra package).
 
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
 import { getJson } from "./app-api.ts";
 import { APP } from "./app-copy.ts";
+import { COPY } from "./copy.ts";
 import {
   IDLE,
   type Live,
@@ -25,6 +27,8 @@ import {
   percentileText,
   rateText,
   receipt,
+  levelOpenedLine,
+  rungSourceText,
   solFloatText,
   solText,
   splitWarnings,
@@ -140,10 +144,13 @@ test("buy states: the page's live state and its words", () => {
   assert.equal(statusText(l, rungs), APP.buy.state.sending("10%"));
   assert.deepEqual(stepStates(l), ["open", "pending", "pending"]);
   l = nextLive(l, { state: "level-opened", level: 1 });
-  assert.equal(statusText(l, rungs), APP.buy.state.level(2, "25%"));
+  assert.equal(statusText(l, rungs), APP.buy.state.level(2));
+  assert.equal(levelOpenedLine(l, rungs), "Level 2 opened: the buy may now fill up to 25% above the reference until it fills or expires.");
   assert.deepEqual(stepStates(l), ["open", "open", "pending"]);
   const filled = nextLive(l, { state: "filled", result: result({ fill: { rungIndex: 1 } }) });
   assert.equal(statusText(filled, rungs), APP.buy.state.filled(2));
+  assert.equal(levelOpenedLine(filled, rungs), null);
+  assert.equal(levelOpenedLine(nextLive(IDLE, { state: "sending" }), rungs), null);
   assert.deepEqual(stepStates(filled), ["tried", "filled", "unused"]);
 
   const refused = nextLive(nextLive(IDLE, { state: "building" }), { state: "not-bought", reason: "user rejected", refused: true });
@@ -231,4 +238,37 @@ test("getJson: answer, { error } body, no answer, not JSON", async () => {
     throw new TypeError("fetch failed");
   };
   assert.deepEqual(await getJson("/x", { fetchFn: down }), { ok: false, status: 0, timeout: false });
+});
+
+test("ladder card: one sentence per level", () => {
+  const src = "85th percentile of the last 25 buys' 3-slot move, mixed with the pump pool prior (band 0)";
+  assert.equal(rungSourceText({ source: src, horizonSlots: 3, percentile: 0.85 }), src);
+  assert.equal(rungSourceText({ source: "", horizonSlots: 7, percentile: 0.9 }), "90th percentile of the move within 7 slots");
+});
+
+test("headline block: the exact words", () => {
+  assert.equal(APP.headline, "Close to GMGN's Auto fill rate, with at least 3 times less room for sandwich bots.");
+  assert.equal(APP.lead, "Buy a pump.fun token with one signature, straight from your wallet. Three rising slippage levels measured from the token's own recent trades.");
+  assert.equal(APP.fineprint, "Replayed on 125,609 real pump.fun buys across three windows, 20–22 Nov 2026. 'Room' is an upper limit: the most a bot could have taken, not money actually taken.");
+  assert.equal(APP.buy.cancelNote, "Cancel stops new attempts; a buy already on its way can still fill until the cancel shows on chain.");
+});
+
+test("text scan of the two pages: banned words", () => {
+  const files = ["lib/app-copy.ts", "app/buy/buy-app.tsx", "app/replay/replay-app.tsx", "app/app-shell.tsx", "app/app-parts.tsx"];
+  for (const f of files) {
+    const text = readFileSync(new URL(`../${f}`, import.meta.url), "utf8").toLowerCase();
+    for (const bad of ["streams", "room left", "sol left open", "saved", "stolen", "lost", "level your device has opened"]) assert.ok(!text.includes(bad), `${f}: ${bad}`);
+    assert.ok(!/(?<!percentage )points/.test(text), `${f}: points without "percentage"`);
+  }
+  assert.ok(APP.replay.ceilingCol.toLowerCase() === "the most a sandwich bot could have taken");
+});
+
+test("home counter: two flows, direct buys only", () => {
+  assert.equal(COPY.counterSummary(12, 3, "mainnet"), "12 classic ladder orders · 3 direct buys on mainnet");
+  assert.equal(COPY.counterSummary(24, 1, "mainnet"), "24 classic ladder orders · 1 direct buy on mainnet");
+  assert.equal(COPY.directLine(1, 1), "1 direct buy: 1 from a PumpSwap pool, 0 from a bonding curve.");
+  assert.equal(COPY.counterByTeam, "all by the team so far");
+  assert.equal(COPY.directOnlyBuys, "Direct buys go out as Jito bundles: a buy that would not fill does not land, so only buys are counted.");
+  assert.equal(COPY.directLine(5, 2), "5 direct buys: 2 from a PumpSwap pool, 3 from a bonding curve.");
+  assert.ok(!JSON.stringify(COPY).includes("direct orders"));
 });
