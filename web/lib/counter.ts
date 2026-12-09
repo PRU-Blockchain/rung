@@ -4,7 +4,9 @@
 
 import { cacheLife } from "next/cache";
 
+import { type DirectCount, countDirectBuys } from "./counter-direct.ts";
 import {
+  DIRECT_IX,
   RUNG_IX,
   RUNG_ORDER_FILLED_ERROR,
   base58Decode,
@@ -75,6 +77,11 @@ export interface CounterData {
   programTransactions: { total: number; failed: number };
   failedTries: { slippage: number; orderFilled: number; other: number };
   recent: RecentOrder[];
+  /**
+   * Direct buys (`buy_direct`, live since 9 Dec 2026), counted apart: every field above is about
+   * classic ladder orders only. A direct buy that does not fill does not land, so only buys show.
+   */
+  direct: DirectCount;
 }
 
 export type CounterResult =
@@ -220,6 +227,8 @@ interface ReadTx {
   fee: number;
   /** Rung instructions at the top level, in order. */
   rungIxs: RungIx[];
+  /** The transaction carries a top-level `buy_direct` (the direct ladder; no order account). */
+  isBuyDirect: boolean;
   logs: string[];
 }
 
@@ -232,11 +241,13 @@ function toReadTx(signature: string, raw: RawTransaction, programId: string): Re
     ...(raw.meta?.loadedAddresses?.readonly ?? []),
   ];
   const rungIxs: RungIx[] = [];
+  let isBuyDirect = false;
   for (const ix of raw.transaction.message.instructions) {
     if (keys[ix.programIdIndex] !== programId) continue;
     const data = base58Decode(ix.data);
     const name = (Object.keys(RUNG_IX) as RungIx[]).find((k) => startsWith(data, RUNG_IX[k]));
     if (name) rungIxs.push(name);
+    if (startsWith(data, DIRECT_IX.buyDirect)) isBuyDirect = true;
   }
   return {
     signature,
@@ -245,6 +256,7 @@ function toReadTx(signature: string, raw: RawTransaction, programId: string): Re
     failed: raw.meta?.err != null,
     fee: raw.meta?.fee ?? 0,
     rungIxs,
+    isBuyDirect,
     logs: raw.meta?.logMessages ?? [],
   };
 }
@@ -321,6 +333,11 @@ async function readCounter(signal: AbortSignal): Promise<CounterData> {
     .reverse()
     .map((s) => results.get(s.signature))
     .filter((t): t is ReadTx => t !== undefined && t.rungIxs.length > 0);
+  // Direct buys are counted apart (counter-direct.ts); the classic count below never sees them.
+  const direct = countDirectBuys(
+    sigs.map((s) => results.get(s.signature)).filter((t): t is ReadTx => t !== undefined),
+    programId,
+  );
 
   const fees = { total: 0, openOrder: 0, tryRung: 0, refundCancel: 0 };
   const failedTries = { slippage: 0, orderFilled: 0, other: 0 };
@@ -348,6 +365,7 @@ async function readCounter(signal: AbortSignal): Promise<CounterData> {
     }
 
     for (const ev of parseEvents(tx.logs, programId)) {
+      if (ev.name === "DirectFilled") continue; // counted in `direct`
       if (ev.name === "OrderOpened") {
         const order: OrderState = { venue: ev.venue, fills: [] };
         orders.push(order);
@@ -419,5 +437,6 @@ async function readCounter(signal: AbortSignal): Promise<CounterData> {
     programTransactions: { total: txs.length, failed: failedTxs },
     failedTries,
     recent: recent.slice(0, 10),
+    direct,
   };
 }

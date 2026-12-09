@@ -11,6 +11,7 @@ export const RUNG_EVENT = {
   OrderOpened: [2, 254, 197, 24, 41, 166, 225, 56],
   OrderFilled: [120, 124, 109, 66, 249, 116, 174, 30],
   OrderRefunded: [120, 155, 10, 169, 7, 98, 202, 187],
+  DirectFilled: [114, 121, 169, 131, 103, 171, 229, 93],
 } as const;
 
 export const RUNG_IX = {
@@ -21,6 +22,16 @@ export const RUNG_IX = {
 } as const;
 
 export type RungIx = keyof typeof RUNG_IX;
+
+/** client/src/constants.ts DIRECT_IX: the direct ladder's instructions (no order account). */
+export const DIRECT_IX = {
+  recordReference: [117, 191, 226, 186, 174, 80, 200, 178],
+  setLevel: [47, 218, 223, 125, 89, 107, 161, 148],
+  closeReference: [49, 51, 92, 183, 44, 119, 54, 168],
+  buyDirect: [67, 70, 156, 194, 208, 111, 193, 100],
+} as const;
+
+export type DirectIx = keyof typeof DIRECT_IX;
 
 export const PUMP_PROGRAM_ID = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
 /** pump's `BuySlippageBelowMinTokensOut`. */
@@ -51,15 +62,31 @@ const VENUES: readonly Venue[] = ["Curve", "PumpSwap"];
 export type RungEvent =
   | { name: "OrderOpened"; user: string; venue: Venue; rungCount: number; rungsBps: number[]; amount: number }
   | { name: "OrderFilled"; user: string; rungIndex: number; rungBps: number; lamportsSpent: number }
-  | { name: "OrderRefunded"; user: string; reason: RefundReason; lamportsReturned: number };
+  | { name: "OrderRefunded"; user: string; reason: RefundReason; lamportsReturned: number }
+  | {
+      name: "DirectFilled";
+      user: string;
+      venue: Venue;
+      amount: number;
+      tokensBought: number;
+      lamportsSpent: number;
+      rungIndex: number;
+      rungBps: number;
+      /** Slot of the reference record used; 0 when the price the user saw was the reference. */
+      referenceSlot: number;
+      capBps: number;
+      slot: number;
+    };
 
 // client/src/bytes.ts (Reader, reduced to what the events need)
 class Reader {
+  // Plain fields (no parameter properties): this file is also run by node's type stripping in tests.
   private view: DataView;
-  constructor(
-    private data: Uint8Array,
-    public offset = 0,
-  ) {
+  private data: Uint8Array;
+  public offset: number;
+  constructor(data: Uint8Array, offset = 0) {
+    this.data = data;
+    this.offset = offset;
     this.view = new DataView(data.buffer, data.byteOffset, data.byteLength);
   }
   private need(n: number): number {
@@ -165,6 +192,25 @@ export function decodeEvent(data: Uint8Array): RungEvent | null {
     const reason = REFUND_REASONS[r.u8()];
     if (!reason) throw new Error("unknown refund reason");
     return { name: "OrderRefunded", user, reason, lamportsReturned: r.u64() };
+  }
+  if (startsWith(data, RUNG_EVENT.DirectFilled)) {
+    const r = new Reader(data, 8);
+    const user = r.pubkeyHex();
+    r.pubkeyHex(); // mint
+    const venue = VENUES[r.u8()];
+    if (!venue) throw new Error("unknown venue");
+    const amount = r.u64();
+    const tokensBought = r.u64();
+    const lamportsSpent = r.u64();
+    const rungIndex = r.u8();
+    const rungBps = r.u16();
+    r.u64(); // min tokens out
+    const referenceSlot = r.u64();
+    r.u64(); // expected tokens seen
+    const capBps = r.u16();
+    r.u64(); // fee
+    const slot = r.u64();
+    return { name: "DirectFilled", user, venue, amount, tokensBought, lamportsSpent, rungIndex, rungBps, referenceSlot, capBps, slot };
   }
   return null;
 }
