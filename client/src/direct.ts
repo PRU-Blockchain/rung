@@ -34,6 +34,7 @@ import {
   LEVEL_CANCELLED,
   MAX_DIRECT_BPS,
   MAX_DIRECT_LIFETIME_SLOTS,
+  MAX_VENUE_FEE_BPS,
   MIN_ORDER_LAMPORTS,
   REFERENCE_RECORD_DISCRIMINATOR,
   REFERENCE_SEED,
@@ -55,7 +56,7 @@ import {
 } from "./instructions";
 import { jitoTipIx } from "./jito";
 import { associatedTokenAddress, bondingCurvePda, canonicalPoolPda } from "./pdas";
-import { minTokensForRung, rawQuote } from "./quote";
+import { minTokensForRung, quotesAgree, rawQuote } from "./quote";
 
 const w = (pubkey: PublicKey, isSigner = false): AccountMeta => ({ pubkey, isSigner, isWritable: true });
 const r = (pubkey: PublicKey, isSigner = false): AccountMeta => ({ pubkey, isSigner, isWritable: false });
@@ -169,6 +170,20 @@ export function checkDirectArgs(a: DirectBuyArgs) {
   if (a.feeBps !== DIRECT_FEE_BPS) throw new RangeError(`fee rate must be ${DIRECT_FEE_BPS} bps`);
   if (a.amount < MIN_ORDER_LAMPORTS) throw new RangeError("amount below the minimum");
   if (a.expectedTokensSeen <= 0n) throw new RangeError("expected tokens must be above zero");
+  // `direct.rs` `check_seen_quote`: the seen quote must come from the seen reserves, within
+  // `open_order`'s band (never above the fee-free quote, at most MAX_VENUE_FEE_BPS below it).
+  let rawSeen: bigint;
+  try {
+    rawSeen = rawQuote(a.amount, { virtualQuoteReserves: a.seenQuoteReserve, virtualTokenReserves: a.seenBaseReserve });
+  } catch {
+    throw new RangeError("the seen reserves give no quote");
+  }
+  if (rawSeen === 0n) throw new RangeError("the seen reserves give no tokens");
+  if (!quotesAgree(a.expectedTokensSeen, rawSeen)) {
+    throw new RangeError(
+      `the seen quote (${a.expectedTokensSeen}) is not within ${MAX_VENUE_FEE_BPS} bps below the fee-free quote of the seen reserves (${rawSeen})`,
+    );
+  }
 }
 
 /**
@@ -344,8 +359,8 @@ export function setLevelIx(p: { refKey: PublicKey; payer: PublicKey; newLevel: n
 }
 
 /**
- * Anyone, `REFERENCE_LIFETIME_SLOTS` (332) slots after the record, when every buy it can affect has expired:
- * rent back to the record's payer.
+ * Anyone, `REFERENCE_LIFETIME_SLOTS` (332) slots after the record or its last level change (`levelSlot`),
+ * whichever is later, when every buy it can affect has expired: rent back to the record's payer.
  */
 export function closeReferenceIx(p: { reference: PublicKey; payer: PublicKey }): TransactionInstruction {
   return ix(RUNG_PROGRAM_ID, [w(p.reference), w(p.payer)], Uint8Array.from(DIRECT_IX.closeReference));

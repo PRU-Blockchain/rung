@@ -212,7 +212,7 @@ fn close_before_the_record_lifetime_is_refused_and_after_pays_the_stored_payer_o
 }
 
 #[test]
-fn close_works_at_every_level_and_the_delay_counts_from_the_record() {
+fn close_works_at_every_level_and_the_delay_counts_from_the_last_level_change() {
     let (mut env, _, d, payer) = recorded();
     let written = reference_record(&env.svm, &d.reference()).unwrap().slot;
     env.warp(written + 250);
@@ -220,6 +220,9 @@ fn close_works_at_every_level_and_the_delay_counts_from_the_record() {
     env.warp(written + rung::REFERENCE_LIFETIME_SLOTS);
     let ix: Instruction = close_reference_ix(&d.reference(), &payer.pubkey());
     let caller = relayer(&mut env.svm);
+    // Review 3: no longer open at `written + REFERENCE_LIFETIME_SLOTS`; it counts from the cancel.
+    assert_rung_err(&send(&mut env.svm, &[ix.clone()], &caller, &[]), RungError::ReferenceNotExpired);
+    env.warp(written + 250 + rung::REFERENCE_LIFETIME_SLOTS);
     assert_ok(&send(&mut env.svm, &[ix], &caller, &[]));
 }
 
@@ -316,4 +319,108 @@ fn after_the_longest_buy_has_expired_the_close_works_and_pays_the_stored_payer()
     assert_eq!(balance(&env.svm, &payer.pubkey()), p + rent, "the rent goes to the stored payer");
     assert_eq!(balance(&env.svm, &stranger.pubkey()), s - SIG_FEE, "the caller gets nothing");
     assert!(!exists(&env.svm, &d.reference()));
+}
+
+// --- the close waits for the record's last level change -----------------------
+//
+// A record may be closed only `REFERENCE_LIFETIME_SLOTS` after the later of its
+// slot and its last level change (`level_slot`). Review 3, PoC 1: a reused
+// ref_key's older record, cancelled after a new buy was signed, could be closed
+// 332 slots after it was first written, while the new buy was still valid, and
+// the cancelled buy then filled on the fallback.
+
+#[test]
+fn a_cancel_on_an_older_record_holds_until_the_buy_expires() {
+    let (mut env, market, mut d) = curve_direct(TOKEN);
+    let payer = relayer(&mut env.svm);
+    // The ref_key's record of an earlier order.
+    assert_ok(&record(&mut env.svm, &market, &d, &payer, 0));
+    let written = reference_record(&env.svm, &d.reference()).unwrap().slot;
+    // A new buy with the same ref_key, signed 100 slots later, for the longest lifetime.
+    let sign = written + 100;
+    env.warp(sign);
+    d.args.sign_slot = sign;
+    d.args.valid_until_slot = sign + rung::MAX_DIRECT_LIFETIME_SLOTS;
+    // The device cancels it on the existing record.
+    assert_ok(&set_level(&mut env.svm, &d, &payer, LEVEL_CANCELLED));
+    let r = reference_record(&env.svm, &d.reference()).unwrap();
+    assert_eq!((r.slot, r.level, r.level_slot), (written, LEVEL_CANCELLED, sign));
+    let old_opening = written + rung::REFERENCE_LIFETIME_SLOTS;
+    let last = d.args.valid_until_slot;
+    assert!(old_opening < last, "precondition: the old rule opened the close while the buy was valid");
+    let stranger = relayer(&mut env.svm);
+    let close = close_reference_ix(&d.reference(), &payer.pubkey());
+    for slot in [sign + 1, old_opening - 1, old_opening, old_opening + 1, last - 1, last] {
+        env.warp(slot);
+        assert_rung_err(&send(&mut env.svm, &[close.clone()], &stranger, &[]), RungError::ReferenceNotExpired);
+        assert!(exists(&env.svm, &d.reference()), "slot {slot}: the record is still there");
+        // At the seen price, which would fill on the fallback without the record.
+        assert_rung_err(&buy(&mut env.svm, &market, &d), RungError::OrderCancelled);
+    }
+    env.warp(last + 1);
+    assert_rung_err(&buy(&mut env.svm, &market, &d), RungError::OrderExpired);
+    // The close opens REFERENCE_LIFETIME_SLOTS after the cancel, and only then.
+    let opens = sign + rung::REFERENCE_LIFETIME_SLOTS;
+    assert!(opens > last);
+    env.warp(opens - 1);
+    assert_rung_err(&send(&mut env.svm, &[close.clone()], &stranger, &[]), RungError::ReferenceNotExpired);
+    env.warp(opens);
+    let rent = balance(&env.svm, &d.reference());
+    let p = balance(&env.svm, &payer.pubkey());
+    assert_ok(&send(&mut env.svm, &[close], &stranger, &[]));
+    assert_eq!(balance(&env.svm, &payer.pubkey()), p + rent);
+    assert!(!exists(&env.svm, &d.reference()));
+}
+
+#[test]
+fn an_untouched_record_closes_exactly_at_its_slot_plus_the_lifetime() {
+    let (mut env, _, d, payer) = recorded();
+    let r = reference_record(&env.svm, &d.reference()).unwrap();
+    assert_eq!(r.level_slot, r.slot, "a new record's level slot is its slot");
+    let stranger = relayer(&mut env.svm);
+    let close = close_reference_ix(&d.reference(), &payer.pubkey());
+    env.warp(r.slot + rung::REFERENCE_LIFETIME_SLOTS - 1);
+    assert_rung_err(&send(&mut env.svm, &[close.clone()], &stranger, &[]), RungError::ReferenceNotExpired);
+    env.warp(r.slot + rung::REFERENCE_LIFETIME_SLOTS);
+    assert_ok(&send(&mut env.svm, &[close], &stranger, &[]));
+    assert!(!exists(&env.svm, &d.reference()));
+}
+
+#[test]
+fn a_level_raise_moves_the_close_too() {
+    let (mut env, _, d, payer) = recorded();
+    let written = reference_record(&env.svm, &d.reference()).unwrap().slot;
+    env.warp(written + 10);
+    assert_ok(&set_level(&mut env.svm, &d, &payer, 1));
+    let stranger = relayer(&mut env.svm);
+    let close = close_reference_ix(&d.reference(), &payer.pubkey());
+    env.warp(written + rung::REFERENCE_LIFETIME_SLOTS);
+    assert_rung_err(&send(&mut env.svm, &[close.clone()], &stranger, &[]), RungError::ReferenceNotExpired);
+    env.warp(written + 10 + rung::REFERENCE_LIFETIME_SLOTS - 1);
+    assert_rung_err(&send(&mut env.svm, &[close.clone()], &stranger, &[]), RungError::ReferenceNotExpired);
+    env.warp(written + 10 + rung::REFERENCE_LIFETIME_SLOTS);
+    assert_ok(&send(&mut env.svm, &[close], &stranger, &[]));
+}
+
+/// The relation the close rests on: a cancel written in any slot `c` in which a
+/// buy is valid (`sign_slot <= c <= valid_until_slot`) opens the close at
+/// `max(record.slot, c) + REFERENCE_LIFETIME_SLOTS >= c + REFERENCE_LIFETIME_SLOTS
+/// >= sign_slot + REFERENCE_LIFETIME_SLOTS > sign_slot + MAX_DIRECT_LIFETIME_SLOTS
+/// >= valid_until_slot`, whatever the record's own slot (older for a reused ref_key).
+#[test]
+fn any_cancel_written_while_a_buy_is_valid_outlives_that_buy() {
+    const { assert!(rung::REFERENCE_LIFETIME_SLOTS > rung::MAX_DIRECT_LIFETIME_SLOTS) };
+    let sign = 1_000_000u64;
+    let mut checked = 0;
+    for lifetime in [0, 1, 2, 150, 299, rung::MAX_DIRECT_LIFETIME_SLOTS] {
+        let valid_until = sign + lifetime;
+        for c in [sign, sign + 1, sign + lifetime / 2, valid_until.saturating_sub(1).max(sign), valid_until] {
+            for record_slot in [0, sign - 500, sign - 1, sign, c] {
+                let opens = record_slot.max(c) + rung::REFERENCE_LIFETIME_SLOTS;
+                assert!(opens > valid_until, "lifetime {lifetime}, cancel {c}, record {record_slot}: opens {opens}");
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 100);
 }

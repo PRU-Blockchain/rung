@@ -296,7 +296,11 @@ export interface DirectLogEntry {
   action: DirectAction;
   /** The level the action is about (open level of a buy, target of a raise). */
   level?: number;
-  /** The highest level ever handed to a transport in a set_level (0: none). Treated as open from then on. */
+  /**
+   * The highest level whose ref_key-signed set_level has left the device (0: none): counted
+   * when it is handed to the relayer to co-sign, whatever the relayer answers, since the
+   * relayer can complete and land it on its own. Treated as open from then on.
+   */
   released: number;
   /** The reference the program would use if the buy landed in this slot. */
   reference?: ProgramReference["kind"];
@@ -315,6 +319,16 @@ export interface DirectLogEntry {
  * raises. A record seen later is still used as the program uses it, without raises.
  */
 export const DEFAULT_RECORD_TIMEOUT_SLOTS = 40;
+
+/**
+ * Slots the sender keeps looking for the buy's landing after the order expired, before one
+ * last status check decides "not bought". A buy that lands in its last valid slots can show
+ * its status late: through a load-balanced RPC we measured 3 to 13 slots between the landing
+ * and a visible status, so 32 leaves room. The trade-off: a longer wait means a later "not
+ * bought" (about 7 s at 214 ms per slot), against telling the user "not bought" for a buy that
+ * did land, after which they might buy again.
+ */
+export const DEFAULT_SETTLE_SLOTS = 32;
 
 export interface DirectRunParams {
   /** The buyer and fee payer of the buy; signs once. */
@@ -357,7 +371,10 @@ export interface DirectRunParams {
    * (`checkWalletSignedBuy`). Default `DEFAULT_MAX_WALLET_PRIORITY_FEE_LAMPORTS` (0.0001 SOL).
    */
   maxWalletPriorityFeeLamports?: bigint;
-  /** Slots to keep looking for a landing after expiry before "not bought". Default 4. */
+  /**
+   * Slots to keep looking for a landing after expiry; "not bought" only if one last status
+   * check after them finds none. Default `DEFAULT_SETTLE_SLOTS` (32).
+   */
   settleSlots?: number;
   /** Jito tip, paid inside the buy (its last instruction): only a fill pays it. */
   tip?: { account: PublicKey; lamports: bigint };
@@ -394,9 +411,10 @@ export type DirectOutcome =
  * either happens the signed buy can still land, and the sender keeps watching
  * for it.
  *
- * `highestLevelReleased`: once a set_level(1 or 2) has been handed to any
- * transport, anyone who saw it can land it on its own, so that level must be
- * treated as open for the rest of the order whether or not the bundle landed.
+ * `highestLevelReleased`: once a ref_key-signed set_level(1 or 2) has been
+ * handed to the relayer (and later to a transport), the relayer, or anyone who
+ * saw it, can land it on its own, so that level must be treated as open for the
+ * rest of the order whether or not the relayer answered or the bundle landed.
  */
 export interface DirectRunResult {
   outcome: DirectOutcome;
@@ -877,14 +895,20 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     return finish("filled", event ? `filled at rung ${event.rungIndex}` : "filled");
   };
 
-  /** After expiry: a landing can still show up for a few slots. */
+  /**
+   * After expiry: a landing from the last valid slots can still show up. Looks once per slot
+   * for `settleSlots` slots, then makes one last status check; only that decides "not bought".
+   */
   const settle = async (slot: bigint, why: string): Promise<DirectRunResult> => {
     note({ slot, action: "expired", reason: why });
-    for (let i = 0; i <= (p.settleSlots ?? 4); i++) {
+    const settleSlots = p.settleSlots ?? DEFAULT_SETTLE_SLOTS;
+    for (let i = 0; i < settleSlots; i++) {
       const status = await chain.getSignatureStatus(buySignature);
       if (status) return landed(status, slot);
-      if (i < (p.settleSlots ?? 4)) slot = await chain.waitForSlotAfter(slot);
+      slot = await chain.waitForSlotAfter(slot);
     }
+    const last = await chain.getSignatureStatus(buySignature);
+    if (last) return landed(last, slot);
     note({ slot, action: "not-bought", reason: why });
     return finish("not-bought", why);
   };
@@ -1030,10 +1054,11 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
           ),
         );
         levelTxs.set(d.level, t);
+        // The ref_key-signed set_level has left the device: the relayer alone can now complete
+        // and land it, whatever it answers. From now on this level counts as open.
+        if (d.level > released) released = d.level;
       }
       if (t.done && t.value) {
-        // Handed to a transport: from now on this level counts as open.
-        if (d.level > released) released = d.level;
         const r = await transport.submitBuy([t.value, buy]);
         note({
           ...base,

@@ -13,6 +13,10 @@ import { test } from "node:test";
 import { Keypair, PublicKey, SystemProgram, Transaction } from "@solana/web3.js";
 
 import {
+  BPS_DENOMINATOR,
+  MAX_VENUE_FEE_BPS,
+  checkDirectArgs,
+  rawQuote,
   DIRECT_FEE_BPS,
   DIRECT_IX,
   DIRECT_WSOL_SEED_KEY_BYTES,
@@ -207,6 +211,29 @@ test("the buy builder refuses what the program would refuse", () => {
   assert.throws(() => buildDirectBuyInstructions({ ...base, args: { ...a, venue: "PumpSwap" } }), /pool/);
   // The longest lifetime is accepted.
   buildDirectBuyInstructions({ ...base, args: { ...a, validUntilSlot: a.signSlot + MAX_DIRECT_LIFETIME_SLOTS } });
+});
+
+test("the seen quote must lie within the fee band of the seen reserves, as the program checks it (review 3)", () => {
+  const c = v.buys.curve_spl;
+  const base = { user, mint, tokenProgram: TOKEN_PROGRAM_ID, buybackRecipient: new PublicKey(v.inputs.buyback_recipient), tokenAccountRent: 2_039_280n };
+  const a = argsOf(c.args);
+  const raw = rawQuote(a.amount, { virtualQuoteReserves: a.seenQuoteReserve, virtualTokenReserves: a.seenBaseReserve });
+  const lowest = (raw * (BPS_DENOMINATOR - MAX_VENUE_FEE_BPS) + BPS_DENOMINATOR - 1n) / BPS_DENOMINATOR;
+  checkDirectArgs(a);
+  for (const expected of [raw, lowest]) {
+    checkDirectArgs({ ...a, expectedTokensSeen: expected });
+    buildDirectBuyInstructions({ ...base, args: { ...a, expectedTokensSeen: expected } });
+  }
+  for (const [what, args] of [
+    ["above the fee-free quote", { ...a, expectedTokensSeen: raw + 1n }],
+    ["more than MAX_VENUE_FEE_BPS below it", { ...a, expectedTokensSeen: lowest - 1n }],
+    ["reserves saying twice the tokens (PoC 2)", { ...a, seenBaseReserve: a.seenBaseReserve * 2n }],
+    ["an absurd quote reserve", { ...a, seenQuoteReserve: (1n << 64n) - 1n }],
+    ["no tokens at the seen reserves", { ...a, seenBaseReserve: 0n }],
+  ] as const) {
+    assert.throws(() => checkDirectArgs(args), RangeError, what);
+    assert.throws(() => buildDirectBuyInstructions({ ...base, args }), RangeError, what);
+  }
 });
 
 test("record, set_level and close equal Rust's", () => {

@@ -15,16 +15,23 @@
 //! - Level 255 on the ref_key's record cancels: the buy fails, whatever else.
 //! - Anything else falls back: rung 0 against the reserves the user saw.
 //!
-//! A record that counts for a buy cannot be closed while the buy is valid
-//! (`REFERENCE_LIFETIME_SLOTS > MAX_DIRECT_LIFETIME_SLOTS`; see constants.rs),
-//! so a cancel stays a cancel and a record-set limit stays as tight for the
-//! whole life of the buy. The cancel does not ask for `record.slot >=
-//! sign_slot`: a cancel written at or after `sign_slot` (the only kind the app
-//! writes, one ref_key per order, recorded after signing) is covered by the
-//! invariant; an older one can only come from a reused ref_key, and failing
-//! while it exists is the safe side (requiring the slot would let that buy
-//! fill at once). Only the ref_key can write a cancel, so this lets no one
-//! else block a buy.
+//! A record may be closed only `REFERENCE_LIFETIME_SLOTS` after the later of
+//! its slot and its last level change (`level_slot`), and
+//! `REFERENCE_LIFETIME_SLOTS > MAX_DIRECT_LIFETIME_SLOTS` (see constants.rs).
+//! So a record that counts for a buy, and any level written while the buy is
+//! valid, outlive the buy: a cancel stays a cancel and a record-set limit
+//! stays as tight for the whole life of the buy. The cancel does not ask for
+//! `record.slot >= sign_slot`: a cancel written on an older record (only
+//! possible with a reused ref_key; the app uses one ref_key per order) still
+//! cancels, and because the close counts from the cancel's own slot, nobody
+//! can undo it by closing the record while the buy is valid. Requiring the
+//! slot would let that buy fill at once. Only the ref_key can write a cancel,
+//! so this lets no one else block a buy.
+//!
+//! The seen quote must come from the seen reserves (`check_seen_quote`):
+//! `expected_tokens_seen` lies at most `MAX_VENUE_FEE_BPS` below the fee-free
+//! quote of the seen reserves and never above it, the band `open_order` puts
+//! between its two quotes.
 //!
 //! What the rungs do NOT protect against: a relayer, or a leader holding
 //! several slots in a row, that moves the price after the user signed and
@@ -87,6 +94,30 @@ pub fn check_direct_args(args: &DirectBuyArgs, slot: u64) -> Result<()> {
     require!(args.fee_bps == DIRECT_FEE_BPS, RungError::WrongDirectFee);
     require!(args.amount >= MIN_ORDER_LAMPORTS, RungError::AmountTooSmall);
     require!(args.expected_tokens_seen > 0, RungError::InvalidExpectedTokens);
+    Ok(())
+}
+
+/// The seen quote must come from the seen reserves: `expected_tokens_seen`
+/// (the venue's quote, fees included) may not exceed the fee-free quote of
+/// `amount` at the seen reserves, nor be below it by more than
+/// `MAX_VENUE_FEE_BPS`. The same band `open_order` puts between its two
+/// quotes. Without it, seen reserves that over-state the quote would make
+/// every rung measured against a record collapse to the cap.
+pub fn check_seen_quote(args: &DirectBuyArgs) -> Result<()> {
+    let seen = CurveReserves {
+        virtual_token_reserves: args.seen_base_reserve,
+        virtual_quote_reserves: args.seen_quote_reserve,
+        complete: false,
+    };
+    let raw_seen = raw_quote(args.amount, &seen).map_err(|_| RungError::InvalidSeenReserves)?;
+    require!(raw_seen > 0, RungError::InvalidSeenReserves);
+    let quoted = args.expected_tokens_seen as u128;
+    let raw_seen = raw_seen as u128;
+    require!(
+        quoted <= raw_seen
+            && quoted * BPS_DENOMINATOR as u128 >= raw_seen * (BPS_DENOMINATOR - MAX_VENUE_FEE_BPS) as u128,
+        RungError::InvalidExpectedTokens
+    );
     Ok(())
 }
 
@@ -248,6 +279,30 @@ mod tests {
         refused(|a| a.fee_bps = 1, 1_000, RungError::WrongDirectFee);
         refused(|a| a.amount = MIN_ORDER_LAMPORTS - 1, 1_000, RungError::AmountTooSmall);
         refused(|a| a.expected_tokens_seen = 0, 1_000, RungError::InvalidExpectedTokens);
+    }
+
+    #[test]
+    fn the_seen_quote_must_lie_within_the_fee_band_of_the_seen_reserves() {
+        check_seen_quote(&args()).unwrap();
+        let raw = raw_quote(args().amount, &seen(&args())).unwrap();
+        let lowest = (raw as u128 * (BPS_DENOMINATOR - MAX_VENUE_FEE_BPS) as u128).div_ceil(BPS_DENOMINATOR as u128) as u64;
+        for expected in [raw, lowest, (raw + lowest) / 2] {
+            let mut a = args();
+            a.expected_tokens_seen = expected;
+            check_seen_quote(&a).unwrap();
+        }
+        let refused_quote = |f: &dyn Fn(&mut DirectBuyArgs), e: RungError| {
+            let mut a = args();
+            f(&mut a);
+            assert_eq!(check_seen_quote(&a).unwrap_err(), e.into());
+        };
+        refused_quote(&|a| a.expected_tokens_seen = raw + 1, RungError::InvalidExpectedTokens);
+        refused_quote(&|a| a.expected_tokens_seen = lowest - 1, RungError::InvalidExpectedTokens);
+        // Review 3, PoC 2: reserves that say twice the tokens of the quote shown.
+        refused_quote(&|a| a.seen_base_reserve *= 2, RungError::InvalidExpectedTokens);
+        refused_quote(&|a| a.seen_quote_reserve = u64::MAX, RungError::InvalidExpectedTokens);
+        refused_quote(&|a| a.expected_tokens_seen = u64::MAX, RungError::InvalidExpectedTokens);
+        refused_quote(&|a| a.seen_base_reserve = 0, RungError::InvalidSeenReserves);
     }
 
     #[test]

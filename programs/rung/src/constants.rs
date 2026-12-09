@@ -65,19 +65,23 @@ pub const LEVEL_CANCELLED: u8 = 255;
 /// (about 64 s at 214 ms per slot).
 pub const MAX_DIRECT_LIFETIME_SLOTS: u64 = 300;
 
-/// A reference record may be closed this many slots after it was written.
+/// A reference record may be closed this many slots after the later of its
+/// slot and its last level change (`max(record.slot, record.level_slot)`).
 ///
-/// Invariant: a record outlives every buy it can affect. A record counts for a
-/// buy (gives its reserves and level) only if it was written at or after the
-/// buy's `sign_slot`, and the buy is valid until at most `sign_slot +
-/// MAX_DIRECT_LIFETIME_SLOTS`. So the record can first be closed at
-/// `record.slot + REFERENCE_LIFETIME_SLOTS >= sign_slot +
-/// REFERENCE_LIFETIME_SLOTS > sign_slot + MAX_DIRECT_LIFETIME_SLOTS`: after
-/// the buy has expired. `set_level` does not move `record.slot`, so a cancel
-/// written later is covered too. Without this, closing the record (anyone may)
-/// would turn a cancelled buy back into a fallback buy, and a record-set limit
-/// back into the looser one against the seen price. The 32 extra slots are a
-/// margin, not needed by the arithmetic.
+/// Invariant: a record outlives every buy it can affect, and a level written
+/// while a buy is valid outlives that buy. A record counts for a buy (gives
+/// its reserves and level) only if it was written at or after the buy's
+/// `sign_slot`, and the buy is valid until at most `sign_slot +
+/// MAX_DIRECT_LIFETIME_SLOTS`. A level (a cancel included) written in a slot
+/// `c` in which the buy is valid has `c >= sign_slot`. Either way the record
+/// can first be closed at `max(record.slot, level_slot) +
+/// REFERENCE_LIFETIME_SLOTS >= sign_slot + REFERENCE_LIFETIME_SLOTS >
+/// sign_slot + MAX_DIRECT_LIFETIME_SLOTS`: after the buy has expired. This
+/// also covers a cancel written on an OLDER record (a reused ref_key), whose
+/// own slot is before `sign_slot`. Without this, closing the record (anyone
+/// may) would turn a cancelled buy back into a fallback buy, and a record-set
+/// limit back into the looser one against the seen price. The 32 extra slots
+/// are a margin, not needed by the arithmetic.
 pub const REFERENCE_LIFETIME_SLOTS: u64 = MAX_DIRECT_LIFETIME_SLOTS + 32;
 
 const _: () = assert!(REFERENCE_LIFETIME_SLOTS > MAX_DIRECT_LIFETIME_SLOTS);

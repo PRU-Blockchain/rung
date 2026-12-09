@@ -9,7 +9,7 @@ mod common;
 mod direct_support;
 
 use anchor_lang::prelude::{AccountMeta, Pubkey};
-use common::*;
+use common::{amm::mock_amm_quote, *};
 use direct_support::*;
 use rung::{error::RungError, events::DirectFilled, math::{min_tokens_at, min_tokens_for_rung}, state::OrderStatus, LEVEL_CANCELLED};
 use solana_keypair::Keypair;
@@ -371,13 +371,87 @@ fn rungs_cap_fee_amount_and_quotes_out_of_range_are_refused() {
     refuse_args(|a| a.amount = rung::MIN_ORDER_LAMPORTS - 1, rung_code(RungError::AmountTooSmall));
     refuse_args(|a| a.expected_tokens_seen = 0, rung_code(RungError::InvalidExpectedTokens));
     refuse_args(|a| a.seen_base_reserve = 0, rung_code(RungError::InvalidSeenReserves));
-    // Seen reserves only matter as a ratio against the reference: in fallback
-    // (reference = seen) an absurd quote reserve cancels out and the limit is
-    // still the seen quote's rung 0 and cap.
+    // Review 3: seen reserves whose fee-free quote does not match the seen
+    // quote are refused, also in fallback (an absurd quote reserve used to
+    // cancel out there and fill).
     let (mut env, market, mut d) = curve_direct(TOKEN);
     d.args.seen_quote_reserve = u64::MAX;
-    let e = filled(&mut env, &market, &d);
-    assert_eq!(e.min_tokens_out, min_tokens_for_rung(d.args.expected_tokens_seen, d.args.expected_tokens_seen, 100, 1_000).unwrap());
+    refuse(&mut env, &market, &d, rung_code(RungError::InvalidExpectedTokens));
+}
+
+// --- the seen reserves must give the seen quote -----------------------------------
+//
+// As in `open_order`: `expected_tokens_seen` may not exceed the fee-free quote
+// of `amount` at the seen reserves, nor be below it by more than
+// `MAX_VENUE_FEE_BPS`. Review 3, PoC 2: seen reserves that over-state the
+// quote made every rung collapse to the cap once a record existed.
+
+fn raw_seen(a: &rung::DirectBuyArgs) -> u64 {
+    (a.amount as u128 * a.seen_base_reserve as u128 / (a.seen_quote_reserve as u128 + a.amount as u128)) as u64
+}
+
+#[test]
+fn seen_reserves_that_overstate_the_quote_are_refused_and_consistent_ones_behave_as_before() {
+    for consistent in [true, false] {
+        let (mut env, market, mut d) = curve_direct(TOKEN);
+        d.args.valid_until_slot = d.args.sign_slot + 100;
+        if !consistent {
+            // Seen reserves saying twice as many tokens as the quote shown.
+            d.args.seen_base_reserve *= 2;
+        }
+        let payer = relayer(&mut env);
+        assert_ok(&record(&mut env.svm, &market, &d, &payer, 0)); // at the seen price
+        env.warp(env.slot() + 1);
+        // The price is pushed 8% (rung 0 = 1%, cap = 10%).
+        env.set_price(VIRTUAL_TOKEN, VIRTUAL_QUOTE * 108 / 100);
+        let code = if consistent { PUMP_SLIPPAGE } else { rung_code(RungError::InvalidExpectedTokens) };
+        refuse(&mut env, &market, &d, code);
+        if !consistent {
+            // Not even at the seen price: the arguments themselves are refused.
+            env.set_price(VIRTUAL_TOKEN, VIRTUAL_QUOTE);
+            refuse(&mut env, &market, &d, code);
+        }
+    }
+}
+
+#[test]
+fn the_seen_quote_must_lie_within_the_fee_band_of_the_seen_reserves_on_both_venues() {
+    let invalid = rung_code(RungError::InvalidExpectedTokens);
+    // Curve: the edges of the band, then outside it on each side.
+    let (_, _, d) = curve_direct(TOKEN);
+    let raw = raw_seen(&d.args);
+    assert!(d.args.expected_tokens_seen <= raw, "the harness quote is inside the band");
+    let lowest = (raw as u128 * (10_000 - rung::MAX_VENUE_FEE_BPS) as u128).div_ceil(10_000) as u64;
+    for (expected, ok) in [(raw, true), (lowest, true), (raw + 1, false), (lowest - 1, false), (raw / 2, false)] {
+        let (mut env, market, mut d) = curve_direct(TOKEN);
+        d.args.expected_tokens_seen = expected;
+        d.args.cap_bps = 10_000;
+        d.args.rungs_bps = [10_000, 10_000, 10_000];
+        let res = buy(&mut env.svm, &market, &d);
+        if ok {
+            assert_ok(&res);
+        } else {
+            assert_code(&res, invalid);
+        }
+    }
+    // Pool (effective reserves, with negative and positive virtual quote reserves).
+    for virtual_quote in [0i128, -5_000_000_000, 7_000_000_000] {
+        for consistent in [true, false] {
+            let (mut env, market, mut d) = pool_direct(TOKEN);
+            env.set_virtual_quote_reserves(virtual_quote);
+            let (base, quote) = env.amm_reserves();
+            d.args = args_at(&market, AMOUNT, mock_amm_quote(AMOUNT, base, quote), (quote, base), env.slot(), &d.ref_key.pubkey());
+            if !consistent {
+                d.args.seen_base_reserve *= 2;
+            }
+            let res = buy(&mut env.svm, &market, &d);
+            if consistent {
+                assert_ok(&res);
+            } else {
+                assert_code(&res, invalid);
+            }
+        }
+    }
 }
 
 #[test]
@@ -398,7 +472,8 @@ fn u64_max_amounts_fail_cleanly() {
     assert_eq!(BuyState::of(&env.svm, &market, &d), before.user_paid(SIG_FEE));
     let (mut env, market, mut d) = curve_direct(TOKEN);
     d.args.expected_tokens_seen = u64::MAX;
-    refuse(&mut env, &market, &d, PUMP_SLIPPAGE);
+    // Review 3: refused by the program's seen-quote check before the venue is called.
+    refuse(&mut env, &market, &d, rung_code(RungError::InvalidExpectedTokens));
 }
 
 // --- the checks after the venue's buy ------------------------------------------------

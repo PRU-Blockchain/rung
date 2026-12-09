@@ -75,8 +75,9 @@ pub mod rung {
         instructions::direct::handle_set_level(ctx, new_level)
     }
 
-    /// Anyone, `REFERENCE_LIFETIME_SLOTS` (332) slots after the record, when
-    /// every buy it can affect has expired: closes it, rent to its payer.
+    /// Anyone, `REFERENCE_LIFETIME_SLOTS` (332) slots after the record or its
+    /// last level change, whichever is later, when every buy it can affect has
+    /// expired: closes it, rent to its payer.
     pub fn close_reference(ctx: Context<CloseReference>) -> Result<()> {
         instructions::direct::handle_close_reference(ctx)
     }

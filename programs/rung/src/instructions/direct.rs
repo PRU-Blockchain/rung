@@ -13,7 +13,7 @@ use anchor_spl::{
 
 use crate::{
     constants::*,
-    direct::{check_direct_args, direct_fee, direct_min_tokens, direct_temp_wsol, read_reference, Reference},
+    direct::{check_direct_args, check_seen_quote, direct_fee, direct_min_tokens, direct_temp_wsol, read_reference, Reference},
     error::RungError,
     events::DirectFilled,
     instructions::open_order::{curve_start_reserves, pool_start_reserves},
@@ -132,12 +132,14 @@ pub struct CloseReference<'info> {
 }
 
 pub fn handle_close_reference(ctx: Context<CloseReference>) -> Result<()> {
-    // Not before every buy this record can affect has expired: see
+    // Not before every buy this record can affect has expired, counted from
+    // the later of its slot and its last level change (a cancel written on an
+    // older record of a reused ref_key included): see
     // `REFERENCE_LIFETIME_SLOTS` (constants.rs).
-    let opens = ctx
-        .accounts
-        .reference
+    let record = &ctx.accounts.reference;
+    let opens = record
         .slot
+        .max(record.level_slot)
         .checked_add(REFERENCE_LIFETIME_SLOTS)
         .ok_or(RungError::MathOverflow)?;
     require!(Clock::get()?.slot >= opens, RungError::ReferenceNotExpired);
@@ -183,6 +185,7 @@ pub fn handle_buy_direct<'info>(ctx: Context<'info, BuyDirect<'info>>, args: Dir
     // --- The rules on the signed arguments. ---
     let slot = Clock::get()?.slot;
     check_direct_args(&args, slot)?;
+    check_seen_quote(&args)?;
 
     // --- The reference: a fresh record of the ref_key gives the reserves and
     // the rung (its level); none gives rung 0 against the seen reserves; a

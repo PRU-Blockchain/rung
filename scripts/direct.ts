@@ -233,7 +233,7 @@ function printResult(r: DirectRunResult, cluster: string) {
   console.log("");
   console.log(`RESULT: ${r.outcome.toUpperCase()} (${r.reason})`);
   console.log(`  mode ${r.mode}; highest level released ${r.highestLevelReleased}; sign_slot ${r.signSlot}; valid_until_slot ${r.validUntilSlot}`);
-  console.log(`  ref_key ${r.refKey.publicKey.toBase58()} (its record can be closed ${REFERENCE_LIFETIME_SLOTS} slots after it was written)`);
+  console.log(`  ref_key ${r.refKey.publicKey.toBase58()} (its record can be closed ${REFERENCE_LIFETIME_SLOTS} slots after it was written or its level last changed)`);
   if (r.buySignature) console.log(`  buy ${cluster === "devnet" ? explorerTx("devnet", r.buySignature) : r.buySignature}`);
   if (r.fill) console.log(`  fill: rung ${r.fill.rungIndex}, ${r.fill.tokensBought} tokens for ${r.fill.lamportsSpent} lamports, reference slot ${r.fill.referenceSlot}`);
 }

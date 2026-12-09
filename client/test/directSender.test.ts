@@ -15,6 +15,7 @@ import {
   COMPUTE_BUDGET_PROGRAM_ID,
   DEFAULT_MAX_WALLET_PRIORITY_FEE_LAMPORTS,
   DEFAULT_RECORD_TIMEOUT_SLOTS,
+  DEFAULT_SETTLE_SLOTS,
   DIRECT_IX,
   LEVEL_CANCELLED,
   MAX_DIRECT_LIFETIME_SLOTS,
@@ -578,6 +579,49 @@ test("a set_level handed to a transport stays open: highest level released is re
   for (const e of r.log.filter((x) => x.slot > w.bundles()[0].slot)) assert.equal(e.released, 1);
 });
 
+test("review 3: a set_level signed by the ref_key counts as released once it is handed to the relayer, whatever the relayer answers", async () => {
+  for (const answer of ["declines", "never answers"] as const) {
+    const captured: Transaction[] = [];
+    const w = new World({ price: afterRecord(200), land: "never" });
+    const base = w.relayer();
+    const relayer: Relayer = {
+      publicKey: RELAYER.publicKey,
+      cosign: async (tx: Transaction) => {
+        if (isIx(tx.instructions[0], DIRECT_IX.setLevel)) {
+          captured.push(Transaction.from(tx.serialize({ requireAllSignatures: false, verifySignatures: false })));
+          if (answer === "declines") throw new Error("relayer declines");
+          return new Promise<Transaction>(() => undefined);
+        }
+        return base.cosign(tx);
+      },
+    };
+    const r = await runDirectBuy(params(w, { relayer, lifetimeSlots: 15n }));
+    assert.equal(r.outcome, "not-bought", answer);
+    assert.ok(captured.length >= 1, answer);
+    // What left the device: a set_level(1) that the relayer alone can complete and land.
+    const copy = captured[0];
+    assert.equal(copy.instructions[0].data[8], 1);
+    copy.partialSign(RELAYER);
+    assert.ok(copy.verifySignatures(true), "ref_key + relayer: a complete, landable set_level");
+    assert.equal(r.highestLevelReleased, 1, `${answer}: the level handed to the relayer is released`);
+    assert.equal(w.bundles().length, 0, `${answer}: no bundle was ever sent`);
+    // From the slot it was handed over on, every log entry carries it.
+    const handed = r.log.find((e) => e.level === 1 && (e.action === "wait" || e.action === "relayer-error"));
+    assert.ok(handed, answer);
+    assert.equal(handed.released, 1, answer);
+    for (const e of r.log.filter((x) => x.slot > handed.slot)) assert.equal(e.released, 1, `${answer}: ${e.action} at ${e.slot}`);
+    for (const e of r.log.filter((x) => x.slot < handed.slot)) assert.equal(e.released, 0, `${answer}: ${e.action} at ${e.slot}`);
+  }
+});
+
+test("review 3: seen reserves that do not give the seen quote are refused before the wallet is asked", async () => {
+  const w = new World({ price: () => up(50) });
+  await assert.rejects(runDirectBuy(params(w, { seen: { expectedTokens: EXPECTED, quoteReserve: SEEN_Q, baseReserve: SEEN_B * 2n } })), RangeError);
+  assert.equal(w.signCalls + w.relayerCalls + w.buySubmissions.length + w.relayed.length, 0);
+  // The consistent quote is accepted and fills as before.
+  assert.equal((await runDirectBuy(params(new World({ price: () => up(50) })))).outcome, "filled");
+});
+
 test("price within rung 0 but nothing lands for 30 slots: the level is never raised, not bought only after expiry", async () => {
   const w = new World({ price: () => up(50), land: "never" });
   const r = await runDirectBuy(params(w, { lifetimeSlots: 30n }));
@@ -768,6 +812,46 @@ test("a fill that becomes visible after expiry is still reported as a fill", asy
   assert.equal(r.outcome, "filled");
   assert.ok(actions(r, "expired").length === 1, "the sender saw the expiry first");
   assert.ok(actions(r, "not-bought").length === 0);
+});
+
+test("review 3: a landing whose status shows up 20 slots after expiry is a fill; 'not bought' only after the settle window and one last status check", async () => {
+  assert.equal(DEFAULT_SETTLE_SLOTS, 32);
+  // Within rung 0 only at the last valid slot (START + 10); the sender sees the expiry at START + 11.
+  const price = (s: bigint, world: World) => (s === START + 10n ? up(50) : afterRecordFrom(1_000, 1_000)(s, world));
+  const run = async (visibleAfterLanding: number | "never", over: Partial<DirectRunParams> = {}) => {
+    const w = new World({ price, fillVisibleDelay: visibleAfterLanding === "never" ? undefined : visibleAfterLanding, land: visibleAfterLanding === "never" ? "never" : "program" });
+    const inner = w.chain();
+    const statusSlots: bigint[] = [];
+    const chain: Chain = {
+      ...inner,
+      getSignatureStatus: async (sig: string) => {
+        statusSlots.push(w.slot);
+        return inner.getSignatureStatus(sig);
+      },
+    };
+    const r = await runDirectBuy(params(w, { chain, lifetimeSlots: 10n, ...over }));
+    return { r, w, statusSlots };
+  };
+  // Visible 21 slots after the landing: 20 slots after the expiry was seen.
+  const late = await run(21);
+  assert.equal(late.r.outcome, "filled");
+  assert.equal(actions(late.r, "expired")[0].slot, START + 11n);
+  assert.equal(late.r.fill?.slot, START + 10n);
+  assert.equal(actions(late.r, "not-bought").length, 0);
+  // The old 4-slot window would have said "not bought" for that very fill.
+  const old = await run(21, { settleSlots: 4 });
+  assert.equal(old.r.outcome, "not-bought");
+  // Visible exactly at the last check (32 slots after the expiry was seen): still a fill.
+  assert.equal((await run(1 + DEFAULT_SETTLE_SLOTS)).r.outcome, "filled");
+  // One slot later, or never: not bought, decided by a status check at the end of the window.
+  for (const visible of [2 + DEFAULT_SETTLE_SLOTS, "never"] as const) {
+    const { r, statusSlots } = await run(visible);
+    assert.equal(r.outcome, "not-bought", String(visible));
+    const expired = actions(r, "expired")[0];
+    const end = actions(r, "not-bought")[0];
+    assert.equal(end.slot, expired.slot + BigInt(DEFAULT_SETTLE_SLOTS));
+    assert.equal(statusSlots[statusSlots.length - 1], end.slot, "the last status check is made in the slot that ends the window");
+  }
 });
 
 test("the Jito tip is inside the buy (last instruction) and nowhere else", async () => {

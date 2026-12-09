@@ -160,8 +160,9 @@
     {
       "name": "close_reference",
       "docs": [
-        "Anyone, `REFERENCE_LIFETIME_SLOTS` (332) slots after the record, when",
-        "every buy it can affect has expired: closes it, rent to its payer."
+        "Anyone, `REFERENCE_LIFETIME_SLOTS` (332) slots after the record or its",
+        "last level change, whichever is later, when every buy it can affect has",
+        "expired: closes it, rent to its payer."
       ],
       "discriminator": [
         49,
