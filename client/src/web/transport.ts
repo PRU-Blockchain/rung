@@ -1,9 +1,10 @@
 // How a website's buy reaches the chain, every call through its own backend (/api/...).
 //
 //  - mainnet: the library's `bundleTransport`. The buy goes ALONE as a Jito bundle of one through
-//    /api/jito; relayed transactions (record, set_level, cancel), which carry the relayer's own
-//    tip, go both as bundles of one through /api/jito and through /api/relay (the backend sends
-//    them over its RPC). The buy never goes through an RPC send and is never paired.
+//    /api/jito. The record and a raise's set_level, which carry the relayer's own tip, go ONLY as
+//    bundles of one through /api/jito: seen before it lands, a record can be front-run. A cancel
+//    goes as a bundle of one AND through /api/relay (the backend sends it over its RPC). The buy
+//    never goes through an RPC send and is never paired.
 //  - devnet: `preflightTransport` over the backend's RPC proxy (/api/rpc): simulate, then send.
 
 import type { Connection } from "@solana/web3.js";

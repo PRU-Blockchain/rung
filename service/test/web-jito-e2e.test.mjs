@@ -329,12 +329,14 @@ test("mainnet transport e2e: the buy is always alone at index 0; a raise is a se
     for (const b of buys.filter((x) => x.slot === r.slot)) assert.notEqual(b.region, r.region, `slot ${r.slot}`);
   }
 
-  // 5. Only the allowed methods: Jito sendBundle (no plain sendTransaction, no pair); the RPC only the relayed sends.
+  // 5. Only the allowed methods: Jito sendBundle (no plain sendTransaction, no pair). The record and the raise are
+  //    private (seen before landing, a record can be front-run: docs/ATTACKS.md 4b' and 5b), so in a run without a
+  //    cancel NOTHING is relayed through the RPC.
   assert.deepEqual([...new Set(W.jitoMethods)], ["sendBundle"]);
   // The record clean-up scan of the first co-sign (getSlot, then getProgramAccounts when the slot reads) runs once.
   const scan = ["getSlot", "getProgramAccounts"];
   assert.ok(W.rpcMethods.filter((m) => m === "getSlot").length <= 1, "the clean-up scan runs at most once per 2 minutes");
-  assert.deepEqual([...new Set(W.rpcMethods.filter((m) => !scan.includes(m)))], ["sendTransaction"], "the chain reads are the fake's; the RPC only relays");
+  assert.deepEqual([...new Set(W.rpcMethods.filter((m) => !scan.includes(m)))], [], "the chain reads are the fake's; the record and the raise never go through the RPC");
   assert.deepEqual(W.otherFetches, []);
   assert.ok(serverLogs.some((l) => /jito sendBundle .*relayed record_reference ref/.test(l)));
   assert.match(formatResult(result, "mainnet"), /the fill used: the record of slot \d+/);

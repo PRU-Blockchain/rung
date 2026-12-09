@@ -146,7 +146,14 @@ export interface Transport {
   name: string;
   atomicPair?: boolean;
   submitBuy(txs: Transaction[]): Promise<SubmitResult>;
-  submitRelayed(tx: Transaction): Promise<SubmitResult>;
+  /**
+   * `private`: the transaction must not be visible before it lands. The sender asks this for the
+   * record and for a raise's set_level: whoever sees a record on its way can push the price
+   * first, so that the record captures the pushed price and the rungs are measured from it
+   * (docs/ATTACKS.md, scenarios 4b' and 5b). A transport with a private road (a block engine)
+   * then uses only that road; one without (devnet, local) sends as usual. A cancel is not private.
+   */
+  submitRelayed(tx: Transaction, options?: { private?: boolean }): Promise<SubmitResult>;
 }
 
 // --- the pure parts -----------------------------------------------------------------------------
@@ -1117,7 +1124,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
       note({ slot, action: "relayer-error", reason: `record: ${describeErr(recordCosign.error)}` });
       note({ slot, action: "no-record", reason: "the relayer failed: rung 0 against the seen price, no level raises" });
     } else if (recordCosign.done && recordCosign.value && !recordSeen && (recordLastSent !== undefined || recordState === "waiting") && resendDue(recordLastSent, slot)) {
-      const r = await transport.submitRelayed(recordCosign.value);
+      const r = await transport.submitRelayed(recordCosign.value, { private: true });
       if (recordLastSent === undefined) {
         note({ slot, action: "record-sent", level: 0, reason: r.accepted ? "record_reference at level 0" : `record refused: ${r.detail ?? "no detail"}` });
         result.record.sentSlot = slot;
@@ -1189,7 +1196,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
       if (entry.t.done && entry.t.value) {
         state = "in flight";
         if (resendDue(entry.sentSlot, slot)) {
-          const r = await transport.submitRelayed(entry.t.value);
+          const r = await transport.submitRelayed(entry.t.value, { private: true });
           if (entry.sentSlot === undefined) {
             note({
               ...base,
@@ -1292,10 +1299,12 @@ function endsWithTransfer(tx: Transaction): boolean {
  *   would fail, it is not included). It carries the tip and jitodontfront, so it may only ever
  *   be at index 0 of a bundle: a pair is refused here (`atomicPair: false`), and the sender
  *   sends a raise's set_level through `submitRelayed` instead.
- * - A relayed transaction (record, set_level, cancel) goes through `sendRelayed` (e.g. an RPC's
- *   sendRawTransaction) AND, when it ends with a tip (the relayer's own, `relayedTip`), also to
- *   the block engine as a bundle of one. Both roads carry the same bytes: at most one can land.
- *   Accepted when either road accepted it.
+ * - A relayed transaction asked for as `private` (the record, a raise's set_level) goes ONLY to
+ *   the block engine, as a bundle of one; it needs the relayer's own tip (`relayedTip`) for
+ *   that, and without one it is not sent. Any other relayed transaction (a cancel) goes through
+ *   `sendRelayed` (e.g. an RPC's sendRawTransaction) AND, when it ends with a tip, also to the
+ *   block engine as a bundle of one: the same bytes on both roads, at most one can land;
+ *   accepted when either road accepted it.
  * Written against an injected `fetch`; not exercised against the network here.
  */
 export function bundleTransport(options: { url: string; fetch: FetchLike; sendRelayed: (raw: Uint8Array) => Promise<string> }): Transport {
@@ -1309,8 +1318,13 @@ export function bundleTransport(options: { url: string; fetch: FetchLike; sendRe
       if (txs.length !== 1) return { accepted: false, detail: "the buy goes alone: Jito refuses a bundle whose jitodontfront buy is not at index 0" };
       return bundleOfOne(serialize(txs[0]));
     },
-    submitRelayed: async (tx) => {
+    submitRelayed: async (tx, o) => {
       const raw = serialize(tx);
+      if (o?.private) {
+        // The block engine only: an RPC send would show the transaction before it lands.
+        if (!endsWithTransfer(tx)) return { accepted: false, detail: "a private relayed transaction needs the relayer's tip to go as a bundle; not sent" };
+        return bundleOfOne(raw);
+      }
       const viaRpc = options.sendRelayed(raw).then(
         (): SubmitResult => ({ accepted: true }),
         (e): SubmitResult => ({ accepted: false, detail: describeErr(e) }),

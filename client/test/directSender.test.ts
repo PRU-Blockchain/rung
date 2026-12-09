@@ -193,7 +193,7 @@ class World {
   record: FakeRecord | null = null;
   pending: { at: bigint; apply: () => void }[] = [];
   buySubmissions: { slot: bigint; txs: Transaction[] }[] = [];
-  relayed: { slot: bigint; tx: Transaction }[] = [];
+  relayed: { slot: bigint; tx: Transaction; private?: boolean }[] = [];
   landed = new Map<string, { slot: bigint; visibleAt: bigint; logs: string[] }>();
   buySignatures = new Set<string>();
   signCalls = 0;
@@ -307,8 +307,8 @@ class World {
         this.runBuy(buy, level);
         return { accepted: true };
       },
-      submitRelayed: async (tx: Transaction) => {
-        this.relayed.push({ slot: this.slot, tx });
+      submitRelayed: async (tx: Transaction, opts?: { private?: boolean }) => {
+        this.relayed.push({ slot: this.slot, tx, private: opts?.private === true });
         assert.ok(tx.verifySignatures(true), "relayed transactions are fully signed");
         const ix = tx.instructions[0];
         const refKey = ix.keys[0].pubkey.toBase58();
@@ -1618,6 +1618,71 @@ test("quiet duplicates: a submission refused after the buy landed is not logged 
     [START, START + 1n],
   );
   for (const e of refused) assert.match(e.reason, /429/);
+});
+
+test("bundleTransport: a private relayed transaction goes ONLY to the block engine, never through the RPC; without a tip it is not sent at all", async () => {
+  const calls: string[] = [];
+  let rpcSends = 0;
+  const t = bundleTransport({
+    url: "https://block-engine.example",
+    fetch: async (url) => {
+      calls.push(url);
+      return { ok: true, status: 200, json: async () => ({ jsonrpc: "2.0", id: 1, result: "x" }) };
+    },
+    sendRelayed: async () => {
+      rpcSends++;
+      return "sig";
+    },
+  });
+  const ref = Keypair.generate();
+  const make = (tip: boolean) => {
+    const tx = new Transaction({ feePayer: RELAYER.publicKey, recentBlockhash: BLOCKHASH }).add(
+      new TransactionInstruction({ programId: RUNG_PROGRAM_ID, keys: [{ pubkey: ref.publicKey, isSigner: true, isWritable: false }], data: Buffer.from([1]) }),
+    );
+    if (tip) tx.add(relayedTipIx(RELAYER.publicKey, TIP_ACCOUNT, 1_000n));
+    tx.sign(RELAYER, ref);
+    return tx;
+  };
+  // Seen before it lands, a record can be front-run: the price is pushed first and the record
+  // captures the pushed price (docs/ATTACKS.md, scenarios 4b' and 5b). The private road shows it
+  // to the block engine only.
+  assert.equal((await t.submitRelayed(make(true), { private: true })).accepted, true);
+  assert.equal(calls.length, 1);
+  assert.equal(rpcSends, 0, "a private relayed transaction never goes through the RPC");
+  const untipped = await t.submitRelayed(make(false), { private: true });
+  assert.equal(untipped.accepted, false);
+  assert.match(untipped.detail ?? "", /tip/);
+  assert.equal(calls.length, 1);
+  assert.equal(rpcSends, 0);
+  // Not private (a cancel): both roads, as before.
+  assert.equal((await t.submitRelayed(make(true))).accepted, true);
+  assert.equal(calls.length, 2);
+  assert.equal(rpcSends, 1);
+});
+
+test("the record and a raise's set_level are submitted as private; a cancel is not", async () => {
+  // Outside rung 0 before the record (so nothing fills on the fallback), the record captures that
+  // price, then the price moves 2% more: the device raises to level 1.
+  const w = new World({ pair: false, price: afterRecordFrom(1_000, 200) });
+  const r = await runDirectBuy(params(w));
+  assert.equal(r.outcome, "filled");
+  const kinds = w.relayed.map((x) => ({ record: isIx(x.tx.instructions[0], DIRECT_IX.recordReference), private: x.private }));
+  assert.ok(kinds.some((k) => k.record), "a record was sent");
+  assert.ok(kinds.some((k) => !k.record), "a set_level was sent");
+  assert.ok(kinds.every((k) => k.private === true), "the record and the set_level all went as private");
+  // A cancel may be public: seeing it early harms nobody.
+  const w2 = new World({
+    pair: false,
+    price: afterRecordFrom(1_000, 1_000), // beyond rung 2 after the record: nothing fills, nothing is raised
+    onSlot: (s, world) => {
+      if (s === START + 8n) world.cancel.aborted = true;
+    },
+  });
+  const r2 = await runDirectBuy(params(w2));
+  assert.equal(r2.outcome, "cancelled");
+  const cancels = w2.relayed.filter((x) => isIx(x.tx.instructions[0], DIRECT_IX.setLevel) && x.tx.instructions[0].data[8] === LEVEL_CANCELLED);
+  assert.ok(cancels.length > 0);
+  assert.ok(cancels.every((x) => x.private !== true), "the cancel went on the public road too");
 });
 
 test("a buy the chain already shows moves the price itself: no level is handed while its status is not confirmed yet", async () => {

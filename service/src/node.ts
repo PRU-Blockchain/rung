@@ -63,7 +63,7 @@ export async function prepareServer(o: { vars: EnvVars; deps: Omit<EnvDeps, "rel
     log(
       `limits: amount at most ${env.limits.maxAmountLamports} lamports (${sol(env.limits.maxAmountLamports)} SOL); tip ${TIP_MIN_LAMPORTS}..${TIP_HARD_MAX_LAMPORTS} lamports; co-signs ${env.limits.cosign.map((l) => `${l.max} per ${l.windowMs / 1000} s`).join(", ")}`,
     );
-    log(`relayed road: record, set_level and cancel go to Jito as bundles of one AND through the RPC; relayer tip at most ${env.limits.relayerTipMaxLamports} lamports (RELAYER_TIP_MAX_LAMPORTS)`);
+    log(`relayed road: the record and a raise's set_level go to Jito only, as bundles of one (not visible before they land); a cancel goes to Jito AND through the RPC; relayer tip at most ${env.limits.relayerTipMaxLamports} lamports (RELAYER_TIP_MAX_LAMPORTS)`);
   } else {
     log(`limits: amount at most ${env.limits.maxAmountLamports} lamports (checked by the page on devnet); co-signs ${env.limits.cosign.map((l) => `${l.max} per ${l.windowMs / 1000} s`).join(", ")}`);
   }
