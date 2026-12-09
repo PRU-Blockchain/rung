@@ -1,0 +1,234 @@
+// node --test lib/*.test.ts (node 24 runs TypeScript by stripping the types; no extra package).
+
+import assert from "node:assert/strict";
+import { test } from "node:test";
+
+import { getJson } from "./app-api.ts";
+import { APP } from "./app-copy.ts";
+import {
+  IDLE,
+  type Live,
+  ageText,
+  autoCell,
+  barHeights,
+  describeApiError,
+  explorerTxUrl,
+  extractMint,
+  kindSentence,
+  nextLive,
+  paidLine,
+  parseAmount,
+  parseCapPercent,
+  parseMint,
+  parseTip,
+  pctText,
+  percentileText,
+  rateText,
+  receipt,
+  solFloatText,
+  solText,
+  splitWarnings,
+  statusText,
+  stepStates,
+  tableCell,
+  tipRanges,
+  tokensText,
+  vsSeenText,
+} from "./app-logic.ts";
+
+const MINT = "9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump";
+
+test("mint: plain, inside a pump.fun link, invalid, empty", () => {
+  assert.equal(extractMint(` ${MINT} `), MINT);
+  assert.equal(extractMint(`https://pump.fun/coin/${MINT}?ref=x`), MINT);
+  assert.equal(extractMint(`https://explorer.solana.com/address/${MINT}`), MINT);
+  assert.equal(extractMint("hello"), null);
+  assert.deepEqual(parseMint(""), { kind: "empty" });
+  assert.equal(parseMint("0OIl".repeat(10)).kind, "error"); // 0, O, I, l are not base58
+  assert.equal(parseMint(MINT.slice(0, 31)).kind, "error"); // too short
+  assert.deepEqual(parseMint(MINT), { kind: "ok", value: MINT });
+});
+
+test("amount: SOL to lamports, comma, limits", () => {
+  assert.deepEqual(parseAmount("0.01"), { kind: "ok", value: 10_000_000n });
+  assert.deepEqual(parseAmount("0,01"), { kind: "ok", value: 10_000_000n });
+  assert.deepEqual(parseAmount(".5"), { kind: "ok", value: 500_000_000n });
+  assert.deepEqual(parseAmount("1"), { kind: "ok", value: 1_000_000_000n });
+  assert.deepEqual(parseAmount("0.000000001"), { kind: "ok", value: 1n });
+  assert.deepEqual(parseAmount(""), { kind: "empty" });
+  assert.equal(parseAmount("0").kind, "error");
+  assert.equal(parseAmount("abc").kind, "error");
+  assert.equal(parseAmount(".").kind, "error");
+  assert.equal(parseAmount("-1").kind, "error");
+  const tooFine = parseAmount("0.0000000001");
+  assert.equal(tooFine.kind === "error" && tooFine.message, APP.buy.amountDecimals);
+  const over = parseAmount("0.2", 100_000_000n);
+  assert.equal(over.kind === "error" && over.message, APP.buy.amountMax("0.1 SOL"));
+  assert.deepEqual(parseAmount("0.1", 100_000_000n), { kind: "ok", value: 100_000_000n });
+});
+
+test("cap: percent to bps, at most 100", () => {
+  assert.deepEqual(parseCapPercent("50"), { kind: "ok", value: 5000 });
+  assert.deepEqual(parseCapPercent("2,5"), { kind: "ok", value: 250 });
+  assert.deepEqual(parseCapPercent("12.34%"), { kind: "ok", value: 1234 });
+  assert.deepEqual(parseCapPercent("100"), { kind: "ok", value: 10_000 });
+  assert.equal(parseCapPercent("100.01").kind, "error");
+  assert.equal(parseCapPercent("0").kind, "error");
+  assert.equal(parseCapPercent("1.234").kind, "error");
+  assert.deepEqual(parseCapPercent(" "), { kind: "empty" });
+});
+
+test("tips: ranges from the config, whole lamports", () => {
+  const r = tipRanges({ minTipLamports: "1000", maxTipLamports: "200000", relayerTipMaxLamports: "9000" });
+  assert.deepEqual(r, { jito: { min: 1000n, max: 100_000n }, relayer: { min: 1000n, max: 5000n } });
+  assert.deepEqual(parseTip("1000", 1000n, 100_000n), { kind: "ok", value: 1000n });
+  assert.equal(parseTip("999", 1000n, 100_000n).kind, "error");
+  assert.equal(parseTip("1.5", 1000n, 100_000n).kind, "error");
+  assert.equal(parseTip("", 1000n, 100_000n).kind, "error");
+});
+
+test("formats", () => {
+  assert.equal(solText(10_000_000n), "0.01 SOL");
+  assert.equal(solText("1500000000"), "1.5 SOL");
+  assert.equal(solText(1_234_000_000_000n), "1,234 SOL");
+  assert.equal(solText(-5000n), "-0.000005 SOL");
+  assert.equal(pctText(1500), "15%");
+  assert.equal(pctText(250), "2.5%");
+  assert.equal(pctText(1234), "12.34%");
+  assert.equal(rateText(0.8667), "86.7%");
+  assert.equal(rateText(1), "100%");
+  assert.equal(rateText(null), null);
+  assert.equal(tokensText("2798996657422"), "2,798,996.65");
+  assert.equal(tokensText(123n), "0.000123");
+  assert.equal(tokensText(5_000_000n), "5");
+  assert.equal(ageText(42), "42 s");
+  assert.equal(ageText(185), "3 min");
+  assert.equal(ageText(3900), "1 h 5 min");
+  assert.equal(percentileText(0.85), "85th");
+  assert.equal(percentileText(0.975), "97.5th");
+  assert.equal(percentileText(0.91), "91st");
+  assert.equal(percentileText(0.92), "92nd");
+  assert.equal(percentileText(0.11), "11th");
+  assert.equal(solFloatText(0), "0 SOL");
+  assert.equal(solFloatText(0.012345), "0.0123 SOL");
+  assert.equal(solFloatText(2.5), "2.5 SOL");
+  assert.equal(solFloatText(0.0000001), "< 0.000001 SOL");
+  assert.equal(explorerTxUrl("sig", "mainnet"), "https://explorer.solana.com/tx/sig");
+  assert.equal(explorerTxUrl("sig", "devnet"), "https://explorer.solana.com/tx/sig?cluster=devnet");
+});
+
+test("ladder card: kind sentence, warnings split, bars", () => {
+  assert.equal(kindSentence("measured"), APP.buy.kind.measured);
+  assert.equal(kindSentence("something-new"), APP.buy.kindUnknown);
+  const w = splitWarnings(["thin-history", "mayhem-curve", "stale-data", "thin-history"]);
+  assert.deepEqual(w.strong, [APP.buy.warnings["mayhem-curve"]]);
+  assert.deepEqual(w.calm, [APP.buy.warnings["thin-history"], APP.buy.warnings["stale-data"]]);
+  assert.deepEqual(barHeights([1000, 2500, 5000], 5000), [0.2, 0.5, 1]);
+  assert.equal(barHeights([10, 20, 30], 5000)[0], 0.06);
+});
+
+const result = (over: Record<string, unknown> = {}) => ({ outcome: "filled", reason: "bought", log: [], ...over }) as never;
+
+test("buy states: the page's live state and its words", () => {
+  const rungs = [1000, 2500, 5000] as const;
+  let l: Live = nextLive(IDLE, { state: "building" });
+  assert.equal(statusText(l, rungs), APP.buy.state.building);
+  assert.deepEqual(stepStates(l), ["pending", "pending", "pending"]);
+  l = nextLive(l, { state: "waiting-for-wallet" });
+  assert.equal(statusText(l, rungs), APP.buy.state.wallet);
+  l = nextLive(l, { state: "sending" });
+  assert.equal(statusText(l, rungs), APP.buy.state.sending("10%"));
+  assert.deepEqual(stepStates(l), ["open", "pending", "pending"]);
+  l = nextLive(l, { state: "level-opened", level: 1 });
+  assert.equal(statusText(l, rungs), APP.buy.state.level(2, "25%"));
+  assert.deepEqual(stepStates(l), ["open", "open", "pending"]);
+  const filled = nextLive(l, { state: "filled", result: result({ fill: { rungIndex: 1 } }) });
+  assert.equal(statusText(filled, rungs), APP.buy.state.filled(2));
+  assert.deepEqual(stepStates(filled), ["tried", "filled", "unused"]);
+
+  const refused = nextLive(nextLive(IDLE, { state: "building" }), { state: "not-bought", reason: "user rejected", refused: true });
+  assert.equal(statusText(refused, rungs), APP.buy.state.refused);
+  const error = nextLive(IDLE, { state: "not-bought", reason: "config: HTTP 503", error: true });
+  assert.equal(statusText(error, rungs), APP.buy.state.error);
+  const expired = nextLive(l, { state: "not-bought", reason: "expired", result: result({ outcome: "not-bought" }) });
+  assert.equal(statusText(expired, rungs), APP.buy.state.notBought);
+  assert.deepEqual(stepStates(expired), ["tried", "tried", "unused"]);
+  assert.equal(paidLine(expired), APP.buy.nothingPaid);
+  const landed = nextLive(l, { state: "not-bought", reason: "landed and failed", result: result({ outcome: "not-bought", log: [{ action: "landed-failed" }] }) });
+  assert.equal(paidLine(landed), APP.buy.landedFailed);
+  const cancelled = nextLive(l, { state: "cancelled", reason: "level 255" });
+  assert.equal(statusText(cancelled, rungs), APP.buy.state.cancelled);
+});
+
+test("receipt: level, tokens, price against the seen quote, what was paid", () => {
+  const fill = { rungIndex: 0, tokensBought: 990_000_000n, lamportsSpent: 10_000_000n, minTokensOut: 0n, referenceSlot: 1n, slot: 2n };
+  const r = receipt({
+    result: { fill, buySignature: "SIG" },
+    amountLamports: 10_000_000n,
+    seenExpectedTokens: 1_000_000_000n,
+    rungsBps: [100, 200, 300],
+    network: "mainnet",
+    tipLamports: 2_000n,
+    balanceBefore: 1_000_000_000n,
+    balanceAfter: 987_950_000n,
+  });
+  assert.equal(r.level, APP.buy.rLevel(1, "1%"));
+  assert.equal(r.tokens, "990");
+  assert.equal(r.vsSeen, APP.buy.above("1.01%"));
+  assert.equal(r.spent, "0.01 SOL");
+  assert.equal(r.tip, "0.000002 SOL");
+  assert.equal(r.total, "0.01205 SOL");
+  assert.equal(r.rest, "0.002048 SOL");
+  assert.equal(r.txUrl, "https://explorer.solana.com/tx/SIG");
+
+  const devnet = receipt({ result: { fill, buySignature: "S" }, amountLamports: 10_000_000n, seenExpectedTokens: null, rungsBps: [100, 200, 300], network: "devnet", balanceBefore: null, balanceAfter: null });
+  assert.equal(devnet.tip, null);
+  assert.equal(devnet.total, null);
+  assert.equal(devnet.vsSeen, null);
+  assert.equal(devnet.txUrl, "https://explorer.solana.com/tx/S?cluster=devnet");
+
+  assert.equal(vsSeenText(10n, 100n, 10n, 100n), APP.buy.same);
+  assert.equal(vsSeenText(10n, 102n, 10n, 100n), APP.buy.below("1.96%"));
+});
+
+test("replay cells", () => {
+  const b = {
+    slot: 1,
+    tx: "t",
+    sol: 0.1,
+    rungsBps: [300, 700, 1100],
+    auto: { filled: true, tryNumber: 2, mostASandwichBotCouldHaveTakenSol: 0 },
+    marketCapTable: { toleranceBps: 3000, marketCapUsd: 1, filled: false, mostASandwichBotCouldHaveTakenSol: 0 },
+  } as never;
+  assert.equal(autoCell(b), APP.replay.autoFilled(2, "7%"));
+  assert.equal(tableCell(b), APP.replay.notFilledAt("30%"));
+});
+
+test("replay words: the ceiling label and no outcome words", () => {
+  assert.equal(APP.replay.ceilingCol, "The most a sandwich bot could have taken");
+  const all = JSON.stringify(APP.replay).toLowerCase();
+  for (const word of ["saved", "stolen", "lost", "safer", "faster", "better than"]) assert.ok(!all.includes(word), word);
+});
+
+test("API errors in words", () => {
+  assert.equal(describeApiError({ status: 0 }).title, APP.api.unreachable);
+  assert.equal(describeApiError({ status: 0, timeout: true }).title, APP.api.timeout);
+  assert.deepEqual(describeApiError({ status: 404, error: "no venue for this mint: x" }), { title: APP.api.noVenue, detail: "no venue for this mint: x" });
+  assert.equal(describeApiError({ status: 400, error: "mint is not a base58 address" }).title, APP.tokenInvalid);
+  assert.equal(describeApiError({ status: 503, error: "the trade history is unavailable (CoinGecko onchain API): no key" }).detail, "the trade history is unavailable (CoinGecko onchain API): no key");
+  assert.equal(describeApiError({ status: 429 }).title, APP.api.tooMany);
+  assert.equal(describeApiError({ status: -1 }).title, APP.api.notJson);
+  assert.equal(describeApiError({ status: 500 }).detail, "HTTP 500");
+});
+
+test("getJson: answer, { error } body, no answer, not JSON", async () => {
+  const answer = (status: number, body: string) => async () => new Response(body, { status, headers: { "content-type": "application/json" } });
+  assert.deepEqual(await getJson("/x", { fetchFn: answer(200, '{"a":1}') }), { ok: true, data: { a: 1 } });
+  assert.deepEqual(await getJson("/x", { fetchFn: answer(404, '{"error":"no venue for this mint: x"}') }), { ok: false, status: 404, error: "no venue for this mint: x" });
+  assert.deepEqual(await getJson("/x", { fetchFn: answer(502, "<html>") }), { ok: false, status: 502, timeout: false });
+  assert.deepEqual(await getJson("/x", { fetchFn: answer(200, "<html>") }), { ok: false, status: -1 });
+  const down = async () => {
+    throw new TypeError("fetch failed");
+  };
+  assert.deepEqual(await getJson("/x", { fetchFn: down }), { ok: false, status: 0, timeout: false });
+});
