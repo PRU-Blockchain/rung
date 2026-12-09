@@ -44,6 +44,27 @@ pub enum RefundReason {
     Cancelled,
 }
 
+/// A direct buy filled. The user's own transaction bought; nothing was stored.
+#[event]
+pub struct DirectFilled {
+    pub user: Pubkey,
+    pub mint: Pubkey,
+    pub venue: Venue,
+    pub amount: u64,
+    pub tokens_bought: u64,
+    pub lamports_spent: u64,
+    /// Which of the three rungs applied at the slot the transaction landed.
+    pub rung_index: u8,
+    pub rung_bps: u16,
+    pub min_tokens_out: u64,
+    /// Slot of the reference record used; 0 when the seen price was the reference.
+    pub reference_slot: u64,
+    pub expected_tokens_seen: u64,
+    pub cap_bps: u16,
+    pub fee_lamports: u64,
+    pub slot: u64,
+}
+
 #[event]
 pub struct OrderRefunded {
     pub user: Pubkey,

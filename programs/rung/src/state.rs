@@ -66,6 +66,55 @@ pub struct Order {
     pub vault_bump: u8,
 }
 
+/// A fresh price taken after the user signed, at `["ref", ref_key]`. Written
+/// once by `record_reference`, closed by `close_reference`.
+#[account]
+#[derive(InitSpace)]
+pub struct ReferenceRecord {
+    pub mint: Pubkey,
+    pub venue: Venue,
+    /// The two reserves the program's quote function prices from
+    /// (`venue::CurveReserves`): quote (lamports side) and base (tokens).
+    pub quote_reserve: u64,
+    pub base_reserve: u64,
+    /// Slot the reserves were read in.
+    pub slot: u64,
+    /// Which rung the buy may use: 0, 1 or 2; `LEVEL_CANCELLED` (255) makes
+    /// the buy fail. Only goes up (`set_level`), only by the ref_key's signature.
+    pub level: u8,
+    /// Slot of the last level change (the record's slot until then).
+    pub level_slot: u64,
+    /// Paid the rent; gets it back on close.
+    pub payer: Pubkey,
+    pub bump: u8,
+}
+
+/// The signed arguments of `buy_direct`: the whole ladder.
+#[derive(AnchorSerialize, AnchorDeserialize, Clone, Debug, PartialEq, Eq)]
+pub struct DirectBuyArgs {
+    pub venue: Venue,
+    /// Lamports the buy spends.
+    pub amount: u64,
+    /// Tokens the user's quote showed for `amount`, fees included.
+    pub expected_tokens_seen: u64,
+    /// The reserves that quote was computed from (program convention).
+    pub seen_quote_reserve: u64,
+    pub seen_base_reserve: u64,
+    /// Most the buy may pay above the seen price, in basis points.
+    pub cap_bps: u16,
+    /// The three rungs, measured from the reference. Rung `level` of a usable
+    /// reference record applies; rung 0 without one.
+    pub rungs_bps: [u16; 3],
+    /// Slot the user signed at (the client's view). A reference record older
+    /// than this is not used.
+    pub sign_slot: u64,
+    pub valid_until_slot: u64,
+    /// One-time key whose reference record, if any, gives the fresh price.
+    pub ref_key: Pubkey,
+    /// Must equal `DIRECT_FEE_BPS`.
+    pub fee_bps: u16,
+}
+
 impl Order {
     /// The cap: the highest slippage this order accepts.
     pub fn cap_bps(&self) -> u16 {

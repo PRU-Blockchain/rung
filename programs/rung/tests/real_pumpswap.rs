@@ -23,8 +23,9 @@ use std::path::PathBuf;
 use anchor_lang::{
     prelude::{AccountMeta, Pubkey},
     pubkey,
-    solana_program::{clock::Clock, instruction::Instruction, rent::Rent},
+    solana_program::{clock::Clock, instruction::Instruction},
 };
+use solana_rent::Rent;
 use base64::Engine;
 use common::{amm::*, *};
 use litesvm::{types::TransactionResult, LiteSVM};
@@ -121,8 +122,8 @@ impl Real {
                 let d = b64(a["data"].as_str().unwrap());
                 #[allow(deprecated)]
                 let rent = Rent {
-                    lamports_per_byte_year: u64_at(&d, 0),
-                    exemption_threshold: f64::from_le_bytes(d[8..16].try_into().unwrap()),
+                    lamports_per_byte: u64_at(&d, 0),
+                    exemption_threshold: d[8..16].try_into().unwrap(),
                     burn_percent: d[16],
                 };
                 svm.set_sysvar(&rent);

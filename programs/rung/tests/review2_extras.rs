@@ -154,10 +154,12 @@ fn a_delegate_on_the_vault_token_account_gets_nothing() {
 // --- Out of compute units ----------------------------------------------------------
 
 /// A try that runs out of compute units part-way (after the token accounts
-/// were created) leaves nothing behind.
+/// were created) leaves nothing behind. The limits sit below what a try needs
+/// in this VM (a pool try measured 105,799 to 134,299 units, depending on the
+/// bump searches of the run's random keys), so every case runs out.
 #[test]
 fn a_try_that_runs_out_of_compute_units_changes_nothing() {
-    for (pool_order, limit) in [(false, 60_000u32), (true, 60_000), (true, 120_000)] {
+    for (pool_order, limit) in [(false, 60_000u32), (true, 60_000), (true, 90_000)] {
         let mut env = AmmEnv::new();
         let accounts = if pool_order {
             env.open_default();

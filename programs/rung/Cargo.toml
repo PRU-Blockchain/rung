@@ -25,14 +25,16 @@ anchor-lang = { version = "1.1.2", features = ["init-if-needed"] }
 anchor-spl = "1.1.2"
 
 [dev-dependencies]
-litesvm = "0.10.0"
-solana-message = "3.0.1"
-solana-transaction = "3.0.2"
+litesvm = "0.18.3"
+solana-message = "4.2.4"
+solana-transaction = "4.1.5"
 solana-signer = "3.0.0"
 solana-keypair = "3.0.1"
 # Already in Cargo.lock through litesvm: `Account` for `set_account`, `TransactionError` for error checks.
-solana-account = "3.4.0"
+solana-account = "4.3.0"
 solana-transaction-error = "3.4.0"
+# Already in Cargo.lock through litesvm: its `set_sysvar` takes this crate's `Rent`, not anchor's older one.
+solana-rent = "4.4.0"
 # Test double loaded at pump's address; linked only for its discriminator and quote helper.
 mock-pump = { path = "../../test-programs/mock-pump", features = ["no-entrypoint"] }
 # PumpSwap test double, loaded at PumpSwap's address; linked for its quote helper and pool layout.
