@@ -1,0 +1,1249 @@
+// The sender of the direct ladder (programs/rung/src/direct.rs): the user signs
+// ONE buy transaction once; this module keeps submitting those same bytes,
+// once per slot, until they land, the order expires, or the caller cancels.
+//
+// What it does, in order (`runDirectBuy`):
+//  (a) a one-time `ref_key`, handed to the caller at once (`onRefKey`) so the
+//      app can keep it until the order is settled;
+//  (b) the buy, with sign_slot = the current slot and valid_until_slot =
+//      sign_slot + lifetime (+ `approvalAllowanceSlots`, default 0: the wallet's
+//      approval is spent out of the lifetime; never past the program's maximum
+//      or what the blockhash allows);
+//  (c) the user's wallet signs it; `checkWalletSignedBuy` accepts the message
+//      byte-for-byte as built, or the wallet's own version when ONLY its fee
+//      settings (ComputeBudget limit and price, within a cap) changed; then the
+//      wallet's bytes are the ones sent and tracked. Anything else: nothing is
+//      sent at all. If the wallet returns after valid_until_slot, nothing is sent;
+//  (d) the relayer is asked to write the reference record at level 0. The buy
+//      does NOT wait for it: until the record is confirmed the loop decides
+//      against the fallback (rung 0, seen price), exactly as the program does.
+//      A relayer that fails, or a record not seen within `recordTimeoutSlots`
+//      (default 40), means no set_level; a record that shows up later is
+//      still used as the program uses it;
+//  (e) once per slot: read the price, decide the level (`decideLevel`), submit
+//      the buy alone or as the bundle [set_level(level), buy], or wait;
+//  (f) stop on a fill (read from the DirectFilled event), on expiry ("not
+//      bought", only once valid_until_slot or the blockhash has passed and a
+//      last look found no landing), or on cancel ("cancelled", only once the
+//      chain shows level 255).
+//
+// The level rule (the whole point of the record): the level is raised only
+// because the PRICE needs it, never because time passed or because a
+// submission did not land while the price was inside the open level. A party
+// that holds back our submissions therefore cannot make the order looser.
+//
+// No network code in the core: the chain, the transport, the relayer and the
+// wallet are interfaces. Implementations: `keypairSigner`, `keypairRelayer`,
+// `bundleTransport` (Jito-style block engine), `preflightTransport` (devnet and
+// local), `connectionChain` and `connectionPreflight` (web3.js adapters).
+
+import { Connection, Keypair, Message, PACKET_DATA_SIZE, PublicKey, Transaction, TransactionInstruction, VersionedTransaction } from "@solana/web3.js";
+
+import { DEFAULT_CU_PRICE, cuLimitFor, priorityFeeLamports } from "./budget";
+import { base64Encode, readU64 } from "./bytes";
+import { COMPUTE_BUDGET_PROGRAM_ID, DIRECT_FEE_BPS, LEVEL_CANCELLED, MAX_DIRECT_LIFETIME_SLOTS, RUNG_PROGRAM_ID, type Venue } from "./constants";
+import { decodeBondingCurve, decodePool, tokenAccountAmount } from "./accounts";
+import {
+  type DirectBuyArgs,
+  type ReferenceRecord,
+  buildDirectBuyTransaction,
+  buildRecordTransaction,
+  decodeReferenceRecord,
+  directMinTokensOut,
+  referencePda,
+  setLevelIx,
+} from "./direct";
+import { classifyFailure, describeFailure } from "./errors";
+import { findEvent } from "./events";
+import type { PoolAccounts } from "./instructions";
+import type { FetchLike } from "./jito";
+import { bondingCurvePda } from "./pdas";
+import { minTokensAt, poolReserves, rawQuote } from "./quote";
+
+// --- interfaces ---------------------------------------------------------------------------------
+
+/** Reserves the price comes from: quote = lamports side, base = tokens. */
+export interface PriceReserves {
+  quoteReserve: bigint;
+  baseReserve: bigint;
+}
+
+/**
+ * The user's wallet. Gets the built buy transaction and returns it signed.
+ * The sender checks the returned transaction with `checkWalletSignedBuy`
+ * (byte-for-byte as built, or only the fee settings changed, signature
+ * verified); otherwise it sends nothing.
+ */
+export interface Signer {
+  publicKey: PublicKey;
+  signTransaction(tx: Transaction): Promise<Transaction>;
+}
+
+/**
+ * The fee payer of the record and level transactions. Gets a transaction
+ * already signed by the ref_key, with the relayer as fee payer, and returns it
+ * co-signed. Shaped so that an HTTP relayer can implement it (serialize,
+ * POST, deserialize). The sender checks the returned message is unchanged.
+ */
+export interface Relayer {
+  publicKey: PublicKey;
+  cosign(tx: Transaction): Promise<Transaction>;
+}
+
+/** A landed transaction: its slot and its error (`null`: it succeeded). */
+export interface LandedStatus {
+  slot: bigint;
+  err: unknown;
+}
+
+/** What the sender reads from the chain. */
+export interface Chain {
+  /** The newest slot (processed). */
+  getSlot(): Promise<bigint>;
+  getBlockHeight(): Promise<bigint>;
+  getLatestBlockhash(): Promise<{ blockhash: string; lastValidBlockHeight: bigint }>;
+  /** Resolves with the first slot above `slot`. */
+  waitForSlotAfter(slot: bigint): Promise<bigint>;
+  /** The venue's reserves now (curve: virtual reserves; pool: effective reserves). */
+  readReserves(mint: PublicKey, venue: Venue): Promise<PriceReserves>;
+  /** The ref_key's record (confirmed), or `null` when there is none. */
+  readReference(refKey: PublicKey): Promise<ReferenceRecord | null>;
+  /** `null` until the transaction has landed (confirmed). */
+  getSignatureStatus(signature: string): Promise<LandedStatus | null>;
+  getTransactionLogs(signature: string): Promise<string[] | null>;
+}
+
+export interface SubmitResult {
+  accepted: boolean;
+  detail?: string;
+}
+
+/**
+ * How transactions reach the chain.
+ * - `submitBuy`: the user's buy alone ([buy]) or with a level raise
+ *   ([set_level, buy]). On mainnet this must be a road where a failing
+ *   transaction is NOT included (a Jito bundle): a failing buy that lands
+ *   burns the user's one signature. A pair must land whole or not at all.
+ * - `submitRelayed`: a record or a cancel, paid by the relayer. Its failure
+ *   costs only the relayer a fee, so any road will do.
+ */
+export interface Transport {
+  name: string;
+  submitBuy(txs: Transaction[]): Promise<SubmitResult>;
+  submitRelayed(tx: Transaction): Promise<SubmitResult>;
+}
+
+// --- the pure parts -----------------------------------------------------------------------------
+
+/** What the program will use as the reference for a buy that lands at a given slot. */
+export type ProgramReference =
+  | { kind: "fallback" }
+  | { kind: "record"; reserves: PriceReserves; level: number; slot: bigint }
+  | { kind: "cancelled" };
+
+/**
+ * `direct.rs` `read_reference` for a record read from the ref_key's PDA (the
+ * owner, address and bump checks are the chain adapter's): level 255 cancels;
+ * a record of the same mint and venue, written at or after sign_slot and in a
+ * slot EARLIER than `slot`, with level 0..=2, is used; anything else falls
+ * back to rung 0 against the seen reserves.
+ */
+export function programReference(
+  record: ReferenceRecord | null,
+  order: { mint: PublicKey; venue: Venue; signSlot: bigint },
+  slot: bigint,
+): ProgramReference {
+  if (!record) return { kind: "fallback" };
+  if (record.level === LEVEL_CANCELLED) return { kind: "cancelled" };
+  const usable =
+    record.level <= 2 &&
+    record.mint.equals(order.mint) &&
+    record.venue === order.venue &&
+    record.slot >= order.signSlot &&
+    record.slot < slot;
+  if (!usable) return { kind: "fallback" };
+  return { kind: "record", reserves: { quoteReserve: record.quoteReserve, baseReserve: record.baseReserve }, level: record.level, slot: record.slot };
+}
+
+/**
+ * The fewest tokens the program accepts with this reference, exactly as
+ * `buy_direct` computes it (`direct_min_tokens`, the cap included): fallback
+ * is rung 0 against the seen reserves; a record is rung `level` against the
+ * record's reserves. Throws where the program fails.
+ */
+export function directLimit(args: DirectBuyArgs, reference: ProgramReference): bigint {
+  if (reference.kind === "cancelled") throw new Error("the order is cancelled: no limit");
+  if (reference.kind === "fallback") {
+    return directMinTokensOut(args, { quoteReserve: args.seenQuoteReserve, baseReserve: args.seenBaseReserve }, 0);
+  }
+  return directMinTokensOut(args, reference.reserves, reference.level);
+}
+
+/**
+ * What the buy returns at `now`: the user's seen quote (fees included) scaled
+ * by the fee-free quote, as the program scales it to a reference. An estimate:
+ * the venue's fee tier can change with the market cap.
+ */
+export function estimateTokensNow(args: DirectBuyArgs, now: PriceReserves): bigint {
+  const rawSeen = rawQuote(args.amount, { virtualQuoteReserves: args.seenQuoteReserve, virtualTokenReserves: args.seenBaseReserve });
+  if (rawSeen === 0n) return 0n;
+  let rawNow = 0n;
+  try {
+    rawNow = rawQuote(args.amount, { virtualQuoteReserves: now.quoteReserve, virtualTokenReserves: now.baseReserve });
+  } catch {
+    rawNow = 0n;
+  }
+  return (args.expectedTokensSeen * rawNow) / rawSeen;
+}
+
+export type WaitReason = "beyond-cap" | "beyond-rung-2" | "beyond-open-level" | "cancelled";
+
+export type LevelDecision =
+  /** The open level admits the price: submit the buy alone. */
+  | { action: "buy"; level: number; limit: bigint }
+  /** A higher level (1 or 2) admits it and raising is allowed: submit [set_level(level), buy]. */
+  | { action: "raise"; level: number; from: number; limit: bigint }
+  /** Submit nothing this slot. */
+  | { action: "wait"; reason: WaitReason; limit?: bigint };
+
+const limitOrNull = (args: DirectBuyArgs, reference: ProgramReference): bigint | null => {
+  try {
+    return directLimit(args, reference);
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The level decision. The smallest level, from the open one up to 2, whose
+ * limit (`directLimit`, exactly the program's) admits `tokensNow`:
+ * - the open level admits it: buy alone;
+ * - a higher one does and `mayRaise`: raise to it with the buy;
+ * - a higher one does but raising is not allowed (no-record mode, or the
+ *   record is not usable yet so the program would use rung 0 against the seen
+ *   price): wait;
+ * - none does: wait ("beyond-cap" when even the cap refuses it).
+ * The level is never lowered. Nothing here looks at time or at earlier
+ * submissions: only the price decides.
+ */
+export function decideLevel(input: { args: DirectBuyArgs; reference: ProgramReference; tokensNow: bigint; mayRaise: boolean }): LevelDecision {
+  const { args, reference, tokensNow, mayRaise } = input;
+  if (reference.kind === "cancelled") return { action: "wait", reason: "cancelled" };
+  const capFloor = minTokensAt(args.expectedTokensSeen, args.capBps);
+  if (tokensNow < capFloor) return { action: "wait", reason: "beyond-cap", limit: capFloor };
+  if (reference.kind === "fallback") {
+    const limit = limitOrNull(args, reference);
+    if (limit !== null && tokensNow >= limit) return { action: "buy", level: 0, limit };
+    return { action: "wait", reason: "beyond-open-level", limit: limit ?? undefined };
+  }
+  const open = reference.level;
+  const openLimit = limitOrNull(args, reference);
+  let last: bigint | null = openLimit;
+  for (let level = open; level <= 2; level++) {
+    const limit = limitOrNull(args, { ...reference, level });
+    if (limit === null) continue;
+    last = limit;
+    if (tokensNow < limit) continue;
+    if (level === open) return { action: "buy", level, limit };
+    if (mayRaise) return { action: "raise", level, from: open, limit };
+    return { action: "wait", reason: "beyond-open-level", limit: openLimit ?? undefined };
+  }
+  return { action: "wait", reason: "beyond-rung-2", limit: last ?? undefined };
+}
+
+/**
+ * valid_until_slot: sign_slot + lifetime, never more than the program's
+ * maximum (`MAX_DIRECT_LIFETIME_SLOTS`) and never more than the blocks the
+ * blockhash has left (a slot passes at least as fast as a block, so the buy's
+ * slot limit is then reached no later than its blockhash expires).
+ */
+export function chooseValidUntil(input: { signSlot: bigint; lifetimeSlots: bigint; blockHeight: bigint; lastValidBlockHeight: bigint }): bigint {
+  const { signSlot, lifetimeSlots, blockHeight, lastValidBlockHeight } = input;
+  if (lifetimeSlots <= 0n) throw new RangeError("lifetime must be at least one slot");
+  const room = lastValidBlockHeight - blockHeight;
+  if (room <= 0n) throw new RangeError("the blockhash has already expired");
+  let lifetime = lifetimeSlots;
+  if (lifetime > MAX_DIRECT_LIFETIME_SLOTS) lifetime = MAX_DIRECT_LIFETIME_SLOTS;
+  if (lifetime > room) lifetime = room;
+  return signSlot + lifetime;
+}
+
+// --- the run ------------------------------------------------------------------------------------
+
+export type DirectAction =
+  | "signed"
+  | "refused"
+  /** The wallet changed only the fee settings of the buy; its transaction is the one sent. */
+  | "wallet-changed"
+  | "record-sent"
+  | "record-confirmed"
+  | "no-record"
+  | "relayer-error"
+  | "submit-buy"
+  | "submit-bundle"
+  | "transport-refused"
+  | "wait"
+  | "expired"
+  | "filled"
+  | "landed-failed"
+  | "not-bought"
+  | "cancel-requested"
+  | "cancel-sent"
+  | "cancelled";
+
+export interface DirectLogEntry {
+  slot: bigint;
+  action: DirectAction;
+  /** The level the action is about (open level of a buy, target of a raise). */
+  level?: number;
+  /** The highest level ever handed to a transport in a set_level (0: none). Treated as open from then on. */
+  released: number;
+  /** The reference the program would use if the buy landed in this slot. */
+  reference?: ProgramReference["kind"];
+  /** Estimated tokens the buy returns at the price read in this slot. */
+  tokensNow?: bigint;
+  /** The program's limit for that reference and level. */
+  limit?: bigint;
+  reason: string;
+}
+
+/**
+ * Slots after the wallet returns past which the sender stops expecting the record. Generous
+ * on purpose: on devnet over a public RPC, co-sign + send + confirmed read took tens of slots
+ * where a local fork took 1 or 2. It does not delay the buy (submitted from the first slot
+ * against the fallback); it only bounds how long a record may arrive and still allow level
+ * raises. A record seen later is still used as the program uses it, without raises.
+ */
+export const DEFAULT_RECORD_TIMEOUT_SLOTS = 40;
+
+export interface DirectRunParams {
+  /** The buyer and fee payer of the buy; signs once. */
+  user: Signer;
+  relayer: Relayer;
+  chain: Chain;
+  transport: Transport;
+  mint: PublicKey;
+  /** Token program of the mint. */
+  tokenProgram: PublicKey;
+  venue: Venue;
+  /** Required for `PumpSwap`. */
+  pool?: PoolAccounts;
+  /** Curve: one of pump's buyback wallets; pool: a listed buyback wallet's wrapped-SOL account. */
+  buybackRecipient: PublicKey;
+  /** Rent-exempt minimum of a 165-byte token account on this cluster. */
+  tokenAccountRent: bigint;
+  /** Lamports to spend. */
+  amount: bigint;
+  /** The quote the user saw: tokens (fees included) and the reserves it came from. */
+  seen: { expectedTokens: bigint; quoteReserve: bigint; baseReserve: bigint };
+  /** Three rungs in bps (non-decreasing) and the cap against the seen price. */
+  ladder: { rungsBps: [number, number, number]; capBps: number };
+  /** Default 100. Clamped by `chooseValidUntil`. */
+  lifetimeSlots?: bigint;
+  /**
+   * Slots added to the lifetime for the wallet's approval: sign_slot is read before the
+   * wallet asks the user, so the approval is spent out of the order's lifetime. Default 0.
+   * The sum is still clamped by `chooseValidUntil` (program maximum, blockhash room).
+   */
+  approvalAllowanceSlots?: bigint;
+  /**
+   * Slots after the wallet returns past which the sender stops expecting the record
+   * (`DEFAULT_RECORD_TIMEOUT_SLOTS`, 40). Not a gate on buying: the buy is submitted from
+   * the first slot against the fallback reference, exactly as the program decides it.
+   */
+  recordTimeoutSlots?: number;
+  /**
+   * The most priority fee (lamports) the wallet may set when it re-prices the buy
+   * (`checkWalletSignedBuy`). Default `DEFAULT_MAX_WALLET_PRIORITY_FEE_LAMPORTS` (0.0001 SOL).
+   */
+  maxWalletPriorityFeeLamports?: bigint;
+  /** Slots to keep looking for a landing after expiry before "not bought". Default 4. */
+  settleSlots?: number;
+  /** Jito tip, paid inside the buy (its last instruction): only a fill pays it. */
+  tip?: { account: PublicKey; lamports: bigint };
+  /** Defaults: the venue's compute-unit limit and `DEFAULT_CU_PRICE`. */
+  computeUnitLimit?: number;
+  computeUnitPriceMicroLamports?: bigint;
+  /** Use this ref_key instead of a fresh one (e.g. resuming). */
+  refKey?: Keypair;
+  /** Called with the ref_key before anything is signed or sent. */
+  onRefKey?: (refKey: Keypair) => void;
+  onLog?: (entry: DirectLogEntry) => void;
+  /** Set `aborted` to cancel (an `AbortSignal` fits). */
+  cancel?: { readonly aborted: boolean };
+  /** Override the estimate of what the buy returns at `now` (e.g. an exact quote with the fee tier). */
+  estimateTokens?: (now: PriceReserves) => bigint;
+}
+
+export type DirectOutcome =
+  /** The buy landed and bought. */
+  | "filled"
+  /** valid_until_slot or the blockhash passed without a landing, or the buy landed and failed. */
+  | "not-bought"
+  /** The chain shows level 255 and the buy had not landed. */
+  | "cancelled"
+  /** The wallet did not sign, or returned a transaction `checkWalletSignedBuy` refuses: nothing was sent. */
+  | "refused";
+
+/**
+ * The result of a run.
+ *
+ * Cancellation: "cancelled" is reported only once the chain shows the record
+ * at level 255. A relayer can withhold the cancel (it pays for it); the only
+ * guarantee that holds without the relayer is expiry at `validUntilSlot`. Until
+ * either happens the signed buy can still land, and the sender keeps watching
+ * for it.
+ *
+ * `highestLevelReleased`: once a set_level(1 or 2) has been handed to any
+ * transport, anyone who saw it can land it on its own, so that level must be
+ * treated as open for the rest of the order whether or not the bundle landed.
+ */
+export interface DirectRunResult {
+  outcome: DirectOutcome;
+  /** Keep it until the order is settled (the record's rent comes back with `close_reference`). */
+  refKey: Keypair;
+  /**
+   * The reference. After a fill whose event was read, what the chain used: "record" (the
+   * event's reference slot is a record's), "fallback" (rung 0 against the seen price,
+   * although a record was written: the buy landed before it could be used). Otherwise
+   * "record" once a record was seen. "no-record": no record was ever seen.
+   */
+  mode: "record" | "fallback" | "no-record";
+  /** The one signature of the buy (none when refused, or when the wallet returned too late). */
+  buySignature?: string;
+  /** The slot read when the wallet returned. */
+  walletReturnedSlot?: bigint;
+  /** Set when the wallet changed only the fee settings and its transaction was sent instead. */
+  walletChange?: WalletFeeChange;
+  signSlot: bigint;
+  validUntilSlot: bigint;
+  lastValidBlockHeight: bigint;
+  args: DirectBuyArgs;
+  highestLevelReleased: number;
+  fill?: { rungIndex: number; tokensBought: bigint; lamportsSpent: bigint; minTokensOut: bigint; referenceSlot: bigint; slot: bigint };
+  /** Why it ended, in words. */
+  reason: string;
+  log: DirectLogEntry[];
+}
+
+interface Tracked<T> {
+  done: boolean;
+  value?: T;
+  error?: unknown;
+}
+/** Follows a promise without awaiting it, so a relayer that never answers cannot stall the slot loop. */
+function track<T>(start: () => Promise<T>): Tracked<T> {
+  const t: Tracked<T> = { done: false };
+  Promise.resolve()
+    .then(start)
+    .then(
+      (value) => {
+        t.done = true;
+        t.value = value;
+      },
+      (error) => {
+        t.done = true;
+        t.error = error;
+      },
+    );
+  return t;
+}
+
+const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
+
+/** True when `out` carries exactly `message` and every required signature verifies. */
+function signedAsBuilt(out: unknown, message: Uint8Array): out is Transaction {
+  if (!(out instanceof Transaction)) return false;
+  try {
+    return sameBytes(Uint8Array.from(out.serializeMessage()), message) && out.verifySignatures(true);
+  } catch {
+    return false;
+  }
+}
+
+// --- the wallet's signed buy --------------------------------------------------------------------
+
+/**
+ * The most priority fee (lamports) a wallet may set on the user's buy when it re-prices it:
+ * 0.0001 SOL. The buy as built pays 1,000 (200,000 CU at 5,000 micro-lamports); Solflare's
+ * 100,000 micro-lamports on the same limit is 20,000.
+ */
+export const DEFAULT_MAX_WALLET_PRIORITY_FEE_LAMPORTS = 100_000n;
+/** The runtime's ceiling on compute units: what a transaction without SetComputeUnitLimit can at most be charged for. */
+const MAX_COMPUTE_UNIT_LIMIT = 1_400_000;
+
+/** The fee settings of a transaction (absent: not set). */
+export interface ComputeBudgetSettings {
+  unitLimit?: number;
+  unitPriceMicroLamports?: bigint;
+}
+
+/**
+ * The ComputeBudget instructions among `instructions`. `problem` names the first one that is
+ * not a single SetComputeUnitLimit or SetComputeUnitPrice (another kind, one of them twice,
+ * accounts or a malformed body); the values read before it are still returned.
+ */
+export function readComputeBudget(instructions: readonly TransactionInstruction[]): ComputeBudgetSettings & { problem?: string } {
+  const out: ComputeBudgetSettings & { problem?: string } = {};
+  const names: Record<number, string> = { 0: "RequestUnits (deprecated)", 1: "RequestHeapFrame", 2: "SetComputeUnitLimit", 3: "SetComputeUnitPrice", 4: "SetLoadedAccountsDataSizeLimit" };
+  for (const ix of instructions) {
+    if (!ix.programId.equals(COMPUTE_BUDGET_PROGRAM_ID)) continue;
+    const d = Uint8Array.from(ix.data);
+    const tag = d[0];
+    const name = names[tag] ?? `tag ${tag}`;
+    const fail = (why: string) => ({ ...out, problem: `ComputeBudget ${name}: ${why}` });
+    if (ix.keys.length > 0) return fail(`it lists ${ix.keys.length} accounts (ComputeBudget instructions take none)`);
+    if (tag === 2 && d.length === 5) {
+      if (out.unitLimit !== undefined) return fail("the transaction sets SetComputeUnitLimit more than once");
+      out.unitLimit = d[1] + d[2] * 2 ** 8 + d[3] * 2 ** 16 + d[4] * 2 ** 24;
+    } else if (tag === 3 && d.length === 9) {
+      if (out.unitPriceMicroLamports !== undefined) return fail("the transaction sets SetComputeUnitPrice more than once");
+      out.unitPriceMicroLamports = readU64(d, 1);
+    } else if (tag === 2 || tag === 3) {
+      return fail(`${d.length} data bytes, malformed`);
+    } else {
+      return fail(`not allowed (only SetComputeUnitLimit and SetComputeUnitPrice may be set by the wallet)`);
+    }
+  }
+  return out;
+}
+
+/** What a wallet changed in the user's buy when it changed only the fee settings. */
+export interface WalletFeeChange {
+  before: ComputeBudgetSettings;
+  after: ComputeBudgetSettings;
+  priorityFeeLamportsBefore: bigint;
+  priorityFeeLamportsAfter: bigint;
+}
+
+export type WalletBuyVerdict =
+  /** The message is byte-for-byte the one built and the user's signature verifies: `tx` is the wallet's object. */
+  | { accepted: true; changed: false; tx: Transaction }
+  /** Only the fee settings changed: `tx` holds exactly the wallet's bytes; every submission must carry them. */
+  | { accepted: true; changed: true; tx: Transaction; change: WalletFeeChange }
+  | { accepted: false; reason: string };
+
+const budgetText = (s: ComputeBudgetSettings) =>
+  `limit ${s.unitLimit ?? "not set"}, price ${s.unitPriceMicroLamports === undefined ? "not set" : `${s.unitPriceMicroLamports} micro-lamports`}`;
+const keysText = (keys: TransactionInstruction["keys"]) =>
+  keys.map((k) => `${k.pubkey.toBase58()}${k.isSigner ? " signer" : ""}${k.isWritable ? " writable" : ""}`).join(", ");
+const programsText = (ixs: readonly TransactionInstruction[]) => `[${ixs.map((i) => i.programId.toBase58()).join(", ")}]`;
+const shortvecLength = (n: number) => (n < 0x80 ? 1 : n < 0x4000 ? 2 : 3);
+
+/**
+ * Whether the transaction a wallet returned for the user's buy may be sent instead of the
+ * one built. Accepted when it is byte-for-byte the built message with a valid user
+ * signature (as before), or when ONLY its fee settings changed. Precisely, all of:
+ *  1. a legacy transaction whose fee payer is the user, requiring the same signers as the
+ *     built one (only the user) and whose user signature verifies;
+ *  2. the same recent blockhash;
+ *  3. without the ComputeBudget instructions, the same instructions in the same order:
+ *     program id, accounts (keys, signer and writable flags) and data bytes; and no account
+ *     in the message that no instruction uses;
+ *  4. ComputeBudget: only SetComputeUnitLimit and SetComputeUnitPrice, each at most once;
+ *     the limit not below the built one (nor removed); the priority fee
+ *     ceil(limit x price / 1e6) at most `maxPriorityFeeLamports` (default 100,000);
+ *  5. at most 1,232 bytes on the wire.
+ * The program checks only `buy_direct` (its arguments carry the order) and ignores the
+ * budget instructions, so such a transaction buys exactly what the built one buys; it only
+ * pays a different fee. Refused: `reason` names the first rule that failed. Pure.
+ */
+export function checkWalletSignedBuy(input: {
+  /** The built buy's message, serialized BEFORE the wallet saw the object (a wallet may change it in place). */
+  builtMessage: Uint8Array;
+  returned: unknown;
+  user: PublicKey;
+  maxPriorityFeeLamports?: bigint;
+}): WalletBuyVerdict {
+  const { builtMessage, returned, user } = input;
+  const cap = input.maxPriorityFeeLamports ?? DEFAULT_MAX_WALLET_PRIORITY_FEE_LAMPORTS;
+  const refuse = (reason: string): WalletBuyVerdict => ({ accepted: false, reason });
+  const verifies = (tx: Transaction) => {
+    try {
+      return tx.verifySignatures(true);
+    } catch {
+      return false;
+    }
+  };
+
+  // 1. A legacy transaction.
+  if (!(returned instanceof Transaction)) {
+    const kind = returned instanceof VersionedTransaction ? `a versioned (${returned.version}) transaction` : "an object of another kind";
+    return refuse(`the wallet returned ${kind}, not a legacy transaction of this library's web3.js`);
+  }
+  let returnedMessage: Uint8Array;
+  let message: Message;
+  try {
+    returnedMessage = Uint8Array.from(returned.serializeMessage());
+    message = Message.from(returnedMessage);
+  } catch (e) {
+    return refuse(`the returned transaction has no readable message: ${describeErr(e)}`);
+  }
+
+  // Byte-for-byte as built: exactly the check of before.
+  if (sameBytes(returnedMessage, builtMessage)) {
+    if (!verifies(returned) || !returned.signatures[0]?.publicKey.equals(user)) {
+      return refuse("the message is the one built but the user's signature does not verify");
+    }
+    return { accepted: true, changed: false, tx: returned };
+  }
+
+  const builtMsg = Message.from(builtMessage);
+  const built = Transaction.populate(builtMsg);
+  const payer = message.accountKeys[0];
+  if (!payer?.equals(user)) return refuse(`the fee payer is ${payer?.toBase58() ?? "missing"}, not the user ${user.toBase58()}`);
+  const signersOf = (m: Message) => m.accountKeys.slice(0, m.header.numRequiredSignatures).map((k) => k.toBase58());
+  const signers = signersOf(message);
+  const builtSigners = signersOf(builtMsg);
+  if (signers.join() !== builtSigners.join()) {
+    return refuse(`the returned transaction requires ${signers.length} signatures (${signers.join(", ")}) where the built one requires ${builtSigners.length} (${builtSigners.join(", ")})`);
+  }
+  if (!verifies(returned)) return refuse("the user's signature does not verify over the returned message");
+
+  // 2. The blockhash.
+  if (message.recentBlockhash !== builtMsg.recentBlockhash) {
+    return refuse(`the recent blockhash changed from ${builtMsg.recentBlockhash} to ${message.recentBlockhash}`);
+  }
+
+  // 3. Everything but the budget, unchanged.
+  const used = new Set<number>([0]);
+  for (const ix of message.instructions) {
+    used.add(ix.programIdIndex);
+    ix.accounts.forEach((a) => used.add(a));
+  }
+  const unused = message.accountKeys.filter((_, i) => !used.has(i));
+  if (unused.length > 0) return refuse(`the returned message lists ${unused.map((k) => k.toBase58()).join(", ")}, which no instruction uses`);
+  // Signer and writable flags come from the message header, for both sides alike.
+  const ours = Transaction.populate(message).instructions;
+  const isBudget = (i: TransactionInstruction) => i.programId.equals(COMPUTE_BUDGET_PROGRAM_ID);
+  const a = built.instructions.filter((i) => !isBudget(i));
+  const bIndexed = ours.map((ix, index) => ({ ix, index })).filter(({ ix }) => !isBudget(ix));
+  const b = bIndexed.map(({ ix }) => ix);
+  if (a.length !== b.length) {
+    return refuse(`the returned transaction has ${b.length} instructions besides ComputeBudget where ${a.length} were built: returned ${programsText(b)}, built ${programsText(a)}`);
+  }
+  for (let i = 0; i < a.length; i++) {
+    const where = `instruction ${bIndexed[i].index} (program ${b[i].programId.toBase58()})`;
+    if (!a[i].programId.equals(b[i].programId)) return refuse(`${where}: the built one at that place is program ${a[i].programId.toBase58()}`);
+    const sameKeys =
+      a[i].keys.length === b[i].keys.length &&
+      a[i].keys.every((k, n) => k.pubkey.equals(b[i].keys[n].pubkey) && k.isSigner === b[i].keys[n].isSigner && k.isWritable === b[i].keys[n].isWritable);
+    if (!sameKeys) return refuse(`${where}: its accounts differ from the built ones: returned [${keysText(b[i].keys)}], built [${keysText(a[i].keys)}]`);
+    if (!sameBytes(Uint8Array.from(a[i].data), Uint8Array.from(b[i].data))) return refuse(`${where}: its data differ from the built one's`);
+  }
+
+  // 4. The budget.
+  const before = readComputeBudget(built.instructions);
+  const after = readComputeBudget(ours);
+  if (after.problem) return refuse(after.problem);
+  if (before.unitLimit !== undefined) {
+    if (after.unitLimit === undefined) return refuse(`SetComputeUnitLimit was removed (built: ${before.unitLimit})`);
+    if (after.unitLimit < before.unitLimit) return refuse(`the compute unit limit ${after.unitLimit} is below the built ${before.unitLimit}`);
+  }
+  const feeOf = (s: ComputeBudgetSettings) => priorityFeeLamports(s.unitLimit ?? MAX_COMPUTE_UNIT_LIMIT, s.unitPriceMicroLamports ?? 0n);
+  const feeAfter = feeOf(after);
+  if (feeAfter > cap) {
+    return refuse(`the priority fee would be ${feeAfter} lamports (${budgetText(after)}), above the cap of ${cap} lamports`);
+  }
+
+  // 5. The size, then the wallet's exact bytes as the one transaction to send.
+  const size = shortvecLength(message.header.numRequiredSignatures) + 64 * message.header.numRequiredSignatures + returnedMessage.length;
+  if (size > PACKET_DATA_SIZE) return refuse(`the returned transaction is ${size} bytes, more than the ${PACKET_DATA_SIZE}-byte limit`);
+  let tx: Transaction;
+  try {
+    tx = Transaction.from(Uint8Array.from(returned.serialize()));
+  } catch (e) {
+    return refuse(`the returned transaction cannot be serialized: ${describeErr(e)}`);
+  }
+  if (!sameBytes(Uint8Array.from(tx.serializeMessage()), returnedMessage)) return refuse("the returned transaction does not serialize back to the message checked");
+  const settings = (s: ComputeBudgetSettings): ComputeBudgetSettings => ({
+    ...(s.unitLimit !== undefined ? { unitLimit: s.unitLimit } : {}),
+    ...(s.unitPriceMicroLamports !== undefined ? { unitPriceMicroLamports: s.unitPriceMicroLamports } : {}),
+  });
+  return {
+    accepted: true,
+    changed: true,
+    tx,
+    change: { before: settings(before), after: settings(after), priorityFeeLamportsBefore: feeOf(before), priorityFeeLamportsAfter: feeAfter },
+  };
+}
+
+const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+/** Base58, as signatures are written. */
+export function base58Encode(bytes: Uint8Array): string {
+  let n = 0n;
+  for (const b of bytes) n = (n << 8n) | BigInt(b);
+  let out = "";
+  while (n > 0n) {
+    out = B58[Number(n % 58n)] + out;
+    n /= 58n;
+  }
+  for (const b of bytes) {
+    if (b !== 0) break;
+    out = "1" + out;
+  }
+  return out;
+}
+
+const describeErr = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Runs one direct buy from signing to a fill, expiry or a confirmed cancel. See the module notes. */
+export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult> {
+  const { chain, transport, relayer } = p;
+  const log: DirectLogEntry[] = [];
+  let released = 0;
+  const note = (e: Omit<DirectLogEntry, "released">) => {
+    const full: DirectLogEntry = { ...e, released };
+    log.push(full);
+    p.onLog?.(full);
+  };
+
+  // (a) the one-time key, to the caller before anything else.
+  const refKey = p.refKey ?? Keypair.generate();
+  p.onRefKey?.(refKey);
+
+  // (b) the buy.
+  const signSlot = await chain.getSlot();
+  const blockHeight = await chain.getBlockHeight();
+  const { blockhash, lastValidBlockHeight } = await chain.getLatestBlockhash();
+  const validUntilSlot = chooseValidUntil({
+    signSlot,
+    lifetimeSlots: (p.lifetimeSlots ?? 100n) + (p.approvalAllowanceSlots ?? 0n),
+    blockHeight,
+    lastValidBlockHeight,
+  });
+  const args: DirectBuyArgs = {
+    venue: p.venue,
+    amount: p.amount,
+    expectedTokensSeen: p.seen.expectedTokens,
+    seenQuoteReserve: p.seen.quoteReserve,
+    seenBaseReserve: p.seen.baseReserve,
+    capBps: p.ladder.capBps,
+    rungsBps: [...p.ladder.rungsBps],
+    signSlot,
+    validUntilSlot,
+    refKey: refKey.publicKey,
+    feeBps: DIRECT_FEE_BPS,
+  };
+  const built = buildDirectBuyTransaction({
+    user: p.user.publicKey,
+    mint: p.mint,
+    tokenProgram: p.tokenProgram,
+    args,
+    buybackRecipient: p.buybackRecipient,
+    pool: p.pool,
+    tokenAccountRent: p.tokenAccountRent,
+    computeUnitLimit: p.computeUnitLimit ?? cuLimitFor(p.venue),
+    computeUnitPriceMicroLamports: p.computeUnitPriceMicroLamports ?? DEFAULT_CU_PRICE,
+    jitoTip: p.tip,
+    recentBlockhash: blockhash,
+  });
+  const message = Uint8Array.from(built.serializeMessage());
+  const result: DirectRunResult = {
+    outcome: "refused",
+    refKey,
+    mode: "no-record",
+    signSlot,
+    validUntilSlot,
+    lastValidBlockHeight,
+    args,
+    highestLevelReleased: 0,
+    reason: "",
+    log,
+  };
+  const finish = (outcome: DirectOutcome, reason: string): DirectRunResult => {
+    result.outcome = outcome;
+    result.reason = reason;
+    result.highestLevelReleased = released;
+    return result;
+  };
+
+  const expiry = (slot: bigint, height: bigint): string | null => {
+    if (slot > validUntilSlot) return `slot ${slot} is past valid_until_slot ${validUntilSlot}`;
+    if (height > lastValidBlockHeight) return `the blockhash expired (block height ${height} > ${lastValidBlockHeight})`;
+    return null;
+  };
+
+  // (c) one signature, checked: the built message, or the wallet's with only its fee settings changed.
+  let signed: unknown;
+  try {
+    signed = await p.user.signTransaction(built);
+  } catch (e) {
+    const slot = await chain.getSlot();
+    result.walletReturnedSlot = slot;
+    note({ slot, action: "refused", reason: `the wallet did not sign: ${describeErr(e)}` });
+    return finish("refused", "the wallet did not sign; nothing was sent");
+  }
+  const returnedSlot = await chain.getSlot();
+  result.walletReturnedSlot = returnedSlot;
+  const verdict = checkWalletSignedBuy({
+    builtMessage: message,
+    returned: signed,
+    user: p.user.publicKey,
+    maxPriorityFeeLamports: p.maxWalletPriorityFeeLamports,
+  });
+  if (!verdict.accepted) {
+    note({ slot: returnedSlot, action: "refused", reason: `the wallet's transaction is refused: ${verdict.reason}` });
+    return finish("refused", `the wallet's transaction is refused (${verdict.reason}); nothing was sent`);
+  }
+  const buy = verdict.tx;
+  const approvalSlots = returnedSlot - signSlot;
+  note({
+    slot: returnedSlot,
+    action: "signed",
+    reason:
+      `buy signed; the wallet returned at slot ${returnedSlot} after ${approvalSlots} slots of approval; ` +
+      `${validUntilSlot - returnedSlot} slots left until valid_until_slot ${validUntilSlot} (block height limit ${lastValidBlockHeight})`,
+  });
+  if (verdict.changed) {
+    const c = verdict.change;
+    result.walletChange = c;
+    note({
+      slot: returnedSlot,
+      action: "wallet-changed",
+      reason:
+        `the wallet changed only the fee settings: unit limit ${c.before.unitLimit ?? "not set"} -> ${c.after.unitLimit ?? "not set"}, ` +
+        `unit price ${c.before.unitPriceMicroLamports ?? "not set"} -> ${c.after.unitPriceMicroLamports ?? "not set"} micro-lamports, ` +
+        `priority fee ${c.priorityFeeLamportsBefore} -> ${c.priorityFeeLamportsAfter} lamports; the wallet's transaction is the one sent`,
+    });
+  }
+  // The approval took the order's whole lifetime: the program would refuse the buy.
+  const lateBy = expiry(returnedSlot, await chain.getBlockHeight());
+  if (lateBy) {
+    const why = `the wallet returned at slot ${returnedSlot}, past valid_until_slot ${validUntilSlot}, after ${approvalSlots} slots of approval`;
+    const reason = returnedSlot > validUntilSlot ? why : `the wallet returned at slot ${returnedSlot}: ${lateBy}`;
+    note({ slot: returnedSlot, action: "not-bought", reason: `${reason}; nothing was sent` });
+    return finish("not-bought", `${reason}; nothing was sent`);
+  }
+  const buySignature = base58Encode(Uint8Array.from(buy.signature!));
+  result.buySignature = buySignature;
+
+  /**
+   * The record at level 0, as the sender follows it. "waiting": sent through the relayer and
+   * not seen yet; "confirmed": seen on chain within `recordTimeoutSlots` (level raises
+   * possible from then on); "failed": the relayer failed (never a level raise); "given-up":
+   * not seen within `recordTimeoutSlots` (still used if it shows up, as the program uses it,
+   * but no level raises).
+   */
+  let recordState: "waiting" | "confirmed" | "failed" | "given-up" = "waiting";
+  /** A record (level 0..2) has been seen on chain at some point. */
+  let recordSeen = false;
+
+  /** A relayed transaction: signed by the ref_key here, co-signed by the relayer. */
+  const relayed = (tx: Transaction) => {
+    tx.partialSign(refKey);
+    const msg = Uint8Array.from(tx.serializeMessage());
+    return track(async () => {
+      const out = await relayer.cosign(tx);
+      if (!signedAsBuilt(out, msg)) throw new Error("the relayer returned a different or unsigned transaction");
+      return out;
+    });
+  };
+
+  // Ends a run on a landing.
+  const landed = async (status: LandedStatus, slot: bigint): Promise<DirectRunResult> => {
+    if (status.err) {
+      const failure = classifyFailure(status.err, (await chain.getTransactionLogs(buySignature)) ?? []);
+      note({ slot, action: "landed-failed", reason: `the buy landed in slot ${status.slot} and failed: ${describeFailure(failure)}` });
+      return finish("not-bought", `the buy landed and failed: ${describeFailure(failure)}`);
+    }
+    let logs = await chain.getTransactionLogs(buySignature);
+    for (let i = 0; i < 3 && !logs; i++) {
+      slot = await chain.waitForSlotAfter(slot);
+      logs = await chain.getTransactionLogs(buySignature);
+    }
+    const event = logs ? findEvent(logs, "DirectFilled") : undefined;
+    if (event) {
+      // What the chain used: a record's slot, or 0 for rung 0 against the seen price.
+      if (event.referenceSlot > 0n) result.mode = "record";
+      else result.mode = recordSeen || (await chain.readReference(refKey.publicKey)) ? "fallback" : "no-record";
+      result.fill = {
+        rungIndex: event.rungIndex,
+        tokensBought: event.tokensBought,
+        lamportsSpent: event.lamportsSpent,
+        minTokensOut: event.minTokensOut,
+        referenceSlot: event.referenceSlot,
+        slot: event.slot,
+      };
+    }
+    note({
+      slot,
+      action: "filled",
+      level: event?.rungIndex,
+      reason: event
+        ? `bought ${event.tokensBought} tokens for ${event.lamportsSpent} lamports at rung ${event.rungIndex} in slot ${event.slot}`
+        : `the buy landed in slot ${status.slot} (its event could not be read)`,
+    });
+    return finish("filled", event ? `filled at rung ${event.rungIndex}` : "filled");
+  };
+
+  /** After expiry: a landing can still show up for a few slots. */
+  const settle = async (slot: bigint, why: string): Promise<DirectRunResult> => {
+    note({ slot, action: "expired", reason: why });
+    for (let i = 0; i <= (p.settleSlots ?? 4); i++) {
+      const status = await chain.getSignatureStatus(buySignature);
+      if (status) return landed(status, slot);
+      if (i < (p.settleSlots ?? 4)) slot = await chain.waitForSlotAfter(slot);
+    }
+    note({ slot, action: "not-bought", reason: why });
+    return finish("not-bought", why);
+  };
+
+  /** Cancel: level 255 through the relayer; "cancelled" only once the chain shows it; a fill still counts. */
+  const cancelPhase = async (slot: bigint): Promise<DirectRunResult> => {
+    note({ slot, action: "cancel-requested", reason: "the caller cancelled; no more buy submissions" });
+    let pending: { kind: "set-level" | "record"; t: Tracked<Transaction>; sent: boolean } | undefined;
+    for (;;) {
+      const status = await chain.getSignatureStatus(buySignature);
+      if (status) return landed(status, slot);
+      const record = await chain.readReference(refKey.publicKey);
+      if (record?.level === LEVEL_CANCELLED) {
+        const last = await chain.getSignatureStatus(buySignature);
+        if (last) return landed(last, slot);
+        note({ slot, action: "cancelled", reason: `the record shows level 255 (written in slot ${record.levelSlot})` });
+        return finish("cancelled", "cancelled: the record is at level 255");
+      }
+      const why = expiry(slot, await chain.getBlockHeight());
+      if (why) return settle(slot, `${why}; the cancel was not confirmed before that`);
+      const kind = record ? "set-level" : "record";
+      if (!pending || pending.kind !== kind || (pending.t.done && pending.t.error)) {
+        if (pending?.t.error) note({ slot, action: "relayer-error", reason: `cancel: ${describeErr(pending.t.error)}` });
+        const { blockhash: fresh } = await chain.getLatestBlockhash();
+        const tx =
+          kind === "set-level"
+            ? new Transaction({ feePayer: relayer.publicKey, recentBlockhash: fresh }).add(
+                setLevelIx({ refKey: refKey.publicKey, payer: relayer.publicKey, newLevel: LEVEL_CANCELLED }),
+              )
+            : buildRecordTransaction({
+                refKey: refKey.publicKey,
+                payer: relayer.publicKey,
+                mint: p.mint,
+                venue: p.venue,
+                initialLevel: LEVEL_CANCELLED,
+                pool: p.pool,
+                recentBlockhash: fresh,
+              });
+        pending = { kind, t: relayed(tx), sent: false };
+      }
+      if (pending.t.done && pending.t.value) {
+        const r = await transport.submitRelayed(pending.t.value);
+        if (!pending.sent) {
+          note({
+            slot,
+            action: "cancel-sent",
+            level: LEVEL_CANCELLED,
+            reason: `${kind === "set-level" ? "set_level(255)" : "record_reference at level 255"}${r.accepted ? "" : ` (refused: ${r.detail ?? "no detail"})`}`,
+          });
+        }
+        pending.sent = true;
+      }
+      slot = await chain.waitForSlotAfter(slot);
+    }
+  };
+
+  // (d) the record, at level 0: handed to the relayer now; the buy does not wait for it.
+  let slot = returnedSlot;
+  const recordTimeout = p.recordTimeoutSlots ?? DEFAULT_RECORD_TIMEOUT_SLOTS;
+  const recordDeadline = slot + BigInt(recordTimeout);
+  const recordCosign = relayed(
+    buildRecordTransaction({
+      refKey: refKey.publicKey,
+      payer: relayer.publicKey,
+      mint: p.mint,
+      venue: p.venue,
+      initialLevel: 0,
+      pool: p.pool,
+      recentBlockhash: blockhash,
+    }),
+  );
+  let recordSent = false;
+
+  // (e) once per slot until landed, expired or cancelled. Until the record is confirmed the
+  // decision is made against the fallback (rung 0, seen price), exactly as the program
+  // decides a buy that lands before a usable record.
+  const estimate = p.estimateTokens ?? ((now: PriceReserves) => estimateTokensNow(args, now));
+  /** One co-signed set_level per level, built once: re-sent as the same bytes. */
+  const levelTxs = new Map<number, Tracked<Transaction>>();
+  for (;;) {
+    if (p.cancel?.aborted) return cancelPhase(slot);
+    const status = await chain.getSignatureStatus(buySignature);
+    if (status) return landed(status, slot);
+    slot = await chain.getSlot();
+    const why = expiry(slot, await chain.getBlockHeight());
+    if (why) return settle(slot, why);
+
+    // The record's progress; it never holds the buy back.
+    if (recordState === "waiting" && recordCosign.done) {
+      if (recordCosign.error) {
+        recordState = "failed";
+        note({ slot, action: "relayer-error", reason: `record: ${describeErr(recordCosign.error)}` });
+        note({ slot, action: "no-record", reason: "the relayer failed: rung 0 against the seen price, no level raises" });
+      } else if (recordCosign.value && !recordSent) {
+        const r = await transport.submitRelayed(recordCosign.value);
+        note({ slot, action: "record-sent", level: 0, reason: r.accepted ? "record_reference at level 0" : `record refused: ${r.detail ?? "no detail"}` });
+        recordSent = true;
+      }
+    }
+    const record = await chain.readReference(refKey.publicKey);
+    if (record && record.level !== LEVEL_CANCELLED && !recordSeen) {
+      recordSeen = true;
+      if (recordState === "waiting") {
+        recordState = "confirmed";
+        result.mode = "record";
+        note({ slot, action: "record-confirmed", level: record.level, reason: `record written in slot ${record.slot}; level raises possible from now on` });
+      } else {
+        result.mode = "record";
+        note({
+          slot,
+          action: "record-confirmed",
+          level: record.level,
+          reason: `record written in slot ${record.slot}, after the sender stopped expecting it (${recordState === "failed" ? "the relayer failed" : `no record within ${recordTimeout} slots`}): used as the program uses it, no level raises`,
+        });
+      }
+    }
+    if (recordState === "waiting" && slot >= recordDeadline) {
+      recordState = "given-up";
+      note({ slot, action: "no-record", reason: `no record within ${recordTimeout} slots: rung 0 against the seen price unless it still shows up, no level raises` });
+    }
+    const reference = programReference(record, { mint: p.mint, venue: p.venue, signSlot }, slot);
+    if (reference.kind === "cancelled") return cancelPhase(slot);
+    let tokensNow: bigint;
+    try {
+      tokensNow = estimate(await chain.readReserves(p.mint, p.venue));
+    } catch (e) {
+      note({ slot, action: "wait", reference: reference.kind, reason: `price could not be read: ${describeErr(e)}` });
+      slot = await chain.waitForSlotAfter(slot);
+      continue;
+    }
+    const d = decideLevel({ args, reference, tokensNow, mayRaise: recordState === "confirmed" && reference.kind === "record" });
+    const base = { slot, reference: reference.kind, tokensNow, limit: d.limit };
+
+    if (d.action === "buy") {
+      const r = await transport.submitBuy([buy]);
+      note({ ...base, action: r.accepted ? "submit-buy" : "transport-refused", level: d.level, reason: r.accepted ? `inside level ${d.level}` : `buy refused: ${r.detail ?? "no detail"}` });
+    } else if (d.action === "raise") {
+      let t = levelTxs.get(d.level);
+      if (!t) {
+        t = relayed(
+          new Transaction({ feePayer: relayer.publicKey, recentBlockhash: blockhash }).add(
+            setLevelIx({ refKey: refKey.publicKey, payer: relayer.publicKey, newLevel: d.level }),
+          ),
+        );
+        levelTxs.set(d.level, t);
+      }
+      if (t.done && t.value) {
+        // Handed to a transport: from now on this level counts as open.
+        if (d.level > released) released = d.level;
+        const r = await transport.submitBuy([t.value, buy]);
+        note({
+          ...base,
+          action: r.accepted ? "submit-bundle" : "transport-refused",
+          level: d.level,
+          reason: r.accepted ? `the price needs level ${d.level} (open: ${d.from})` : `bundle refused: ${r.detail ?? "no detail"}`,
+        });
+      } else if (t.done) {
+        note({ ...base, action: "relayer-error", level: d.level, reason: `set_level(${d.level}): ${describeErr(t.error)}` });
+        levelTxs.delete(d.level);
+      } else {
+        note({ ...base, action: "wait", level: d.level, reason: `waiting for the relayer to co-sign set_level(${d.level})` });
+      }
+    } else {
+      note({ ...base, action: "wait", reason: d.reason });
+    }
+    slot = await chain.waitForSlotAfter(slot);
+  }
+}
+
+// --- implementations ----------------------------------------------------------------------------
+
+/** A wallet backed by a local keypair (tests, devnet scripts). */
+export function keypairSigner(keypair: Keypair): Signer {
+  return {
+    publicKey: keypair.publicKey,
+    signTransaction: async (tx: Transaction) => {
+      tx.partialSign(keypair);
+      return tx;
+    },
+  };
+}
+
+/** A relayer backed by a local keypair that pays the fees (tests, devnet). */
+export function keypairRelayer(keypair: Keypair): Relayer {
+  return {
+    publicKey: keypair.publicKey,
+    cosign: async (tx: Transaction) => {
+      if (!tx.feePayer?.equals(keypair.publicKey)) throw new Error("the relayer is not this transaction's fee payer");
+      tx.partialSign(keypair);
+      return tx;
+    },
+  };
+}
+
+const serialize = (tx: Transaction) => Uint8Array.from(tx.serialize());
+
+async function blockEngine(fetchFn: FetchLike, url: string, method: string, params: unknown[]): Promise<SubmitResult> {
+  try {
+    const response = await fetchFn(url, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    });
+    if (!response.ok) return { accepted: false, detail: `HTTP ${response.status}` };
+    const answer = (await response.json()) as { error?: { message?: unknown } };
+    if (answer.error) return { accepted: false, detail: String(answer.error.message ?? JSON.stringify(answer.error)) };
+    return { accepted: true };
+  } catch (e) {
+    return { accepted: false, detail: describeErr(e) };
+  }
+}
+
+/**
+ * Jito-style block engine (docs.jito.wtf, low-latency send): a lone buy goes
+ * as `sendTransaction` with `bundleOnly=true` (a bundle of one: if it would
+ * fail, it is not included); [set_level, buy] goes as one `sendBundle`, which
+ * lands whole or not at all. The tip is inside the buy. Relayed transactions
+ * (record, cancel) go to `sendRelayed` (e.g. an RPC's sendRawTransaction).
+ * Written against an injected `fetch`; not exercised against the network here.
+ */
+export function bundleTransport(options: { url: string; fetch: FetchLike; sendRelayed: (raw: Uint8Array) => Promise<string> }): Transport {
+  const base = options.url.replace(/\/+$/, "");
+  return {
+    name: "bundle",
+    submitBuy: async (txs) => {
+      if (txs.length === 1) {
+        return blockEngine(options.fetch, `${base}/api/v1/transactions?bundleOnly=true`, "sendTransaction", [base64Encode(serialize(txs[0])), { encoding: "base64" }]);
+      }
+      if (txs.length === 2) {
+        return blockEngine(options.fetch, `${base}/api/v1/bundles`, "sendBundle", [txs.map((tx) => base64Encode(serialize(tx))), { encoding: "base64" }]);
+      }
+      return { accepted: false, detail: "a submission is [buy] or [set_level, buy]" };
+    },
+    submitRelayed: async (tx) => {
+      try {
+        await options.sendRelayed(serialize(tx));
+        return { accepted: true };
+      } catch (e) {
+        return { accepted: false, detail: describeErr(e) };
+      }
+    },
+  };
+}
+
+/**
+ * Devnet and local validators: simulate first, send only when the simulation
+ * succeeds. This APPROXIMATES "a failing transaction does not land": the chain
+ * can move between the simulation and the landing, so a buy can still land
+ * and fail (burning its signature); and it is not private (the transaction is
+ * public as soon as it is sent). A pair [set_level, buy] is NOT atomic here:
+ * set_level is sent and confirmed first, then the buy is simulated, so the
+ * level can rise without a fill. Never use it on mainnet.
+ */
+export function preflightTransport(deps: {
+  simulate: (tx: Transaction) => Promise<{ err: unknown; logs: string[] }>;
+  send: (raw: Uint8Array) => Promise<string>;
+  confirm: (signature: string) => Promise<boolean>;
+}): Transport {
+  const checkedSend = async (tx: Transaction): Promise<SubmitResult & { signature?: string; already?: boolean }> => {
+    try {
+      const sim = await deps.simulate(tx);
+      // The same bytes are submitted again each slot until their status is seen: a
+      // transaction the chain already processed is on its way, not refused.
+      if (sim.err === "AlreadyProcessed") return { accepted: true, detail: "already processed", already: true };
+      if (sim.err) return { accepted: false, detail: `simulation failed: ${describeFailure(classifyFailure(sim.err, sim.logs))}` };
+      return { accepted: true, signature: await deps.send(serialize(tx)) };
+    } catch (e) {
+      return { accepted: false, detail: describeErr(e) };
+    }
+  };
+  return {
+    name: "preflight",
+    submitBuy: async (txs) => {
+      if (txs.length === 1) return checkedSend(txs[0]);
+      if (txs.length !== 2) return { accepted: false, detail: "a submission is [buy] or [set_level, buy]" };
+      const level = await checkedSend(txs[0]);
+      if (level.already) return checkedSend(txs[1]);
+      if (!level.accepted || !level.signature) return level;
+      if (!(await deps.confirm(level.signature))) return { accepted: false, detail: "set_level was not confirmed" };
+      return checkedSend(txs[1]);
+    },
+    submitRelayed: (tx) => checkedSend(tx),
+  };
+}
+
+// --- web3.js adapters ---------------------------------------------------------------------------
+
+// Present in every JavaScript runtime this module targets.
+declare function setTimeout(callback: () => void, ms: number): unknown;
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/** A `Chain` over a web3.js connection. `pool` is needed to read a PumpSwap price. */
+export function connectionChain(connection: Connection, options: { pool?: PoolAccounts; pollMs?: number } = {}): Chain {
+  const pollMs = options.pollMs ?? 100;
+  return {
+    getSlot: async () => BigInt(await connection.getSlot("processed")),
+    getBlockHeight: async () => BigInt(await connection.getBlockHeight("confirmed")),
+    getLatestBlockhash: async () => {
+      const b = await connection.getLatestBlockhash("confirmed");
+      return { blockhash: b.blockhash, lastValidBlockHeight: BigInt(b.lastValidBlockHeight) };
+    },
+    waitForSlotAfter: async (after) => {
+      for (;;) {
+        const s = BigInt(await connection.getSlot("processed"));
+        if (s > after) return s;
+        await sleep(pollMs);
+      }
+    },
+    readReserves: async (mint, venue) => {
+      if (venue === "Curve") {
+        const info = await connection.getAccountInfo(bondingCurvePda(mint), "processed");
+        if (!info) throw new Error("bonding curve not found");
+        const c = decodeBondingCurve(info.data);
+        return { quoteReserve: c.virtualQuoteReserves, baseReserve: c.virtualTokenReserves };
+      }
+      const pool = options.pool;
+      if (!pool) throw new Error("a PumpSwap price needs the pool's accounts");
+      const [poolInfo, base, quote] = await connection.getMultipleAccountsInfo([pool.address, pool.baseTokenAccount, pool.quoteTokenAccount], "processed");
+      if (!poolInfo || !base || !quote) throw new Error("pool accounts not found");
+      const r = poolReserves(decodePool(poolInfo.data), tokenAccountAmount(base.data), tokenAccountAmount(quote.data));
+      return { quoteReserve: r.virtualQuoteReserves, baseReserve: r.virtualTokenReserves };
+    },
+    readReference: async (refKey) => {
+      const info = await connection.getAccountInfo(referencePda(refKey), "confirmed");
+      if (!info || !info.owner.equals(RUNG_PROGRAM_ID)) return null;
+      try {
+        return decodeReferenceRecord(info.data);
+      } catch {
+        return null;
+      }
+    },
+    getSignatureStatus: async (signature) => {
+      const s = (await connection.getSignatureStatuses([signature])).value[0];
+      if (!s || (s.confirmationStatus !== "confirmed" && s.confirmationStatus !== "finalized")) return null;
+      return { slot: BigInt(s.slot), err: s.err ?? null };
+    },
+    getTransactionLogs: async (signature) => {
+      const tx = await connection.getTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
+      return tx?.meta?.logMessages ?? null;
+    },
+  };
+}
+
+/** The dependencies of `preflightTransport` over a web3.js connection. */
+export function connectionPreflight(connection: Connection, options: { confirmTries?: number; pollMs?: number } = {}) {
+  return {
+    simulate: async (tx: Transaction) => {
+      const r = await connection.simulateTransaction(VersionedTransaction.deserialize(serialize(tx)), { sigVerify: true, commitment: "processed" });
+      return { err: r.value.err, logs: r.value.logs ?? [] };
+    },
+    send: (raw: Uint8Array) => connection.sendRawTransaction(raw, { skipPreflight: true, maxRetries: 0 }),
+    confirm: async (signature: string) => {
+      for (let i = 0; i < (options.confirmTries ?? 40); i++) {
+        const s = (await connection.getSignatureStatuses([signature])).value[0];
+        if (s?.err) return false;
+        if (s && (s.confirmationStatus === "confirmed" || s.confirmationStatus === "finalized")) return true;
+        await sleep(options.pollMs ?? 250);
+      }
+      return false;
+    },
+  };
+}

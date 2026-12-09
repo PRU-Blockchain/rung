@@ -49,7 +49,26 @@ export interface OrderRefunded {
   slot: bigint;
 }
 
-export type RungEvent = OrderOpened | OrderFilled | OrderRefunded;
+export interface DirectFilled {
+  name: "DirectFilled";
+  user: PublicKey;
+  mint: PublicKey;
+  venue: Venue;
+  amount: bigint;
+  tokensBought: bigint;
+  lamportsSpent: bigint;
+  rungIndex: number;
+  rungBps: number;
+  minTokensOut: bigint;
+  /** Slot of the reference record used; 0 when the seen price was the reference. */
+  referenceSlot: bigint;
+  expectedTokensSeen: bigint;
+  capBps: number;
+  feeLamports: bigint;
+  slot: bigint;
+}
+
+export type RungEvent = OrderOpened | OrderFilled | OrderRefunded | DirectFilled;
 
 /** Decodes one event payload (discriminator included); `null` if it is not a Rung event. */
 export function decodeEvent(data: Uint8Array): RungEvent | null {
@@ -101,6 +120,26 @@ export function decodeEvent(data: Uint8Array): RungEvent | null {
       mint: r.pubkey(),
       reason: enumName(REFUND_REASONS, r.u8(), "RefundReason"),
       lamportsReturned: r.u64(),
+      slot: r.u64(),
+    };
+  }
+  if (startsWith(data, RUNG_EVENT.DirectFilled)) {
+    const r = new Reader(data, 8);
+    return {
+      name: "DirectFilled",
+      user: r.pubkey(),
+      mint: r.pubkey(),
+      venue: enumName(VENUES, r.u8(), "Venue"),
+      amount: r.u64(),
+      tokensBought: r.u64(),
+      lamportsSpent: r.u64(),
+      rungIndex: r.u8(),
+      rungBps: r.u16(),
+      minTokensOut: r.u64(),
+      referenceSlot: r.u64(),
+      expectedTokensSeen: r.u64(),
+      capBps: r.u16(),
+      feeLamports: r.u64(),
       slot: r.u64(),
     };
   }

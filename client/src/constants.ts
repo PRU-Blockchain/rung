@@ -54,6 +54,28 @@ export const MIN_WINDOW_SLOTS = 1n;
 export const MAX_WINDOW_SLOTS = 16n;
 export const MAX_LIFETIME_SLOTS = 300n;
 
+// --- Direct ladder (programs/rung/src/constants.rs) -----------------------------
+
+export const REFERENCE_SEED = ascii("ref");
+/** A direct buy may stay valid at most this many slots after `sign_slot`. */
+export const MAX_DIRECT_LIFETIME_SLOTS = 300n;
+/** A record may be closed this many slots after it was written: after every buy it can affect has expired. */
+export const REFERENCE_LIFETIME_SLOTS = MAX_DIRECT_LIFETIME_SLOTS + 32n;
+export const MAX_DIRECT_BPS = 10_000;
+/** The direct fee rate the program accepts (basis points of the lamports spent). */
+export const DIRECT_FEE_BPS = 0;
+/** The level that cancels a direct buy. Final. */
+export const LEVEL_CANCELLED = 255;
+/**
+ * Bytes of the ref_key whose lowercase hex (32 characters) is the seed, under the user and owner SPL Token, of
+ * an order's temporary wrapped-SOL account (`directWsolSeed`). One address per order.
+ */
+export const DIRECT_WSOL_SEED_KEY_BYTES = 16;
+/** PROVISIONAL (the owner must confirm before mainnet): where a non-zero direct fee would go. */
+export const FEE_RECIPIENT = new PublicKey("9yWQH6bDLpwWNmD6UeQvWshfrRmufv8EHf6zWety9dCL");
+/** 8-byte discriminator + `ReferenceRecord::INIT_SPACE`. */
+export const REFERENCE_RECORD_LEN = 107;
+
 // --- Modes ------------------------------------------------------------------
 
 /** Rung slippages in basis points. The last rung is the cap. */
@@ -79,10 +101,21 @@ export const RUNG_IX = {
 
 export const ORDER_DISCRIMINATOR = [134, 173, 223, 185, 77, 86, 28, 51] as const;
 
+/** The direct ladder's four instructions (programs/rung/src/direct.rs). */
+export const DIRECT_IX = {
+  recordReference: [117, 191, 226, 186, 174, 80, 200, 178],
+  setLevel: [47, 218, 223, 125, 89, 107, 161, 148],
+  closeReference: [49, 51, 92, 183, 44, 119, 54, 168],
+  buyDirect: [67, 70, 156, 194, 208, 111, 193, 100],
+} as const;
+
+export const REFERENCE_RECORD_DISCRIMINATOR = [17, 143, 92, 212, 56, 205, 248, 48] as const;
+
 export const RUNG_EVENT = {
   OrderOpened: [2, 254, 197, 24, 41, 166, 225, 56],
   OrderFilled: [120, 124, 109, 66, 249, 116, 174, 30],
   OrderRefunded: [120, 155, 10, 169, 7, 98, 202, 187],
+  DirectFilled: [114, 121, 169, 131, 103, 171, 229, 93],
 } as const;
 
 export const PUMP_IX = {

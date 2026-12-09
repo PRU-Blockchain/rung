@@ -23,7 +23,7 @@ test("program id, discriminators and seeds equal the IDL", () => {
   assert.equal(idl.address, client.RUNG_PROGRAM_ID.toBase58());
   const ix = Object.fromEntries(idl.instructions.map((i: { name: string; discriminator: number[] }) => [i.name, i.discriminator]));
   assert.deepEqual(
-    { open_order: client.RUNG_IX.openOrder, try_rung: client.RUNG_IX.tryRung, refund: client.RUNG_IX.refund, cancel: client.RUNG_IX.cancel },
+    { open_order: client.RUNG_IX.openOrder, try_rung: client.RUNG_IX.tryRung, refund: client.RUNG_IX.refund, cancel: client.RUNG_IX.cancel, record_reference: client.DIRECT_IX.recordReference, set_level: client.DIRECT_IX.setLevel, close_reference: client.DIRECT_IX.closeReference, buy_direct: client.DIRECT_IX.buyDirect },
     ix,
   );
   assert.deepEqual(idl.accounts[0].discriminator, client.ORDER_DISCRIMINATOR);
