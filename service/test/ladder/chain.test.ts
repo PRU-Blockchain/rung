@@ -1,11 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { DIRECT_FEE_BPS, PublicKey, bondingCurvePda, checkDirectArgs } from "@rung/client";
+import { AMM_FEE_CONFIG, DIRECT_FEE_BPS, PublicKey, bondingCurvePda, checkDirectArgs } from "@rung/client";
 import { makeChainReader } from "../../src/ladder/chain.ts";
 import { getLadder } from "../../src/ladder/ladder-service.ts";
 import { CURVE_K, reconstruct } from "../../src/ladder/reconstruct.ts";
-import { curveAccounts, fakeRpc, fixture, loadPrior, poolAccounts, poolKOf, tsOf } from "./helpers.ts";
+import { curveAccounts, fakePoolFeeConfig, fakeRpc, fixture, loadPrior, poolAccounts, poolKOf, tsOf } from "./helpers.ts";
 
 const AMOUNT = 10_000_000n;
 
@@ -67,6 +67,23 @@ test("readMarket on a graduated mint: the canonical PumpSwap pool, effective res
   assert.ok(!rpc.calls.some((c) => c.method === "getSignaturesForAddress"));
 });
 
+test("pool reads carry PumpSwap's FeeConfig for the fee model, in the same account batch (no extra RPC call)", async () => {
+  const v = fixture("pool");
+  const mint = new PublicKey(v.mint);
+  const { accounts } = poolAccounts(mint, { base: 300_000_000_000_000n, vaultQuote: 80_000_000_000n, virtualQuote: 17_500_000_000n });
+  const a = fakeRpc(accounts, { slot: 5000 });
+  const m = await makeChainReader(a.call).readMarket(v.mint, { amountLamports: AMOUNT });
+  assert.deepEqual(m.poolFeeConfig, fakePoolFeeConfig());
+  const b = fakeRpc(accounts, { slot: 5000 });
+  const r = await makeChainReader(b.call).readVenue(v.mint);
+  assert.deepEqual(r.poolFeeConfig, fakePoolFeeConfig());
+  assert.equal(r.isMayhem, false);
+  assert.ok(r.k! > 0);
+  // the same number of calls as readMarket (venue resolution + one batch of the pool's accounts)
+  assert.equal(b.calls.length, a.calls.length);
+  assert.ok((b.calls.at(-1)!.params[0] as string[]).includes(AMM_FEE_CONFIG.toBase58()));
+});
+
 test("readMarket refuses a mint that is not a pump.fun token", async () => {
   const rpc = fakeRpc(new Map());
   await assert.rejects(makeChainReader(rpc.call).readMarket("So11111111111111111111111111111111111111112", { amountLamports: AMOUNT }), /no venue for this mint/);
@@ -114,7 +131,8 @@ test("end to end over a fake RPC: every kind's rungs pass the client's checkDire
   assert.ok(kinds.has("young-curve") && kinds.has("fallback"), [...kinds].join(","));
   // pool
   const p = fixture("pool");
-  const st = reconstruct("pool", p.rows, { k: poolKOf(p.address) })!;
+  // the chain state after the newest row, rebuilt with the fee model and the FeeConfig the fake chain serves
+  const st = reconstruct("pool", p.rows, { k: poolKOf(p.address), poolFees: { feeConfig: fakePoolFeeConfig(), canonical: true } })!;
   const n = st.rows.length - 1;
   const base = BigInt(Math.round(st.T[n] * 1e6));
   const eff = BigInt(Math.round(st.S[n] * 1e9));

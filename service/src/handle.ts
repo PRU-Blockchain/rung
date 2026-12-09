@@ -389,7 +389,11 @@ async function replayRoute(env: ServiceEnv, url: URL): Promise<Response> {
     kSource = "protocol constant (standard pump.fun curve)";
   }
   const market = { venue: venue.venue, venueAddress: venue.venueAddress };
-  const result = replayVenue(rows, { venue: market.venue, createdUnix }, { prior: deps.prior, lastBuys: buys, k, perBuy: true });
+  // pools with k: PumpSwap's fee model, FeeConfig read with the pool's balances (reconstruct.ts)
+  const poolFeeConfig = venue.venue === "pool" && k !== undefined ? venue.poolFeeConfig : undefined;
+  const isMayhemPool = venue.venue === "pool" && venue.isMayhem === true;
+  const result = replayVenue(rows, { venue: market.venue, createdUnix, isMayhem: isMayhemPool }, { prior: deps.prior, lastBuys: buys, k, poolFeeConfig, perBuy: true });
+  if (isMayhemPool && result?.method.endsWith("fee model")) reasons.push("mayhem pool: PumpSwap's fee model is not valid there, prices are approximate");
   if (result?.method.startsWith("token tracking")) reasons.push("mayhem curve: the agent's trades break constant product, prices were tracked from token amounts");
   if (result?.method.startsWith("average-price")) reasons.push("no usable pair of rows: prices are the trades' average prices");
   return jsonOf(200, {

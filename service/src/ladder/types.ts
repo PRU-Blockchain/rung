@@ -1,4 +1,5 @@
 import type { PriorTable } from "../rule/index.ts";
+import type { PoolFeeTable, SlotOrdering } from "./reconstruct.ts";
 
 export type VenueType = "curve" | "pool";
 
@@ -48,6 +49,11 @@ export interface Market {
   poolVirtualQuoteReserve?: bigint;
   /** The account's mayhem-mode flag (curve: BondingCurve.is_mayhem_mode; pool: Pool.is_mayhem_mode). */
   isMayhem: boolean;
+  /**
+   * Pool only: PumpSwap's FeeConfig (Pump Fees program), read in the same account batch as the pool's balances. With it the
+   * history is rebuilt with the fee model (reconstruct.ts); without it, by the chain's k alone. The pool is the canonical one.
+   */
+  poolFeeConfig?: PoolFeeTable;
   /** Curve creation time (unix s) when known, and how it was found. */
   createdUnix?: number;
   /** When the creation time is not known but the curve is known to be at least this old (seconds). */
@@ -132,6 +138,10 @@ export interface LadderServiceResult {
     method: string | null;
     /** |chain spot now / reconstructed spot after the newest row - 1|, bps (null when not computed). */
     chainPriceGapBps: number | null;
+    /** Intra-slot ordering of the rows (slots with rows of several transactions): chained, last row only, or published order kept. */
+    slotOrdering?: SlotOrdering | null;
+    /** True when the history's prices are approximate (a mayhem pool on the fee model). */
+    approximate?: boolean;
     error?: string;
   };
   age: { seconds: number | null; source: string };

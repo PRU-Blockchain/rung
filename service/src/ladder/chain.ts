@@ -25,6 +25,7 @@ import {
   quotePoolOrder,
   resolveVenue,
 } from "@rung/client";
+import type { PoolFeeTable } from "./reconstruct.ts";
 import type { Market } from "./types.ts";
 
 export type RpcCall = (method: string, params: unknown[]) => Promise<any>;
@@ -86,7 +87,8 @@ export function makeChainReader(call: RpcCall, options: ChainReaderOptions = {})
       const quoteBalance = decodeTokenAccount(quoteInfo.data).amount;
       const reserves = poolReserves(pool, baseBalance, quoteBalance);
       const { supply, decimals } = decodeMint(mintInfo.data);
-      const q = quotePoolOrder(amount, reserves, decodeFeeConfig(feeInfo.data), supply);
+      const feeConfig = decodeFeeConfig(feeInfo.data);
+      const q = quotePoolOrder(amount, reserves, feeConfig, supply);
       return {
         venue: "pool",
         venueAddress: poolAddress.toBase58(),
@@ -99,6 +101,8 @@ export function makeChainReader(call: RpcCall, options: ChainReaderOptions = {})
         realQuoteReserve: quoteBalance,
         poolVirtualQuoteReserve: pool.virtualQuoteReserves,
         isMayhem: pool.isMayhemMode,
+        // the same account the quote uses, read in the same batch: the history's fee model costs no extra RPC call
+        poolFeeConfig: { flatFees: feeConfig.flatFees, feeTiers: feeConfig.feeTiers },
         quote: { amountLamports: amount, expectedTokens: q.expectedTokensSeen, rawTokens: q.rawTokensSeen },
       };
     }
@@ -145,10 +149,19 @@ export function makeChainReader(call: RpcCall, options: ChainReaderOptions = {})
 
   /**
    * For the replay: which venue the mint trades on and, for a PumpSwap pool, the constant product the chain reports now
-   * (effective SOL reserve x base reserve, UI units). The venue read can throw (no venue: "no venue for this mint");
-   * the pool's constant product cannot: when its accounts cannot be read, `k` is null and `kError` says why.
+   * (effective SOL reserve x base reserve, UI units), PumpSwap's FeeConfig (same account batch) and the pool's mayhem flag.
+   * The venue read can throw (no venue: "no venue for this mint"); the pool's constant product cannot: when its accounts
+   * cannot be read, `k` is null and `kError` says why. A missing FeeConfig only leaves `poolFeeConfig` out (k alone).
    */
-  async function readVenue(mint: string): Promise<{ venue: "curve" | "pool"; venueAddress: string; slot: number; k: number | null; kError?: string }> {
+  async function readVenue(mint: string): Promise<{
+    venue: "curve" | "pool";
+    venueAddress: string;
+    slot: number;
+    k: number | null;
+    kError?: string;
+    poolFeeConfig?: PoolFeeTable;
+    isMayhem?: boolean;
+  }> {
     let mintKey: InstanceType<typeof PublicKey>;
     try {
       mintKey = new PublicKey(mint);
@@ -170,8 +183,9 @@ export function makeChainReader(call: RpcCall, options: ChainReaderOptions = {})
     if (!r.ok) throw new Error(`no venue for this mint: ${r.reason}`);
     if (r.venue === "Curve") return { venue: "curve", venueAddress: bondingCurvePda(mintKey).toBase58(), slot, k: null };
     const venueAddress = r.poolAddress.toBase58();
+    const isMayhem = r.pool.isMayhemMode;
     try {
-      const [baseInfo, quoteInfo, mintInfo] = await conn.getMultipleAccountsInfo([r.pool.poolBaseTokenAccount, r.pool.poolQuoteTokenAccount, mintKey]);
+      const [baseInfo, quoteInfo, mintInfo, feeInfo] = await conn.getMultipleAccountsInfo([r.pool.poolBaseTokenAccount, r.pool.poolQuoteTokenAccount, mintKey, AMM_FEE_CONFIG]);
       if (!baseInfo || !baseInfo.owner.equals(r.tokenProgram)) throw new Error("pool base token account not found");
       if (!quoteInfo || !quoteInfo.owner.equals(TOKEN_PROGRAM_ID)) throw new Error("pool quote token account not found");
       if (!mintInfo) throw new Error("mint not found");
@@ -179,9 +193,18 @@ export function makeChainReader(call: RpcCall, options: ChainReaderOptions = {})
       const { decimals } = decodeMint(mintInfo.data);
       const k = (Number(reserves.virtualQuoteReserves) / 1e9) * (Number(reserves.virtualTokenReserves) / 10 ** decimals);
       if (!Number.isFinite(k) || k <= 0) throw new Error(`the pool's reserves (${reserves.virtualQuoteReserves} / ${reserves.virtualTokenReserves}) give no constant product`);
-      return { venue: "pool", venueAddress, slot, k };
+      let poolFeeConfig: PoolFeeTable | undefined;
+      try {
+        if (feeInfo) {
+          const c = decodeFeeConfig(feeInfo.data);
+          poolFeeConfig = { flatFees: c.flatFees, feeTiers: c.feeTiers };
+        }
+      } catch {
+        poolFeeConfig = undefined;
+      }
+      return { venue: "pool", venueAddress, slot, k, isMayhem, ...(poolFeeConfig ? { poolFeeConfig } : {}) };
     } catch (e) {
-      return { venue: "pool", venueAddress, slot, k: null, kError: e instanceof Error ? e.message : String(e) };
+      return { venue: "pool", venueAddress, slot, k: null, kError: e instanceof Error ? e.message : String(e), isMayhem };
     }
   }
 

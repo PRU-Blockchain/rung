@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { PublicKey } from "@rung/client";
 import { CURVE_K, reconstruct } from "../src/ladder/reconstruct.ts";
 import { DEVNET_GENESIS_HASH } from "../src/rpc.ts";
-import { curveAccounts, fakeRpc, fixture, poolAccounts, poolKOf, tsOf } from "./ladder/helpers.ts";
+import { curveAccounts, fakePoolFeeConfig, fakeRpc, fixture, poolAccounts, poolKOf, tsOf } from "./ladder/helpers.ts";
 import { getFrom, reply, testEnv } from "./helpers/env.mjs";
 
 const CG_KEY = "cg-key-SECRET-98765-never-print";
@@ -57,10 +57,13 @@ function olderCurve() {
   };
 }
 
-/** The fixture pool's chain state, consistent with its rows (k from the saved pool entry). */
+/**
+ * The fixture pool's chain state, consistent with its rows (k from the saved pool entry), rebuilt with the fee model and
+ * the FeeConfig the fake chain serves, as the service rebuilds it.
+ */
 function pool() {
   const p = fixture("pool");
-  const st = reconstruct("pool", p.rows, { k: poolKOf(p.address) });
+  const st = reconstruct("pool", p.rows, { k: poolKOf(p.address), poolFees: { feeConfig: fakePoolFeeConfig(), canonical: true } });
   const n = st.rows.length - 1;
   const base = BigInt(Math.round(st.T[n] * 1e6));
   const eff = BigInt(Math.round(st.S[n] * 1e9));
@@ -134,7 +137,7 @@ test("GET /api/replay: a pool is replayed with the chain's constant product; buy
   const r = await json(await getFrom(env, `/api/replay?mint=${p.v.mint}`));
   assert.equal(r.status, 200, r.text);
   assert.equal(r.body.requestedBuys, 50);
-  assert.equal(r.body.result.method, "closed form, chain k");
+  assert.equal(r.body.result.method, "closed form, chain k + fee model");
   assert.match(r.body.k.source, /^chain/);
   assert.ok(Math.abs(r.body.k.value - poolKOf(p.v.address)) / poolKOf(p.v.address) < 1e-6);
   assert.equal(r.body.approximate, false);

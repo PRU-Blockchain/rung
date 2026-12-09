@@ -5,7 +5,8 @@
 //     Solana chain at `market.slot`. CoinGecko is never used for them.
 //   - CoinGecko onchain trade rows (`fetchTrades`) only feed the rule's HISTORY: the price moves this token's recent buys
 //     saw 3 / 7 / 11 slots later. The rows are turned into post-trade prices with the closed form of reconstruct.ts,
-//     using the constant product the chain reports now.
+//     using the constant product the chain reports now; on a pool also PumpSwap's fee model (FeeConfig from readMarket),
+//     and rows of one slot are put in the order their states chain (reconstruct.ts header; counts in data.slotOrdering).
 //   - The rule itself is @rung/rule `ladderFor` (unchanged): young curve (<= 600 s) -> 15 / 40 / 75 %; otherwise weighted
 //     percentiles 0.85 / 0.95 / 0.995 of the moves, half-life 300 slots, prior mixed in below an effective sample of 8,
 //     fallback 10 / 20 / 30 % (third rung x1.5) when the prior has no cell; then the user cap (default 50 %).
@@ -143,7 +144,10 @@ export async function getLadder(input: LadderInputJson, deps: LadderDeps, option
     if (agentPool) warnings.push("mayhem-agent-trades");
   } else {
     const kChain = (Number(market.seenQuoteReserve) / 1e9) * (Number(market.seenBaseReserve) / pow10(market.decimals));
-    state = reconstruct(market.venue, rows, Number.isFinite(kChain) && kChain > 0 ? { k: kChain } : {});
+    const kOk = Number.isFinite(kChain) && kChain > 0;
+    // pools: the fee model needs the chain's k and PumpSwap's FeeConfig (readMarket reads it with the pool's balances)
+    const poolFees = market.venue === "pool" && market.poolFeeConfig ? { poolFees: { feeConfig: market.poolFeeConfig, canonical: true, mayhem: market.isMayhem } } : {};
+    state = reconstruct(market.venue, rows, kOk ? { k: kChain, ...poolFees } : {});
     ladder = ladderFor({
       venue: market.venue,
       quoteSlot: market.slot,
@@ -227,6 +231,7 @@ export async function getLadder(input: LadderInputJson, deps: LadderDeps, option
       newestTradeAgeSeconds: newest === null ? null : Math.round(nowUnix - newest),
       method: state ? state.method : mayhemCurve || agentPool ? "not used (mayhem)" : null,
       chainPriceGapBps: gapBps,
+      ...(state ? { slotOrdering: state.slotOrdering, approximate: state.approximate } : {}),
       ...(fetchError ? { error: fetchError } : {}),
     },
     age: { seconds: age.seconds === undefined ? null : Math.round(age.seconds), source: age.source },

@@ -12,18 +12,24 @@
 // The method is cg-replay.mjs's (fresh-reference model, `evalAnchor`), ported line for line: prices are rebuilt from the rows
 // by reconstruct.ts without chain data (protocol k on standard curves, pair-estimated k on pools, token tracking on mayhem
 // curves), the buyer's own effective price is (S + X) / T with X = max(buy SOL, 0.001), the reference is D slots after the
-// buy (D = 0: the buy's own state). tools/compare-cg-replay.mjs and test/replay.test.ts check it against cg-replay.mjs.
+// buy (D = 0: the buy's own state). tools/compare-cg-replay.mjs and test/replay.test.ts check it against cg-replay.mjs
+// with `legacy: true`. By default the v2 corrections of reconstruct.ts apply: rows of one slot in the order their states
+// chain (standard curves; pools on the fee model) and, for a pool given `k` and `poolFeeConfig`, PumpSwap's fee model.
 
 import { ladderFor } from "../rule/index.ts";
 import type { PriorTable } from "../rule/index.ts";
 import { SLOT_SECONDS, isSolQuoted, reconstruct } from "./reconstruct.ts";
-import type { VenueState } from "./reconstruct.ts";
+import type { PoolFeeTable, ReconstructOptions, SlotOrdering, VenueState } from "./reconstruct.ts";
 import type { CgTradeRow, VenueType } from "./types.ts";
 
 export interface ReplayMarket {
   venue: VenueType;
   /** Curve creation time (unix s), if known (CoinGecko pool_created_at or the chain). */
   createdUnix?: number | null;
+  /** Pool only: the Pool account's mayhem flag (the fee model is not valid there: the result is marked approximate). */
+  isMayhem?: boolean;
+  /** Pool only: false when the pool is not the mint's canonical PumpSwap pool (flat fees). Default true. */
+  canonical?: boolean;
 }
 
 export interface ReplayOptions {
@@ -47,6 +53,12 @@ export interface ReplayOptions {
    * rows are all tiny (volume-bot) trades; the D1 fixture pool rebuilds to ~0.02 SOL of reserve instead of ~313 SOL.
    */
   k?: number;
+  /**
+   * Pools with `k`: PumpSwap's FeeConfig, for the fee model (reconstruct.ts). Without it the pool is solved by k alone.
+   */
+  poolFeeConfig?: PoolFeeTable;
+  /** The method before the v2 corrections (published order inside a slot, no fee model): cg-replay.mjs's. Default false. */
+  legacy?: boolean;
 }
 
 export interface ReplayRuleTotals {
@@ -79,6 +91,8 @@ export interface ReplayResult {
   slotRange: [number, number];
   rungAuto: ReplayRuleTotals;
   marketCapTable: ReplayRuleTotals;
+  /** Intra-slot ordering of the rows (null when not applied: legacy, mayhem, average-price path, pool without the fee model). */
+  slotOrdering?: SlotOrdering | null;
   buys?: ReplayBuy[];
 }
 
@@ -146,7 +160,12 @@ export function replayVenue(rawRows: readonly CgTradeRow[], market: ReplayMarket
   }
   if (!Number.isFinite(a)) return null;
   const solUsd = options.solUsd ?? median(usd) ?? NaN;
-  const st = reconstruct(market.venue, rows, options.k != null ? { a, b, k: options.k } : { a, b });
+  const ropt: ReconstructOptions = { a, b, legacy: options.legacy === true };
+  if (options.k != null) {
+    ropt.k = options.k;
+    if (market.venue === "pool" && options.poolFeeConfig) ropt.poolFees = { feeConfig: options.poolFeeConfig, canonical: market.canonical !== false, mayhem: market.isMayhem === true };
+  }
+  const st = reconstruct(market.venue, rows, ropt);
   if (!st) return null;
   const average = st.method.startsWith("average");
   const anchors: Anchor[] = [];
@@ -189,13 +208,14 @@ export function replayVenue(rawRows: readonly CgTradeRow[], market: ReplayMarket
   const out: ReplayResult = {
     venue: market.venue,
     method: st.method,
-    approximate: st.mayhem || average,
+    approximate: st.approximate,
     delaySlots: D,
     capBps: Math.round(cap * 1e4),
     solUsd,
     slotRange: [a, b],
     rungAuto: auto,
     marketCapTable: table,
+    slotOrdering: st.slotOrdering,
   };
   if (options.perBuy !== false) {
     out.buys = done.map(({ an, r }) => ({

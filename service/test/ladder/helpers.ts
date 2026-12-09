@@ -21,6 +21,7 @@ import {
   pumpFeeConfigPda,
   rawQuote,
 } from "@rung/client";
+import type { FeeConfig } from "@rung/client";
 import { CURVE_K, reconstruct } from "../../src/ladder/reconstruct.ts";
 import type { CgTradeRow, Market, VenueType } from "../../src/ladder/types.ts";
 
@@ -39,6 +40,18 @@ export interface FixtureVenue {
 }
 
 export const WINDOW = JSON.parse(fs.readFileSync(path.join(D1, "window.json"), "utf8"));
+
+/** PumpSwap's FeeConfig (Pump Fees program) as the research scripts hold it: { flatFees, feeTiers: [{ thresholdLamports, fees: { lp, protocol, creator } }] }. */
+export const D1_FEE_CONFIG_RAW = JSON.parse(fs.readFileSync(path.join(D1, "amm-fee-config.json"), "utf8"));
+
+/** The same FeeConfig in the client library's decoded shape (what `decodeFeeConfig` gives for the account). */
+export function d1FeeConfig(): Pick<FeeConfig, "flatFees" | "feeTiers"> {
+  const fees = (f: { lp: number; protocol: number; creator: number }) => ({ lpFeeBps: BigInt(f.lp), protocolFeeBps: BigInt(f.protocol), creatorFeeBps: BigInt(f.creator) });
+  return {
+    flatFees: fees(D1_FEE_CONFIG_RAW.flatFees),
+    feeTiers: D1_FEE_CONFIG_RAW.feeTiers.map((t: { thresholdLamports: string; fees: { lp: number; protocol: number; creator: number } }) => ({ marketCapLamportsThreshold: BigInt(t.thresholdLamports), fees: fees(t.fees) })),
+  };
+}
 
 export function venueRows(address: string, dir = D1): CgTradeRow[] {
   const files = fs
@@ -78,12 +91,14 @@ export function poolKOf(address: string): number {
 /**
  * A market whose reserves are the reconstructed state after the newest row at or before `atUnix` (so the chain and the
  * history agree), quoted `slotsAfter` slots later. Curve: standard k. Pool: k from the saved pool entry (poolKOf); vault =
- * effective - 17.5 SOL of virtual_quote_reserves.
+ * effective - 17.5 SOL of virtual_quote_reserves; with `extra.poolFeeConfig` the state comes from the fee model, as the
+ * ladder service will rebuild it.
  */
 export function marketAfter(v: FixtureVenue, atUnix = Infinity, extra: Partial<Market> = {}, slotsAfter = 2, amountLamports = 10_000_000n): Market {
   const last = lastRowAtOrBefore(v.rows, atUnix);
   const rows = v.rows.filter((d) => slotOf(d) <= slotOf(last));
-  const st = reconstruct(v.type, rows, v.type === "pool" ? { k: poolKOf(v.address) } : {})!;
+  const poolOpt = extra.poolFeeConfig ? { poolFees: { feeConfig: extra.poolFeeConfig, canonical: true } } : {};
+  const st = reconstruct(v.type, rows, v.type === "pool" ? { k: poolKOf(v.address), ...poolOpt } : {})!;
   const n = st.rows.length - 1;
   const S = st.S[n];
   const T = v.type === "curve" && !st.mayhem ? CURVE_K / S : st.T[n];
@@ -202,6 +217,12 @@ export function curveAccounts(mint: PublicKey, c: { vTok: bigint; vQuote: bigint
   m.set(bondingCurvePda(mint).toBase58(), { owner: PUMP_PROGRAM_ID, data: encodeCurve({ vTok: c.vTok, vQuote: c.vQuote, rTok: c.vTok > 279_900_000_000_000n ? c.vTok - 279_900_000_000_000n : 0n, rQuote: c.vQuote > 30_000_000_000n ? c.vQuote - 30_000_000_000n : 0n, mayhem: c.mayhem }) });
   m.set(pumpFeeConfigPda().toBase58(), { owner: PUMP_PROGRAM_ID, data: encodeFeeConfig({ lp: 0n, protocol: 95n, creator: 30n }) });
   return m;
+}
+
+/** The PumpSwap FeeConfig `poolAccounts` serves, decoded: flat 20 / 5 / 5 bps and one tier (from 0) with the same fees. */
+export function fakePoolFeeConfig(): Pick<FeeConfig, "flatFees" | "feeTiers"> {
+  const f = { lpFeeBps: 20n, protocolFeeBps: 5n, creatorFeeBps: 5n };
+  return { flatFees: f, feeTiers: [{ marketCapLamportsThreshold: 0n, fees: f }] };
 }
 
 /** Chain accounts of a graduated mint trading in its canonical PumpSwap pool. */

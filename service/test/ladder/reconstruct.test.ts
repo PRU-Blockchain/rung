@@ -11,6 +11,7 @@ const LIB = `${RESEARCH_TOOLS}/cg-state-lib.mjs`;
 const haveLib = fs.existsSync(LIB);
 const ROLES = ["older-curve", "young-curve", "pool", "mayhem-curve", "thin"];
 
+// legacy: cg-state-lib.mjs is the method before the v2 corrections (published order inside a slot, no fee model)
 test("the port matches cg-state-lib.mjs cgVenue on every fixture venue (method, states, trade list)", { skip: !haveLib && "cg-state-lib.mjs not found" }, async () => {
   const { cgVenue } = await import(LIB);
   for (const role of ROLES) {
@@ -18,7 +19,7 @@ test("the port matches cg-state-lib.mjs cgVenue on every fixture venue (method, 
     const rows = v.rows.filter(isSolQuoted);
     for (const [a, b] of [[-Infinity, Infinity], [Number(rows.at(-1)!.attributes.block_number) + 100, Number(rows[0].attributes.block_number) - 100]]) {
       const ref = cgVenue({ type: v.type }, rows, v.created, { a, b, fromUnix: WINDOW.fromUnix, solUsd: WINDOW.solUsd });
-      const mine = reconstruct(v.type, rows, { a, b });
+      const mine = reconstruct(v.type, rows, { a, b, legacy: true });
       if (!ref) {
         assert.equal(mine, null, role);
         continue;
