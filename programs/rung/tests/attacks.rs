@@ -3,8 +3,8 @@
 //! local LiteSVM with no other traders. For each scenario the same victim
 //! (same amount, same token state, same attacker budget and timing) buys
 //! under:
-//!  (A) Rung's direct ladder: "typical" 1/3/6% and "young curve" 15/40/75%,
-//!      cap 50%;
+//!  (A) Rung's direct ladder: "typical" 1/3/6% with a 15% cap and "young
+//!      curve" 15/40/75% with a 50% cap (the caps the site suggests);
 //!  (B) one plain venue buy with the market-cap table's slippage (30% below
 //!      $1M, 9.5% below $10M; see `attack_support::venue` for the SOL price),
 //!      and (B15) one plain buy at 15%.

@@ -20,6 +20,7 @@ import {
   capRequest,
   pctNumber,
   suggestionKey,
+  suggestionOf,
   describeApiError,
   explorerTxUrl,
   extractMint,
@@ -280,36 +281,80 @@ test("home counter: two flows, direct buys only", () => {
   assert.ok(!JSON.stringify(COPY).includes("direct orders"));
 });
 
-test("cap: the suggestion, the calm note above it, the way back", () => {
-  const above = "Above the suggested cap. The cap is the most your buy can fill above the price you saw, whatever happens in between: at 80% it can cost up to 80% more.";
+test("max slippage: the suggestion, its reason, the calm note above it, the way back", () => {
+  const above = "Above the suggested max. Whatever happens while you approve, this buy can fill up to 80% above the price you see now.";
+  const why = "for this token's ladder";
   // The suggestion comes from the answer, whatever it is (15%..50%): never a fixed 50.
-  assert.deepEqual(capNotes(true, 8000, 5000), { suggested: "suggested 50%", useSuggested: true, warning: above });
+  assert.deepEqual(capNotes(true, 8000, 5000), { suggested: "suggested 50%", why: null, useSuggested: true, warning: above });
   assert.equal(capNotes(true, 2000, 1500).warning, APP.buy.capAbove("20"));
   assert.equal(capNotes(true, 2000, 1500).suggested, "suggested 15%");
   // At or below the suggestion: no note.
-  assert.deepEqual(capNotes(true, 5000, 5000), { suggested: "suggested 50%", useSuggested: false, warning: null });
-  assert.deepEqual(capNotes(true, 3000, 5000), { suggested: "suggested 50%", useSuggested: true, warning: null });
-  // Following the suggestion, or not known yet: nothing to warn about.
-  assert.deepEqual(capNotes(false, null, 5000), { suggested: "suggested 50%", useSuggested: false, warning: null });
-  assert.deepEqual(capNotes(true, 9000, undefined), { suggested: null, useSuggested: false, warning: null });
-  // An invalid own cap still offers the way back.
+  assert.deepEqual(capNotes(true, 5000, 5000), { suggested: "suggested 50%", why: null, useSuggested: false, warning: null });
+  assert.deepEqual(capNotes(true, 3000, 5000), { suggested: "suggested 50%", why: null, useSuggested: true, warning: null });
+  // Following the suggestion: its reason, nothing to warn about.
+  assert.deepEqual(capNotes(false, null, 3000), { suggested: "suggested 30%", why, useSuggested: false, warning: null });
+  assert.deepEqual(capNotes(true, 9000, undefined), { suggested: null, why: null, useSuggested: false, warning: null });
+  // An invalid own value still offers the way back.
   assert.equal(capNotes(true, null, 5000).useSuggested, true);
-  assert.equal(capNotes(true, 1250 + 5000, 5000).warning, APP.buy.capAbove("62.5"));
+  assert.equal(capNotes(true, 6250, 5000).warning, APP.buy.capAbove("62.5"));
 });
 
-test("cap: which ladder request, what the field shows", () => {
-  assert.deepEqual(capRequest(false, null, undefined), {}); // no cap parameter: learns the suggestion
-  assert.deepEqual(capRequest(true, 8000, undefined), {}); // the suggestion first, then the user's cap
-  assert.deepEqual(capRequest(true, 8000, 5000), { cap: 8000 });
-  assert.deepEqual(capRequest(true, 5000, 5000), {});
-  assert.deepEqual(capRequest(false, null, 3000), {}); // back to the suggestion
-  assert.equal(capRequest(true, null, 5000), null); // an invalid own cap: no request
+test("max slippage: one request per change, the suggestion from any answer", () => {
+  assert.deepEqual(capRequest(false, null), {}); // following the suggestion: no cap parameter
+  assert.deepEqual(capRequest(true, 8000), { cap: 8000 }); // the user's own value, in the same single request
+  assert.deepEqual(capRequest(true, 5000), { cap: 5000 });
+  assert.equal(capRequest(true, null), null); // an invalid own value: no request
+  // suggestedCapBps is on every answer, also when the request sent its own cap.
+  assert.equal(suggestionOf({ capBps: 8000, suggestedCapBps: 2400 }, true), 2400);
+  assert.equal(suggestionOf({ capBps: 2400, suggestedCapBps: 2400 }, false), 2400);
+  // An older server without the field: only an answer to a request without cap tells it.
+  assert.equal(suggestionOf({ capBps: 5000 }, false), 5000);
+  assert.equal(suggestionOf({ capBps: 8000 }, true), undefined);
   assert.equal(capFieldText(false, "", 1500), "15");
   assert.equal(capFieldText(false, "", undefined), "");
   assert.equal(capFieldText(true, "80", 5000), "80");
   assert.equal(pctNumber(5000), "50");
   assert.equal(pctNumber(1250), "12.5");
   assert.equal(suggestionKey("M", 10n), "M|10");
+});
+
+test("max slippage: the exact words", () => {
+  const B = APP.buy;
+  assert.equal(B.capLabel, "Max slippage");
+  assert.equal(B.capHelp, "The most you'll pay above the price you see now. Rung tries tighter first. Up to 100%.");
+  assert.equal(B.capSuggested("24"), "suggested 24%");
+  assert.equal(B.capWhy, "for this token's ladder");
+  assert.equal(B.useSuggested, "use suggested");
+  assert.equal(B.ladderIntro, "Rung tries the tightest level first and steps up only if the price has moved. It never goes past your max slippage.");
+  assert.equal(B.levelBasis, "Each level is counted from the live price at the moment your buy goes out.");
+  assert.equal(B.capLine("30%"), "Max slippage 30%: counted from the price you see now. No level can take you past it.");
+  assert.equal(B.cappedByUser, "held at your max slippage");
+  assert.equal(B.fitHeading, "How these two fit together");
+  assert.equal(
+    B.fitExample,
+    "You see a price of 100 and set max slippage 30%. While you approve, the price moves to 108. Level 3 (20%) may then fill up to 129.6. Your max slippage stops everything at 130. With a max slippage of 21% the same level would stop at 121.",
+  );
+  assert.ok(APP.replay.rulesNote(null).includes("the max slippage the buy page suggests"));
+});
+
+/** Every text of APP (functions called with sample arguments), for the scans below. */
+function allTexts(v: unknown): string[] {
+  if (typeof v === "string") return [v];
+  if (typeof v === "function") return allTexts((v as (...a: unknown[]) => unknown)("X", "Y", "Z"));
+  if (v && typeof v === "object") return Object.values(v).flatMap(allTexts);
+  return [];
+}
+
+test("no user-visible \"cap\" on the buy and replay pages (market cap aside)", () => {
+  const capWord = (t: string) => /\bcap(s|ped)?\b/i.test(t.replace(/market[- ]cap/gi, ""));
+  const shown = allTexts(APP).filter(capWord);
+  assert.deepEqual(shown, []);
+  // Text written straight into the JSX of the pages (between tags), not through APP.
+  for (const f of ["app/buy/buy-app.tsx", "app/replay/replay-app.tsx", "app/app-shell.tsx", "app/app-parts.tsx"]) {
+    const src = readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
+    const jsxText = [...src.matchAll(/>\s*([A-Za-z][^<>{}();=]*?)\s*</g)].map((m) => m[1]);
+    assert.deepEqual(jsxText.filter(capWord), [], f);
+  }
 });
 
 test("test levels from the address bar: local development only, whole basis points, rising, within the cap", () => {

@@ -188,11 +188,12 @@ export function explorerAddressUrl(address: string, network: Network): string {
   return `https://explorer.solana.com/address/${address}${network === "mainnet" ? "" : "?cluster=devnet"}`;
 }
 
-// --- the cap and the site's suggested cap ----------------------------------------------------------
+// --- max slippage (the program's `cap`) and the site's suggestion ---------------------------------
 //
-// GET /api/ladder answers `capBps` = the request's `cap` when one is sent, else the server's own
-// suggestion (service/src/ladder/ladder-service.ts `parseCapBps`). So the suggestion is only
-// learned from an answer to a request WITHOUT `cap`; the page keeps it per token and amount.
+// The user gives ONE number: the most they pay above the price they see now ("max slippage" on
+// screen, `cap` in the program and the API). The three levels are Rung's tries inside it.
+// GET /api/ladder answers `suggestedCapBps` on every answer (also when the request sent its own
+// `cap`), so the page reads the suggestion from whichever answer it has: no extra request.
 
 /** Basis points -> the percent number the user types: 5000 -> "50", 1250 -> "12.5". */
 export const pctNumber = (bps: number) => (bps / 100).toFixed(2).replace(/\.?0+$/, "");
@@ -200,28 +201,38 @@ export const pctNumber = (bps: number) => (bps / 100).toFixed(2).replace(/\.?0+$
 export const suggestionKey = (mint: string, amountLamports: bigint | string) => `${mint}|${amountLamports}`;
 
 /**
- * Which ladder request to send. `own`: the user changed the cap (else the page follows the
- * suggestion). Null when the user's cap is not valid. `{}`: no `cap` parameter, which also
- * teaches the page the suggestion; `{ cap }`: the user's own cap.
+ * Which ladder request to send. `own`: the user typed a max slippage (else the page follows the
+ * suggestion). Null when the typed value is not valid. `{}`: no `cap` parameter (the server applies
+ * its suggestion); `{ cap }`: the user's own value.
  */
-export function capRequest(own: boolean, userBps: number | null, suggestedBps: number | undefined): { cap?: number } | null {
-  if (own && userBps === null) return null;
-  if (suggestedBps === undefined || !own || userBps === suggestedBps) return {};
-  return { cap: userBps as number };
+export function capRequest(own: boolean, userBps: number | null): { cap?: number } | null {
+  if (!own) return {};
+  return userBps === null ? null : { cap: userBps };
 }
 
-/** What the cap field shows: the user's text, or the suggestion while the user has not changed it. */
+/** The suggestion an answer carries: `suggestedCapBps`, or (an older server) `capBps` of an answer to a request without `cap`. */
+export function suggestionOf(answer: { capBps: number; suggestedCapBps?: number }, sentCap: boolean): number | undefined {
+  if (typeof answer.suggestedCapBps === "number") return answer.suggestedCapBps;
+  return sentCap ? undefined : answer.capBps;
+}
+
+/** What the field shows: the user's text, or the suggestion while the user has not changed it. */
 export function capFieldText(own: boolean, text: string, suggestedBps: number | undefined): string {
   if (own) return text;
   return suggestedBps === undefined ? "" : pctNumber(suggestedBps);
 }
 
-/** The small lines by the cap field: the suggestion, the way back to it, and the calm note above it. */
-export function capNotes(own: boolean, userBps: number | null, suggestedBps: number | undefined): { suggested: string | null; useSuggested: boolean; warning: string | null } {
-  if (suggestedBps === undefined) return { suggested: null, useSuggested: false, warning: null };
+/** The small lines by the field: the suggestion (with its reason while followed), the way back to it, and the calm note above it. */
+export function capNotes(
+  own: boolean,
+  userBps: number | null,
+  suggestedBps: number | undefined,
+): { suggested: string | null; why: string | null; useSuggested: boolean; warning: string | null } {
+  if (suggestedBps === undefined) return { suggested: null, why: null, useSuggested: false, warning: null };
   const differs = own && userBps !== null && userBps !== suggestedBps;
   return {
     suggested: APP.buy.capSuggested(pctNumber(suggestedBps)),
+    why: own ? null : APP.buy.capWhy,
     useSuggested: own && (userBps === null || differs),
     warning: own && userBps !== null && userBps > suggestedBps ? APP.buy.capAbove(pctNumber(userBps)) : null,
   };
