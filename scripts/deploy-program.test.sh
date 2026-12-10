@@ -20,7 +20,15 @@ solana-keygen new --silent --no-bip39-passphrase -o "$tmp/wallet.json" >/dev/nul
 solana-keygen new --silent --no-bip39-passphrase -o "$tmp/other-program.json" >/dev/null
 
 sha="$(sha256sum "$so" | cut -d' ' -f1)"
-program_id="$(solana address -k "$program_keypair")"
+program_id="$(sed -n 's/^declare_id!("\([1-9A-HJ-NP-Za-km-z]\{32,44\}\)");.*/\1/p' "$repo_root/programs/rung/src/lib.rs")"
+# In a fresh clone the build tools write a random key to target/deploy/rung-keypair.json. That file is
+# not the program's key, and the deploy script rightly refuses it; the cases below then run without a
+# program key file (the script allows that for an existing program), and the one case that needs the
+# real key file is skipped.
+have_real_key=no
+if [[ -f "$program_keypair" && "$(solana address -k "$program_keypair")" == "$program_id" ]]; then have_real_key=yes; fi
+default_program_keypair="$program_keypair"
+[[ "$have_real_key" == yes ]] || default_program_keypair="$tmp/no-program-key.json"
 # An address no RPC answers on: a case that wrongly reaches the network fails loudly instead of passing.
 dead_rpc="https://rung-test.invalid/?api-key=SECRET-VALUE"
 
@@ -32,7 +40,7 @@ expect_refusal() {
   local name="$1" want="$2"
   shift 2
   local out code
-  out="$(ENV_FILE="$tmp/no-such-env" RPC_URL="${RPC_URL_FOR_CASE-}" bash "$script" "$@" 2>&1)"
+  out="$(ENV_FILE="$tmp/no-such-env" RPC_URL="${RPC_URL_FOR_CASE-}" PROGRAM_KEYPAIR="${PROGRAM_KEYPAIR-$default_program_keypair}" bash "$script" "$@" 2>&1)"
   code=$?
   if [[ $code -ne 0 && "$out" == *"$want"* && "$out" == *"Nothing was sent."* && "$out" != *"SECRET-VALUE"* ]]; then
     pass=$((pass + 1))
@@ -75,8 +83,12 @@ RPC_URL_FOR_CASE="$dead_rpc" expect_refusal "deploy without --confirm" "--deploy
   --network mainnet "${good[@]}" --deploy
 RPC_URL_FOR_CASE="$dead_rpc" expect_refusal "deploy with a wrong --confirm" "--deploy needs --confirm $program_id" \
   --network mainnet "${good[@]}" --deploy --confirm "$(solana address -k "$tmp/wallet.json")"
-RPC_URL_FOR_CASE="$dead_rpc" expect_refusal "the wallet as the program key" "the wallet and the program key are the same file" \
-  --network mainnet --wallet "$program_keypair" --sha256 "$sha" --check
+if [[ "$have_real_key" == yes ]]; then
+  RPC_URL_FOR_CASE="$dead_rpc" expect_refusal "the wallet as the program key" "the wallet and the program key are the same file" \
+    --network mainnet --wallet "$program_keypair" --sha256 "$sha" --check
+else
+  echo "skip the wallet as the program key (needs the program's own key file, which is not in the repository)"
+fi
 RPC_URL_FOR_CASE="$dead_rpc" expect_refusal "the wallet as the buffer key" "the buffer key must be a file of its own" \
   --network mainnet "${good[@]}" --buffer "$tmp/wallet.json" --check
 # The last guard before the network: an RPC that does not answer is a refusal too, and its key stays hidden.

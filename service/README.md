@@ -107,8 +107,13 @@ configured network.
 
 The trades of the last 15 minutes (CoinGecko onchain API, shared with the ladder's cache) are
 replayed under two rules: Rung Auto (the rule library's ladder, three tries landing 3 / 7 / 11
-slots after the reference) and the market-cap table (one try). Pools are replayed with the
-constant product the chain reports now; curves with the protocol constant.
+slots after the reference) and the market-cap table (one try). Curves are rebuilt from the
+CoinGecko rows alone, with the protocol constant. Pools need the rows, the constant product the
+chain reports now, and Pump's public fee table (read from the chain in the same batch): a buy
+row's SOL is what entered the pool, a sell row's SOL is what the seller received, and the fee
+tier follows the pool's market cap. CoinGecko rows carry no position inside a block, so rows of
+one slot are put in the order their own states chain; where they do not chain, the published
+order is kept and counted (`result.slotOrdering`).
 
 ```json
 {
@@ -117,8 +122,9 @@ constant product the chain reports now; curves with the protocol constant.
   "approximate": false,
   "approximateReasons": [],
   "result": {
-    "venue": "pool", "method": "closed form, chain k", "approximate": false, "delaySlots": 0, "capBps": 5000,
+    "venue": "pool", "method": "closed form, chain k + fee model", "approximate": false, "delaySlots": 0, "capBps": 5000,
     "solUsd": 0, "slotRange": [0, 0],
+    "slotOrdering": { "multiRowSlots": 0, "fullChain": 0, "lastOnly": 0, "fallback": 0, "fallbackWhy": {} },
     "rungAuto": { "buys": 0, "fills": 0, "fillRate": null, "firstTryFills": 0, "mostASandwichBotCouldHaveTakenSol": 0 },
     "marketCapTable": { "buys": 0, "fills": 0, "fillRate": null, "mostASandwichBotCouldHaveTakenSol": 0 },
     "buys": [{ "slot": 0, "tx": "...", "sol": 0, "rungsBps": [0, 0, 0],
@@ -133,7 +139,8 @@ constant product the chain reports now; curves with the protocol constant.
   bot take, never money that was taken.
 - `approximate` is true, with the reasons in `approximateReasons`, when the pool's constant
   product could not be read from the chain (prices are then rebuilt from pairs of rows), on a
-  mayhem curve, or when no usable pair of rows exists.
+  mayhem curve, on a pool with the mayhem flag (the fee model does not hold there), or when no
+  usable pair of rows exists.
 - `result` is null (and `reason` says so) when the venue had no SOL-quoted trades in the window.
 - 503 `the trade history is unavailable (CoinGecko onchain API): ...` when there is no key or
   CoinGecko cannot be read; 400 / 404 / 502 as for the ladder.
@@ -144,8 +151,9 @@ A JSON-RPC 2.0 request or a batch of up to 20, forwarded to the RPC if every met
 `getGenesisHash, getSlot, getBlockHeight, getLatestBlockhash, getAccountInfo,
 getMultipleAccounts, getBalance, getMinimumBalanceForRentExemption, getSignatureStatuses,
 getTransaction, simulateTransaction`, plus `sendTransaction` on devnet only (the devnet buy is
-simulated, then sent, through this proxy). On mainnet nothing is sent through it: the buy goes to
-Jito, relayed transactions through `/api/relay`. The RPC's answer comes back as it is, with the
+simulated, then sent, through this proxy). On mainnet nothing is sent through it: the buy, the
+record and a level raise go to Jito only (`/api/jito`); a cancel goes to Jito and through
+`/api/relay`. The RPC's answer comes back as it is, with the
 RPC URL and its key-like pieces removed.
 
 ### POST /api/cosign
@@ -158,6 +166,11 @@ relayer's rules" below.
 
 `{ "transaction": "<base64>" }`, fully signed and passing the co-sign rules -> sent over the RPC
 -> `{ "signature": "..." }`. Anything else 400; 502 when the RPC refuses it. Devnet: 404.
+
+The page uses this road for a cancel only. The record and a level raise are not sent over an RPC,
+where a transaction is visible before it lands: a record seen on its way can be front-run (the
+price is pushed first and the record captures the pushed price; `docs/ATTACKS.md`, scenario 5).
+They go to Jito alone, as bundles of one with the relayer's own tip.
 
 ### POST /api/jito (mainnet)
 
@@ -233,8 +246,8 @@ The RPC URL and the keys are never printed, logged or put into an answer.
 ## Run it for devnet
 
 ```bash
-cd ~/rung-direct/client && npm install
-cd ~/rung-direct/service && npm install
+(cd client && npm install)                      # from the repository root
+cd service && npm install
 RELAYER_EPHEMERAL=1 npm run dev:devnet          # http://127.0.0.1:5190/api/config
 # or with a funded devnet relayer:
 RELAYER_KEYPAIR=<path of the keypair file> npm run dev:devnet
