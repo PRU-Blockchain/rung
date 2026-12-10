@@ -41,6 +41,7 @@ import {
   splitWarnings,
   statusText,
   suggestionKey,
+  suggestionOf,
   stepStates,
   tipRanges,
   tokensText,
@@ -134,7 +135,7 @@ function BuyForm({ config }: { config: ServiceConfig }) {
   // The cap follows the site's suggestion until the user types one (`capOwn`).
   const [capText, setCapText] = useState(remembered.cap ?? "");
   const [capOwn, setCapOwn] = useState(Boolean(remembered.cap));
-  /** The suggested cap (bps) per token and amount, learned from ladder answers to requests without `cap`. */
+  /** The suggested max slippage (bps) per token and amount, from the ladder answers' `suggestedCapBps`. */
   const [suggested, setSuggested] = useState<Record<string, number>>({});
   const [jitoText, setJitoText] = useState(config.defaultTipLamports);
   const [relayerText, setRelayerText] = useState(config.relayerTipDefaultLamports);
@@ -164,8 +165,8 @@ function BuyForm({ config }: { config: ServiceConfig }) {
   const relayer = parseTip(relayerText, ranges.relayer.min, ranges.relayer.max);
   const sKey = mint.kind === "ok" && amount.kind === "ok" ? suggestionKey(mint.value, amount.value) : null;
   const suggestedBps = sKey ? suggested[sKey] : undefined;
-  const request = sKey ? capRequest(capOwn, userCapBps, suggestedBps) : null;
-  // "auto": no `cap` parameter (the answer's capBps is the suggestion).
+  const request = sKey ? capRequest(capOwn, userCapBps) : null;
+  // "auto": no `cap` parameter (the server applies its suggestion).
   const key = sKey && request ? `${sKey}|${request.cap ?? "auto"}` : null;
   const notes = capNotes(capOwn, userCapBps, suggestedBps);
 
@@ -216,7 +217,8 @@ function BuyForm({ config }: { config: ServiceConfig }) {
       setLadder((prev) => ({ status: "loading", key, previous: prev.status === "ok" ? prev.data : prev.status === "loading" ? prev.previous : undefined }));
       getJson<LadderResult>(`/api/ladder?mint=${encodeURIComponent(m)}&amount=${a}${c === "auto" ? "" : `&cap=${c}`}`, { signal: ctl.signal })
         .then((r) => {
-          if (r.ok && c === "auto") setSuggested((s) => ({ ...s, [suggestionKey(m, a)]: r.data.capBps }));
+          const sug = r.ok ? suggestionOf(r.data, c !== "auto") : undefined;
+          if (sug !== undefined) setSuggested((s) => ({ ...s, [suggestionKey(m, a)]: sug }));
           // Local development only: levels typed into the address bar replace the measured ones (see testRungsFrom).
           const test = r.ok ? testRungsFrom(window.location.search, process.env.NODE_ENV !== "production") : null;
           setLadder(r.ok ? { status: "ok", key, data: test ? withTestRungs(r.data, test) : r.data, at: Date.now() } : { status: "error", key, failure: r });
@@ -413,7 +415,10 @@ function BuyForm({ config }: { config: ServiceConfig }) {
             </div>
             {notes.suggested && (
               <p className="cap-suggest">
-                <span>{notes.suggested}</span>
+                <span>
+                  {notes.suggested}
+                  {notes.why && <span className="cap-why"> {notes.why}</span>}
+                </span>
                 {notes.useSuggested && (
                   <button
                     type="button"
@@ -545,6 +550,7 @@ function LadderCard(p: { state: LadderState; live: Live; liveRungs: [number, num
         )}
       </div>
 
+      <p className="ladder-intro">{B.ladderIntro}</p>
       {s.status === "idle" && <p className="tool-note">{B.ladderEmpty}</p>}
       {s.status === "loading" && (
         <p className="tool-note" role="status">
@@ -592,9 +598,14 @@ function LadderBody({ data, live, liveRungs, stale, at }: { data: LadderResult; 
           </li>
         ))}
       </ol>
-      <p className="cap-line">
-        {B.capLine(pctText(data.capBps))}
-      </p>
+      <p className="cap-line">{B.levelBasis}</p>
+      <p className="cap-line strong">{B.capLine(pctText(data.capBps))}</p>
+      <details className="fold slim fit">
+        <summary>{B.fitHeading}</summary>
+        <div className="fold-body">
+          <p className="fit-example">{B.fitExample}</p>
+        </div>
+      </details>
 
       <dl className="facts-dl">
         {data.quote.expectedTokens !== null && (

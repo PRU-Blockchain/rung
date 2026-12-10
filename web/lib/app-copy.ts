@@ -61,13 +61,19 @@ export const APP = {
     amountDecimals: "SOL has at most 9 decimals.",
     amountMax: (max: string) => `This server buys at most ${max} per buy.`,
     realSolNote: "Mainnet: this spends real SOL.",
-    capLabel: "Cap",
-    capHelp: "No level goes above this. At most 100%.",
-    capLine: (pct: string) => `Your cap: ${pct}. No level goes above it.`,
+    // The one number the user gives: "max slippage" on screen, `cap` in the program and the API (Dec 10, 2026).
+    capLabel: "Max slippage",
+    capHelp: "The most you'll pay above the price you see now. Rung tries tighter first. Up to 100%.",
+    capLine: (pct: string) => `Max slippage ${pct}: counted from the price you see now. No level can take you past it.`,
     capSuggested: (y: string) => `suggested ${y}%`,
+    capWhy: "for this token's ladder",
     useSuggested: "use suggested",
-    capAbove: (x: string) =>
-      `Above the suggested cap. The cap is the most your buy can fill above the price you saw, whatever happens in between: at ${x}% it can cost up to ${x}% more.`,
+    capAbove: (x: string) => `Above the suggested max. Whatever happens while you approve, this buy can fill up to ${x}% above the price you see now.`,
+    ladderIntro: "Rung tries the tightest level first and steps up only if the price has moved. It never goes past your max slippage.",
+    levelBasis: "Each level is counted from the live price at the moment your buy goes out.",
+    fitHeading: "How these two fit together",
+    fitExample:
+      "You see a price of 100 and set max slippage 30%. While you approve, the price moves to 108. Level 3 (20%) may then fill up to 129.6. Your max slippage stops everything at 130. With a max slippage of 21% the same level would stop at 121.",
     capInvalid: "Enter a percent above 0 and at most 100, with up to two decimals.",
     // Local development only (?rungs= in the address bar): never shown on the hosted site.
     testRungsNote: "Test levels, set by hand in the address bar (local development only). These are the levels you will sign, not the measured ones.",
@@ -99,7 +105,7 @@ export const APP = {
     ladderRefresh: "Refresh",
     ladderReadAt: (t: string) => `Read at ${t}`,
     rung: (n: number) => `Level ${n}`,
-    cappedByUser: "held at your cap",
+    cappedByUser: "held at your max slippage",
     horizon: (slots: number, pctl: string) => `${pctl} percentile of the move within ${slots} slots`,
     levelOpened: (n: number, pct: string) => `Level ${n} opened: the buy may now fill up to ${pct} above the reference until it fills or expires.`,
     kind: {
@@ -185,9 +191,9 @@ export const APP = {
     filledOf: (fills: number, buys: number, rate: string | null) => `${fills} of ${buys}${rate ? ` (${rate})` : ""}`,
     ceilingNote:
       "The most a sandwich bot could have taken is a ceiling: what the slippage limit left open on the buys that filled. It is not money anyone took.",
-    // cap: a fixed cap as text ("50%"), or null when each buy used the cap the site suggests for its ladder
+    // cap: a fixed max slippage as text ("50%"), or null when each buy used the max slippage the site suggests for its ladder
     rulesNote: (cap: string | null) =>
-      `Rung Auto: three levels from the token's recent trades, tried 3, 7 and 11 slots after the price was seen, never above ${cap ?? "the cap the buy page suggests (twice the last level, between 15% and 30%; 50% in a curve's first ten minutes)"}. Market-cap table: one try at 30% below $1M market cap, 9.5% below $10M, 5.5% below $50M, 2.5% above.`,
+      `Rung Auto: three levels from the token's recent trades, tried 3, 7 and 11 slots after the price was seen, never above ${cap ?? "the max slippage the buy page suggests (twice the last level, between 15% and 30%; 50% in a curve's first ten minutes)"}. Market-cap table: one try at 30% below $1M market cap, 9.5% below $10M, 5.5% below $50M, 2.5% above.`,
     buysHeading: "The buys",
     colSlot: "Slot",
     colAmount: "Amount",

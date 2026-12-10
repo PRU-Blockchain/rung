@@ -84,7 +84,7 @@
 .fold.slim .fold-body { padding-bottom: 14px; }
 
 /* The ladder: three bars rising to the cap, each with its level, value and where it came from. */
-.kind { margin: 0 0 14px; font-size: 16px; line-height: 1.5; }
+.kind { margin: 0 0 14px; font-size: 14.5px; line-height: 1.5; color: var(--muted); }
 .steps { list-style: none; margin: 18px 0 8px; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; }
 .steps li { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
 .bar-box { height: 132px; display: flex; align-items: flex-end; border-bottom: 1px solid var(--line); }
@@ -106,7 +106,13 @@
   .step-open .bar { animation: step-try 1.4s ease-in-out infinite; }
   @keyframes step-try { 50% { opacity: 0.55; } }
 }
-.cap-line { margin: 4px 0 16px; font-size: 13.5px; color: var(--muted); }
+.cap-line { margin: 4px 0 6px; font-size: 13.5px; color: var(--muted); }
+/* The one number the user gives, said plainly under the levels. */
+.cap-line.strong { margin: 0 0 4px; font-size: 14.5px; color: var(--fg); }
+.ladder-intro { margin: 0 0 12px; max-width: 60ch; font-size: 15px; line-height: 1.5; color: var(--fg); }
+.fold.fit { margin: 0 0 14px; }
+.fit-example { margin: 0; max-width: 64ch; font-size: 14px; line-height: 1.6; color: var(--muted); }
+.cap-why { color: var(--muted); }
 .is-stale { opacity: 0.55; }
 
 .facts-dl { margin: 0 0 12px; display: flex; flex-direction: column; }
