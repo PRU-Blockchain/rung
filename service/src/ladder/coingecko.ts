@@ -51,6 +51,8 @@ export interface CoinGeckoTradesOptions {
   /** After a 429, no call for this long (seconds; default 60). */
   cooldownAfter429Seconds?: number;
   timeoutMs?: number;
+  /** Wait before the one second try after a network error (no HTTP answer at all). Default 300 ms. */
+  networkRetryDelayMs?: number;
 }
 
 export const CG_DEFAULTS = {
@@ -63,6 +65,7 @@ export const CG_DEFAULTS = {
   keepSeconds: 1800,
   cooldownAfter429Seconds: 60,
   timeoutMs: 15_000,
+  networkRetryDelayMs: 300,
 } as const;
 
 /** Thrown by the adapter. Its message never holds the key. */
@@ -171,12 +174,21 @@ export function makeCoinGeckoTrades(options: CoinGeckoTradesOptions = {}): CoinG
       await state.addHit(K.minute, t, 60_000);
     });
     localCalls++;
+    // A network error (no HTTP answer at all) is tried once more: a single dropped connection should not
+    // leave a buyer with a ladder built without the token's history. An HTTP answer is never retried here.
+    const send = () => doFetch(baseUrl + path, { headers: { accept: "application/json", "x-cg-pro-api-key": key }, signal: AbortSignal.timeout(o.timeoutMs) });
     let res: Response;
     try {
-      res = await doFetch(baseUrl + path, { headers: { accept: "application/json", "x-cg-pro-api-key": key }, signal: AbortSignal.timeout(o.timeoutMs) });
-    } catch (e) {
+      res = await send();
+    } catch {
       await countStatus("error");
-      throw new CoinGeckoError(redact(`CoinGecko request failed: ${e instanceof Error ? e.message : String(e)}`));
+      await new Promise((r) => setTimeout(r, o.networkRetryDelayMs));
+      try {
+        res = await send();
+      } catch (e) {
+        await countStatus("error");
+        throw new CoinGeckoError(redact(`CoinGecko request failed: ${e instanceof Error ? e.message : String(e)}`));
+      }
     }
     await countStatus(res.status);
     const text = redact(await res.text().catch(() => ""));

@@ -198,3 +198,27 @@ test("bad arguments are refused before any call", async () => {
   await assert.rejects(cg.fetchTrades(POOL.address, { sinceUnix: Number.NaN }), /sinceUnix/);
   assert.equal(api.seen.length, 0);
 });
+
+test("a network error is tried once more; an HTTP answer is not", async () => {
+  const api = fakeApi(ROWS);
+  let calls = 0;
+  const flaky = (async (url: string | URL | Request, init?: RequestInit) => {
+    calls++;
+    if (calls === 1) throw new Error("fetch failed");
+    return api.fetch(url, init);
+  }) as typeof fetch;
+  const cg = mk({ fetch: flaky, now: clock(NEWEST + 5).now, networkRetryDelayMs: 0 });
+  const rows = await cg.fetchTrades(POOL.address, { sinceUnix: NEWEST - 900 });
+  assert.ok(rows.length > 0, "the second try gave the rows");
+  assert.ok(calls >= 2);
+  // down for both tries: the error, after exactly two requests
+  const down = fakeApi(ROWS, { throwWith: "fetch failed" });
+  const cg2 = mk({ fetch: down.fetch, now: clock(NEWEST + 5).now, networkRetryDelayMs: 0 });
+  await assert.rejects(cg2.fetchTrades(POOL.address, { sinceUnix: NEWEST - 900 }), /CoinGecko request failed: fetch failed/);
+  assert.equal(down.seen.length, 2);
+  // an HTTP refusal is an answer: no second request
+  const refused = fakeApi(ROWS, { status: 500, body: "{}" });
+  const cg3 = mk({ fetch: refused.fetch, now: clock(NEWEST + 5).now, networkRetryDelayMs: 0 });
+  await assert.rejects(cg3.fetchTrades(POOL.address, { sinceUnix: NEWEST - 900 }));
+  assert.equal(refused.seen.length, 1);
+});
