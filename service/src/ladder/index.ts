@@ -3,6 +3,7 @@
 // rule's history (makeCoinGeckoTrades). See ladder-service.ts for how each number is made.
 export { getLadder, usableRows, parseAmountLamports, parseCapBps, DEFAULTS } from "./ladder-service.ts";
 export type { LadderOptions } from "./ladder-service.ts";
+export { suggestedCapBps, SUGGESTED_CAP } from "./cap.ts";
 export { makeCoinGeckoTrades, CoinGeckoError, CG_DEFAULTS, PRO_BASE } from "./coingecko.ts";
 export type { CoinGeckoTrades, CoinGeckoTradesOptions, CoinGeckoStats } from "./coingecko.ts";
 export { makeChainReader } from "./chain.ts";

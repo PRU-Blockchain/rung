@@ -174,7 +174,7 @@ function ReplayResultView({ data, copied, onCopy }: { data: ReplayAnswer; copied
         </table>
       </div>
       <p className="tool-note">{R.ceilingNote}</p>
-      <p className="tool-note">{R.rulesNote(pctText(r.capBps))}</p>
+      <p className="tool-note">{R.rulesNote(r.capBps === null ? null : pctText(r.capBps))}</p>
 
       {data.approximate && (
         <div className="calm-box">

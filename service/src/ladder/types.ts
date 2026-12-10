@@ -117,7 +117,10 @@ export interface LadderServiceResult {
   venue: VenueType;
   amountLamports: string;
   rungsBps: [number, number, number];
+  /** The cap the levels are held to: the request's `cap` when one was sent, else `suggestedCapBps`. */
   capBps: number;
+  /** The cap the service suggests for this token (cap.ts): 50% on a young curve, else twice the last level within 15%..30%. */
+  suggestedCapBps: number;
   kind: LadderServiceKind;
   perRung: [RungDetail, RungDetail, RungDetail];
   warnings: LadderServiceWarning[];

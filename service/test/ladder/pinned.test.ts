@@ -72,7 +72,7 @@ const PINS: Record<string, Pin> = {
   },
   thin: {
     kind: "measured+prior",
-    rungsBps: [578, 3054, 5000],
+    rungsBps: [578, 3000, 3000], // 578 / 3054 / 5000 before the suggested cap (30% here) held the last two levels
     method: "closed form, chain k",
     tradesUsed: 4,
     raw: [0.057838175817337294, 0.30542904069889476, 1.3961964295378082],

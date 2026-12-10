@@ -185,8 +185,9 @@ export const APP = {
     filledOf: (fills: number, buys: number, rate: string | null) => `${fills} of ${buys}${rate ? ` (${rate})` : ""}`,
     ceilingNote:
       "The most a sandwich bot could have taken is a ceiling: what the slippage limit left open on the buys that filled. It is not money anyone took.",
-    rulesNote: (cap: string) =>
-      `Rung Auto: three levels from the token's recent trades, tried 3, 7 and 11 slots after the price was seen, never above ${cap}. Market-cap table: one try at 30% below $1M market cap, 9.5% below $10M, 5.5% below $50M, 2.5% above.`,
+    // cap: a fixed cap as text ("50%"), or null when each buy used the cap the site suggests for its ladder
+    rulesNote: (cap: string | null) =>
+      `Rung Auto: three levels from the token's recent trades, tried 3, 7 and 11 slots after the price was seen, never above ${cap ?? "the cap the buy page suggests (twice the last level, between 15% and 30%; 50% in a curve's first ten minutes)"}. Market-cap table: one try at 30% below $1M market cap, 9.5% below $10M, 5.5% below $50M, 2.5% above.`,
     buysHeading: "The buys",
     colSlot: "Slot",
     colAmount: "Amount",

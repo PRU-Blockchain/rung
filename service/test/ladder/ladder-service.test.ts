@@ -36,6 +36,7 @@ test("young curve: the fixed 15 / 40 / 75 ladder, clipped to the default 50% cap
   assert.equal(r.kind, "young-curve");
   assert.deepEqual(r.rungsBps, [1500, 4000, 5000]);
   assert.equal(r.capBps, 5000);
+  assert.equal(r.suggestedCapBps, 5000, "a young curve is suggested 50%");
   assert.deepEqual(r.perRung.map((x) => x.cappedByUser), [false, false, true]);
   assert.equal(r.perRung[2].ruleRung, 0.75);
   assert.equal(r.age.seconds, 301);
@@ -83,7 +84,10 @@ test("measured+prior: a venue with a few buys mixes in the prior; without a prio
   assert.ok(withPrior.perRung.every((x) => x.effectiveSample < 8));
   const without = await getLadder({ mint: v.mint, amountLamports: AMOUNT }, deps(v.rows, m, now, { prior: undefined }).d);
   assert.equal(without.kind, "fallback");
-  assert.deepEqual(without.rungsBps, [1000, 2000, 4500]);
+  // the fallback ladder is 10 / 20 / 45%; with no cap named, the suggested cap (30% off a young curve) holds its last level
+  assert.deepEqual(without.rungsBps, [1000, 2000, 3000]);
+  assert.equal(without.capBps, 3000);
+  assert.equal(without.suggestedCapBps, 3000);
   assert.deepEqual(without.warnings, ["thin-history"]);
 });
 
@@ -111,7 +115,8 @@ test("mayhem curve: rows are not used; the rule without history gives the fallba
   const now = newestTs(v.rows) + 5;
   const r = await getLadder({ mint: v.mint, amountLamports: AMOUNT }, deps(v.rows, m, now).d);
   assert.equal(r.kind, "fallback");
-  assert.deepEqual(r.rungsBps, [1000, 2000, 4500]);
+  assert.deepEqual(r.rungsBps, [1000, 2000, 3000]);
+  assert.equal(r.capBps, 3000);
   assert.equal(r.warnings[0], "mayhem-curve");
   assert.ok(!r.warnings.includes("thin-history"));
   assert.equal(r.data.tradesUsed, 0);

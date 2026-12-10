@@ -16,6 +16,7 @@
 //     with the "mayhem-curve" warning. (The rule library on its own only adds the warning and keeps the numbers; it is
 //     this service that refuses to build numbers on a wrong reconstruction.)
 
+import { suggestedCapBps } from "./cap.ts";
 import { YOUNG_CURVE_MAX_AGE_SECONDS, RUNG_PERCENTILES, DEFAULT_HORIZON_SLOTS, SPLIT_RESERVE_SHARE, capLadder, ladderFor } from "../rule/index.ts";
 import type { LadderKind, LadderResult } from "../rule/index.ts";
 import { AGENT_PAYER, isSolQuoted, reconstruct, rowKey } from "./reconstruct.ts";
@@ -105,7 +106,8 @@ const pow10 = (d: number) => 10 ** d;
 /** The ladder for one buy. Throws only on bad input or when the chain cannot be read; CoinGecko trouble degrades to a warning. */
 export async function getLadder(input: LadderInputJson, deps: LadderDeps, options: LadderOptions = {}): Promise<LadderServiceResult> {
   const amountLamports = parseAmountLamports(input.amountLamports);
-  const capBps = parseCapBps(input.capBps);
+  // no cap named: the service suggests one from the ladder (cap.ts); a named cap is taken as it is, up to 100%
+  const namedCapBps = input.capBps === undefined ? undefined : parseCapBps(input.capBps);
   const mint = String(input.mint ?? "").trim();
   if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(mint)) throw new RangeError("mint is not a base58 address");
   const lookback = options.lookbackSeconds ?? DEFAULTS.lookbackSeconds;
@@ -180,7 +182,9 @@ export async function getLadder(input: LadderInputJson, deps: LadderDeps, option
     if (gapBps !== null && gapBps > gapWarn) warnings.push("history-behind-chain");
   }
 
-  // the user cap and basis points
+  // the cap (the buyer's, or the suggested one) and basis points
+  const suggested = suggestedCapBps(ladder.kind, ladder.rungs[2]);
+  const capBps = namedCapBps ?? suggested;
   const capped = capLadder(ladder.rungs, capBps / 1e4);
   const bps = capped.rungs.map((x) => Math.min(capBps, Math.max(1, Math.round(x * 1e4)))) as [number, number, number];
   const perRung = [0, 1, 2].map((j) => {
@@ -210,6 +214,7 @@ export async function getLadder(input: LadderInputJson, deps: LadderDeps, option
     amountLamports: amountLamports.toString(),
     rungsBps: bps,
     capBps,
+    suggestedCapBps: suggested,
     kind: KIND[ladder.kind],
     perRung,
     warnings: [...new Set(warnings)],

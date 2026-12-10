@@ -41,7 +41,7 @@ export function compareVenue(dir, address) {
       for (const D of DS) {
         const c = ref.cells[`${T}>${win.name} D${D}|CoinGecko only, listed real-user buys|all`] ?? { n: 0, fill3: null, fill1: null, ownSol: 0, mcapFill: null, mcapSol: 0 };
         // legacy: cg-replay.mjs is the method before the v2 corrections (published order inside a slot, no fee model)
-        const m = replayVenue(rows, { venue: venue.type, createdUnix: venue.created ?? null }, { prior, delaySlots: D, fromUnix: win.fromUnix, toUnix: win.toUnix, solUsd: win.solUsd, perBuy: false, legacy: true });
+        const m = replayVenue(rows, { venue: venue.type, createdUnix: venue.created ?? null }, { prior, delaySlots: D, fromUnix: win.fromUnix, toUnix: win.toUnix, solUsd: win.solUsd, perBuy: false, capBps: 5000, legacy: true });
         out.push({
           venue: address, type: venue.type, role: venue.role ?? null, train: T, D, method: Object.keys(ref.methods)[0] ?? null,
           cgReplay: { buys: c.n, autoFills: Math.round((c.fill3 ?? 0) * c.n), autoFirstTry: Math.round((c.fill1 ?? 0) * c.n), autoCeilingSol: c.ownSol, tableFills: Math.round((c.mcapFill ?? 0) * c.n), tableCeilingSol: c.mcapSol },

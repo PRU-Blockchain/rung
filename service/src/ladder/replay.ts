@@ -1,7 +1,8 @@
 // replayVenue: for the wallet-less "replay page". For a venue's last M real buys (CoinGecko rows only), what two rules would
 // have allowed and whether the buy would have filled:
 //   (a) Rung Auto: the rule library's ladder (x1.5 last rung, pump-only prior), three tries landing 3 / 7 / 11 slots after
-//       the reference, each limited by min(reference x (1 + rung), seen price x (1 + cap)), cap 50 % by default;
+//       the reference, each limited by min(reference x (1 + rung), seen price x (1 + cap)); the cap is the one the service suggests
+//       for the buy's ladder (cap.ts: 50 % on a young curve, else twice the last level within 15 %..30 %) unless a fixed one is given;
 //   (b) the market-cap table as a single try: seen price x (1 + 30 %) below $1M market cap, 9.5 % below $10M, 5.5 % below
 //       $50M, 2.5 % above; it fills when the first landing price is within it.
 // For every filled buy it adds up "the most a sandwich bot could have taken": (limit - max(landing price, reference price))
@@ -16,6 +17,7 @@
 // with `legacy: true`. By default the v2 corrections of reconstruct.ts apply: rows of one slot in the order their states
 // chain (standard curves; pools on the fee model) and, for a pool given `k` and `poolFeeConfig`, PumpSwap's fee model.
 
+import { suggestedCapBps } from "./cap.ts";
 import { ladderFor } from "../rule/index.ts";
 import type { PriorTable } from "../rule/index.ts";
 import { SLOT_SECONDS, isSolQuoted, reconstruct } from "./reconstruct.ts";
@@ -38,7 +40,7 @@ export interface ReplayOptions {
   delaySlots?: number;
   /** How many of the latest evaluable real buys to replay (default: all). */
   lastBuys?: number;
-  /** The user cap against the seen price, bps (default 5,000). */
+  /** A fixed cap against the seen price, bps. Default: the cap the service suggests for each buy's ladder (cap.ts). */
   capBps?: number;
   /** SOL price in USD for the market-cap table (default: median of the rows' SOL legs in USD). */
   solUsd?: number;
@@ -86,7 +88,8 @@ export interface ReplayResult {
   /** True when the prices were rebuilt approximately (mayhem curve, or a venue without a usable pair of rows). */
   approximate: boolean;
   delaySlots: number;
-  capBps: number;
+  /** The fixed cap, or null when each buy used the cap the service suggests for its ladder. */
+  capBps: number | null;
   solUsd: number;
   slotRange: [number, number];
   rungAuto: ReplayRuleTotals;
@@ -129,7 +132,7 @@ interface Anchor {
 
 export function replayVenue(rawRows: readonly CgTradeRow[], market: ReplayMarket, options: ReplayOptions = {}): ReplayResult | null {
   const D = options.delaySlots ?? 0;
-  const cap = (options.capBps ?? 5000) / 1e4;
+  const cap = options.capBps === undefined ? null : options.capBps / 1e4;
   const rows = rawRows.filter(isSolQuoted);
   // window and slot range as loadNoChainWindow: first..last block of the rows inside fromUnix..toUnix
   let fromUnix = options.fromUnix;
@@ -210,7 +213,7 @@ export function replayVenue(rawRows: readonly CgTradeRow[], market: ReplayMarket
     method: st.method,
     approximate: st.approximate,
     delaySlots: D,
-    capBps: Math.round(cap * 1e4),
+    capBps: cap === null ? null : Math.round(cap * 1e4),
     solUsd,
     slotRange: [a, b],
     rungAuto: auto,
@@ -236,7 +239,7 @@ function evaluate(
   a: Anchor,
   D: number,
   b: number,
-  cap: number,
+  cap: number | null,
   solUsd: number,
   buySlots: Int32Array,
   reserveSol: (i: number) => number,
@@ -254,11 +257,13 @@ function evaluate(
   const Pseen = eff(a.i);
   const Pref = eff(iR);
   const Pland = [0, 1, 2].map((j) => eff(ix(Rr + 3 + 4 * j)));
-  const capLim = Pseen * (1 + cap);
   // trades for the rule: chronological up to the end of slot Rr; start ~130 buys back (the rule uses at most 100 visible buys per rung)
   const bpos = lastLE(buySlots, Rr);
   const from = bpos > 130 ? st.buyIdx[bpos - 130] : 0;
-  const L = ladderFor({ venue, quoteSlot: Rr, trades: st.trades.slice(from, iR + 1), reserveSol: reserveSol(iR), ageSeconds: age(s, Rr, a), amountSol: a.sol, prior }).rungs;
+  const ladder = ladderFor({ venue, quoteSlot: Rr, trades: st.trades.slice(from, iR + 1), reserveSol: reserveSol(iR), ageSeconds: age(s, Rr, a), amountSol: a.sol, prior });
+  const L = ladder.rungs;
+  // no fixed cap: the cap the service would suggest for this ladder (cap.ts), as on the buy page
+  const capLim = Pseen * (1 + (cap ?? suggestedCapBps(ladder.kind, L[2]) / 1e4));
   let auto: { f: 0 } | { f: 1; k: number; own: number } = { f: 0 };
   for (let j = 0; j < 3; j++) {
     const lim = Math.min(Pref * (1 + L[j]), capLim);

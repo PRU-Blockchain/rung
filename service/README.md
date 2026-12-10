@@ -74,14 +74,19 @@ the route's limit get 413.
 
 - `mint`: base58 address of a pump.fun token (curve or PumpSwap pool).
 - `amount`: lamports to spend, whole number above 0.
-- `cap`: optional, the user's cap on every rung in basis points, 1..10000 (default 5000).
+- `cap`: optional, the buyer's own cap on every level in basis points, 1..10000. Without it the service
+  suggests one (`suggestedCapBps`): 50% on a young curve (the fixed 15 / 40 / 75% ladder), otherwise twice
+  the last level, at least 15% and at most 30% (`src/ladder/cap.ts`). The cap is measured from the price
+  the buyer saw and is the only limit that holds if the price is moved before the reference is
+  recorded, so it is not wider than the token needs. On 125,609 replayed buys this costs 0.05 percentage
+  points of fill against a flat 50% (0.15 after a 20-slot approval).
 
 200: the `getLadder` result (`src/ladder/types.ts`, `LadderServiceResult`):
 
 ```json
 {
   "mint": "...", "venue": "curve | pool", "amountLamports": "10000000",
-  "rungsBps": [1500, 4000, 5000], "capBps": 5000,
+  "rungsBps": [1500, 4000, 5000], "capBps": 5000, "suggestedCapBps": 5000,
   "kind": "young-curve | measured | measured+prior | fallback",
   "perRung": [{ "rung": 1, "horizonSlots": 3, "percentile": 0.85, "analogs": 0, "effectiveSample": 0,
                 "rawMeasured": null, "ruleRung": 0.15, "bps": 1500, "cappedByUser": false, "source": "..." }, "..."],
@@ -122,7 +127,7 @@ order is kept and counted (`result.slotOrdering`).
   "approximate": false,
   "approximateReasons": [],
   "result": {
-    "venue": "pool", "method": "closed form, chain k + fee model", "approximate": false, "delaySlots": 0, "capBps": 5000,
+    "venue": "pool", "method": "closed form, chain k + fee model", "approximate": false, "delaySlots": 0, "capBps": null,
     "solUsd": 0, "slotRange": [0, 0],
     "slotOrdering": { "multiRowSlots": 0, "fullChain": 0, "lastOnly": 0, "fallback": 0, "fallbackWhy": {} },
     "rungAuto": { "buys": 0, "fills": 0, "fillRate": null, "firstTryFills": 0, "mostASandwichBotCouldHaveTakenSol": 0 },
@@ -135,6 +140,7 @@ order is kept and counted (`result.slotOrdering`).
 }
 ```
 
+- `result.capBps` is null: each replayed buy is held to the cap the service would suggest for its ladder.
 - `mostASandwichBotCouldHaveTakenSol` is a ceiling on what the slack of the limit would have let a
   bot take, never money that was taken.
 - `approximate` is true, with the reasons in `approximateReasons`, when the pool's constant
