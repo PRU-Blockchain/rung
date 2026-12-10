@@ -74,7 +74,7 @@ esac
 
 # --- the build and the program address ------------------------------------------------
 
-[[ -f "$so_file" ]] || refuse "program file not found: $so_file (run anchor build)"
+[[ -f "$so_file" ]] || refuse "program file not found: $so_file (build it first: cargo build-sbf --arch v3 --tools-version v1.58)"
 have_sha="$(sha256sum "$so_file" | cut -d' ' -f1)"
 [[ "$have_sha" == "$want_sha" ]] || refuse "$so_file is not the build that was tested (its sha256 is $have_sha)"
 so_bytes="$(stat -c %s "$so_file")"

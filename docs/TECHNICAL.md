@@ -62,13 +62,30 @@ Phantom asked to connect again before every buy as long as it could not verify t
 | | address |
 |---|---|
 | Rung program (**devnet**) | [`Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio`](https://explorer.solana.com/address/Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio?cluster=devnet) |
-| Rung program (**mainnet**) | [`Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio`](https://explorer.solana.com/address/Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio), deployed Nov 24, 2026 in slot 473332524 ([transaction](https://explorer.solana.com/tx/2ijAe9BY54L7mTBn6PMXa9srqSLwFYwSqG1GPkP7YSNzyZW5Mqt96Wc2hRkoZEEnUTiqJ4DeMipLLMU16SFDQiLP)). Read back from mainnet and compared: byte for byte the build with sha256 `f29024e97072e82642f5bf0fc5b197b6fb0fd2e03f4c91b473b5827d35738acc`, the same build as on devnet. Upgrade authority: the team's deploy wallet `9yWQH6bDLpwWNmD6UeQvWshfrRmufv8EHf6zWety9dCL` |
+| Rung program (**mainnet**) | [`Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio`](https://explorer.solana.com/address/Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio), deployed Nov 24, 2026 in slot 473332524 ([transaction](https://explorer.solana.com/tx/2ijAe9BY54L7mTBn6PMXa9srqSLwFYwSqG1GPkP7YSNzyZW5Mqt96Wc2hRkoZEEnUTiqJ4DeMipLLMU16SFDQiLP)) and upgraded on Dec 9, 2026 in slot 479517999 (the direct buy was added; the classic instructions are unchanged). Read back from mainnet after the upgrade and compared: byte for byte the build with sha256 `fb528ed72287f7a8eb0fc18ff1c9c35ad6c7fc628d6dda70bb45e42dec7a721b` (319,088 bytes, SBPF v3), the same build as on devnet. Upgrade authority: the team's deploy wallet `9yWQH6bDLpwWNmD6UeQvWshfrRmufv8EHf6zWety9dCL` |
 | pump.fun program it calls | `6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P` (fixed in the program; any other buy program is rejected) |
 | PumpSwap program it calls | `pAMMBay6oceH9fJKBRHGP5D4bD4sWpmSwMn52FMfXEA` (fixed in the program, same rule) |
 
 **Instructions.** `open_order` (your wallet: writes the order, funds the vault, funds the session key), `try_rung(rung_index)` (session key only: one rung, at most one buy per order), `refund` (session key at any time, anyone after expiry: everything back to the user, order closed), `cancel` (user only: ends an open order).
 
-**Events.** `OrderOpened`, `OrderFilled` (rung, tokens bought, SOL spent and both reference quotes, so the price paid against the price seen can be computed from the event alone), `OrderRefunded` (reason: expired, gave up or cancelled; SOL returned). The web counter is computed from these events.
+**Events.** `OrderOpened`, `OrderFilled` (rung, tokens bought, SOL spent and both reference quotes, so the price paid against the price seen can be computed from the event alone), `OrderRefunded` (reason: expired, gave up or cancelled; SOL returned), and `DirectFilled` for a direct buy (below). The web counter is computed from these events.
+
+### The direct buy (one signature, nothing deposited)
+
+Added on Dec 9, 2026 for the website (`/buy`). The user signs one transaction, `buy_direct`, and is the buyer in it: the SOL goes from the wallet to the venue inside that transaction, and nothing is parked in the program. There is no order account, no vault and no session key.
+
+- **What the user signs.** The amount, the quote and the reserves the user saw, a cap (measured against the price the user saw), three rising levels, the slot of signing, a last valid slot (at most 300 slots after signing, about a minute) and a one-time key (`ref_key`). The same signed transaction is sent again every slot until it lands or expires; on mainnet it goes out as a Jito bundle of one, so a copy that would fail is not included and costs nothing.
+- **What decides the level.** Not time: a held copy of the transaction must not get looser by waiting. The level is a number in a small reference record (`record_reference`, at `["ref", ref_key]`), written right after the user signs and paid by the relayer, the site's own wallet. The record holds the venue's reserves at that moment (read from the venue's accounts by the program, not supplied by anyone) and level 0. Only the one-time key can raise the level (`set_level`: to 1 or 2, upwards only) or cancel (level 255).
+- **What the program enforces at the buy.** The fewest tokens the buy may return is never worse than the cap against the price the user saw, and never worse than the current level against the record's price. A record counts only if it was written at or after the signing slot and in an earlier slot than the buy; otherwise the buy falls back to level 0 against the price the user saw. The seen quote must be consistent with the seen reserves (the same 10% band `open_order` uses). A cancelled record refuses the buy for as long as the buy is valid: a record can be closed (`close_reference`, by anyone, rent back to whoever paid it) only 332 slots after its last change, which is later than any buy that could use it.
+- **Pool buys.** PumpSwap takes wrapped SOL, so a pool buy creates a temporary wrapped-SOL account, pays from it and closes it, all in the same transaction. Its address is derived from the user's key and the order's one-time key.
+- **Fee.** The signed arguments carry the fee rate, and the program accepts only its own constant, which is 0.
+- **Limits.** At least 0.001 SOL; cap and levels at most 100%. The site's backend forwards a buy of at most 0.1 SOL (`MAX_AMOUNT_LAMPORTS`).
+
+The relayer pays two signatures for the record and one for closing it, and one more transaction per level raise; the record's rent comes back when it is closed. Its rules are in [`service/README.md`](../service/README.md#the-relayers-rules-in-plain-words). It never signs or pays for the user's buy.
+
+The first direct buy on mainnet: [`2LnC6GvE…`](https://explorer.solana.com/tx/2LnC6GvEeWdRprqAukk6nvA6eQ7QMEpp32S8iWR8B8AXD3abKE4xCQ6wRAi2TuQaG5uBfFxF2ErgUFzfNiLTmQ3r) (Dec 9, 2026, slot 479537679, Phantom, from a PumpSwap pool, level 1, seven slots after the wallet returned the signature). Phantom showed it as a plain transaction and returned it unchanged.
+
+We attacked this flow ourselves, against the real pump.fun and PumpSwap programs in a local VM: seven attacks, with the cases where the ladder helps and the cases where it does not, in [`docs/ATTACKS.md`](ATTACKS.md).
 
 **The pump.fun call.** The program buys with pump's `buy_exact_quote_in_v3`: spend a fixed amount of SOL, receive at least a minimum number of tokens. It takes 17 accounts and needs no fee-recipient account; it does not support cashback coins (pump error 6094). The comparison with the other buy instructions is in [`docs/PUMP-INTERFACE.md`](PUMP-INTERFACE.md) (with quotes from pump's public docs).
 
@@ -93,10 +110,11 @@ The program is developed inside WSL2 (Ubuntu 24.04) with the repository on the W
 
 | tool | version |
 |---|---|
-| Rust | 1.89.0 (pinned in `rust-toolchain.toml`) |
-| Solana CLI (Agave) | 3.1.10 (pinned in `Anchor.toml`) |
+| Rust | 1.89.0 (pinned in `rust-toolchain.toml`); the Rust tests run with a newer stable (`cargo +stable test`, 1.100.0 here), because LiteSVM 0.18 needs Rust 1.97.1 or newer |
+| Solana CLI (Agave) | 3.1.10 (pinned in `Anchor.toml`); 4.5.0-rc.1, installed side by side, for deploying an SBPF v3 program |
 | Anchor CLI and `anchor-lang` | 1.1.2 (pinned in `Anchor.toml` and `Cargo.lock`) |
-| Solana platform-tools | v1.52 |
+| Solana platform-tools | v1.58 for the program (`cargo build-sbf --arch v3 --tools-version v1.58`); devnet accepts only SBPF v3 deployments |
+| LiteSVM (tests) | 0.18.3 |
 | Surfpool | 1.7.0 |
 | Node.js | 24.10.0 |
 | npm | the one that ships with Node.js 24 |
@@ -125,13 +143,16 @@ Environment variables (names only; no values are in the repository): `RPC_URL` (
 ## Tests
 
 ```bash
-anchor test        # builds the program and the test double, then runs `cargo test`
+cargo build-sbf --arch v3 --tools-version v1.58     # the program and the two test doubles
+cargo +stable test -p rung                          # the Rust tests (LiteSVM)
 ```
 
-The tests load the built program into LiteSVM and load two test doubles, one at pump's address and one at PumpSwap's. 226 Rust tests: unit tests of the rung arithmetic, the ladder scenarios on both venues (a tight rung fails and a later one fills, at most one buy, timing, cap, expiry, refund, cancel), input limits, the two references, events, the fixes after the two reviews, and security tests (wrong signer, substituted accounts, a pool that is not the token's own, a fake buy program, a buy program that delivers too few tokens, takes too much SOL or misuses the vault's signature, pre-funded accounts, a try that runs out of compute units, replayed and late calls). Rejections are checked by exact error code, and balances are checked to the lamport.
+The tests load the built program into LiteSVM and load two test doubles, one at pump's address and one at PumpSwap's. 310 Rust tests (counted Dec 10, 2026, with the fixtures of the real programs present; the seven attack tests of [`ATTACKS.md`](ATTACKS.md) take about seven minutes of the run): the direct buy (its arguments, the reference record, level raises, cancel, close, the fallback, both venues), unit tests of the rung arithmetic, the ladder scenarios on both venues (a tight rung fails and a later one fills, at most one buy, timing, cap, expiry, refund, cancel), input limits, the two references, events, the fixes after the two reviews, and security tests (wrong signer, substituted accounts, a pool that is not the token's own, a fake buy program, a buy program that delivers too few tokens, takes too much SOL or misuses the vault's signature, pre-funded accounts, a try that runs out of compute units, replayed and late calls). Rejections are checked by exact error code, and balances are checked to the lamport.
 
 ```bash
-cd client && npm install && npm test     # 240 client tests, including byte-for-byte vectors from the Rust program
+cd client && npm install && npm test     # 316 client tests, including byte-for-byte vectors from the Rust program
+cd service && npm install && npm test    # 213 tests of the site's backend (relayer rules, ladder, replay)
+cd web && npm install && npm test        # 19 tests of the pages' logic and wording
 ```
 
 ### Against the real pump program
@@ -204,7 +225,9 @@ On Nov 24, 2026, against a local fork of mainnet (no real SOL):
 
 **On mainnet.** With the team's approval the same script then deployed the program to mainnet on Nov 24, 2026: the build above, to the address above, verified byte for byte after the deploy. It took 1.555817994 SOL from the deploy wallet: 1.55415996 SOL of deposit and the rest in fees.
 
-**Rebuilding the deployed binary.** On Nov 28, 2026 a fresh clone of this repository was built with `anchor build` (toolchain as in [Setup](#setup)): `target/deploy/rung.so` has sha256 `f29024e97072e82642f5bf0fc5b197b6fb0fd2e03f4c91b473b5827d35738acc`, the same hash as the program read back from mainnet and from devnet. The deployed build was made from commit `b97c891` (Nov 24, 2026); since then the program's source has changed in two comment lines only, and the rebuilt binary is the same.
+**The upgrade of Dec 9, 2026.** The direct buy (`buy_direct`, `record_reference`, `set_level`, `close_reference`) was added by upgrading the program in place: same address, same upgrade authority. The new build is larger than the first one, so the program's data account was extended first (`solana program extend`; the deploy script refuses a build that does not fit), then upgraded with the same script as the first deploy. It is SBPF v3 (devnet no longer accepts older versions) and was run on devnet first; the classic flow was run again on mainnet after the upgrade (open, bought on rung 1, sold, refunded).
+
+**Rebuilding the deployed binary.** On Dec 10, 2026 a fresh clone of this repository was built with `cargo build-sbf --arch v3 --tools-version v1.58` (toolchain as in [Setup](#setup)): `target/deploy/rung.so` has sha256 `fb528ed72287f7a8eb0fc18ff1c9c35ad6c7fc628d6dda70bb45e42dec7a721b`, the same hash as the program read back from mainnet and from devnet. The first build (Nov 24, 2026, commit `b97c891`, built with `anchor build`) had sha256 `f29024e97072e82642f5bf0fc5b197b6fb0fd2e03f4c91b473b5827d35738acc`; the rehearsal above was run with it.
 
 ### Web page
 

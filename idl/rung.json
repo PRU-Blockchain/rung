@@ -8,6 +8,78 @@
   },
   "instructions": [
     {
+      "name": "buy_direct",
+      "docs": [
+        "Signed and paid by the user, who is the buyer. The venue's buy accounts",
+        "(buyer = user) are the remaining accounts."
+      ],
+      "discriminator": [
+        67,
+        70,
+        156,
+        194,
+        208,
+        111,
+        193,
+        100
+      ],
+      "accounts": [
+        {
+          "name": "user",
+          "docs": [
+            "The buyer and fee payer. Signs the buy itself."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "user_token_account",
+          "docs": [
+            "missing (paid by the user); address verified in the handler."
+          ],
+          "writable": true
+        },
+        {
+          "name": "reference",
+          "docs": [
+            "the buy falls back to rung 0 against the seen price). Read only, never",
+            "trusted: see `direct::read_reference`."
+          ]
+        },
+        {
+          "name": "fee_recipient",
+          "docs": [
+            "the rate is 0, so that buys do not write-lock one shared account."
+          ],
+          "address": "9yWQH6bDLpwWNmD6UeQvWshfrRmufv8EHf6zWety9dCL"
+        },
+        {
+          "name": "token_program"
+        },
+        {
+          "name": "associated_token_program",
+          "address": "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL"
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "args",
+          "type": {
+            "defined": {
+              "name": "DirectBuyArgs"
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "cancel",
       "docs": [
         "User only. Ends an open order at once and returns the SOL."
@@ -81,6 +153,41 @@
         {
           "name": "system_program",
           "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": []
+    },
+    {
+      "name": "close_reference",
+      "docs": [
+        "Anyone, `REFERENCE_LIFETIME_SLOTS` (332) slots after the record or its",
+        "last level change, whichever is later, when every buy it can affect has",
+        "expired: closes it, rent to its payer."
+      ],
+      "discriminator": [
+        49,
+        51,
+        92,
+        183,
+        44,
+        119,
+        54,
+        168
+      ],
+      "accounts": [
+        {
+          "name": "reference",
+          "docs": [
+            "Closed here; its rent goes to the payer written in it, and to no one else."
+          ],
+          "writable": true
+        },
+        {
+          "name": "payer",
+          "writable": true,
+          "relations": [
+            "reference"
+          ]
         }
       ],
       "args": []
@@ -188,6 +295,91 @@
       ]
     },
     {
+      "name": "record_reference",
+      "docs": [
+        "Signed by a one-time `ref_key` (authorises) and a `payer` (fee and",
+        "rent): stores the venue's price now, as the fresh reference, at level",
+        "0 (or 255: cancelled)."
+      ],
+      "discriminator": [
+        117,
+        191,
+        226,
+        186,
+        174,
+        80,
+        200,
+        178
+      ],
+      "accounts": [
+        {
+          "name": "ref_key",
+          "docs": [
+            "One-time key generated in the app. Authorises; pays nothing."
+          ],
+          "signer": true
+        },
+        {
+          "name": "payer",
+          "docs": [
+            "Pays the fee and the record's rent; gets the rent back on close."
+          ],
+          "writable": true,
+          "signer": true
+        },
+        {
+          "name": "reference",
+          "docs": [
+            "One record per ref_key: `init` fails if it exists."
+          ],
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  102
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "ref_key"
+              }
+            ]
+          }
+        },
+        {
+          "name": "mint"
+        },
+        {
+          "name": "venue_state",
+          "docs": [
+            "canonical PumpSwap pool; verified as `open_order` verifies it."
+          ]
+        },
+        {
+          "name": "system_program",
+          "address": "11111111111111111111111111111111"
+        }
+      ],
+      "args": [
+        {
+          "name": "venue",
+          "type": {
+            "defined": {
+              "name": "Venue"
+            }
+          }
+        },
+        {
+          "name": "initial_level",
+          "type": "u8"
+        }
+      ]
+    },
+    {
       "name": "refund",
       "docs": [
         "Returns what is left to the user and closes the order. Anyone may call",
@@ -274,6 +466,65 @@
         }
       ],
       "args": []
+    },
+    {
+      "name": "set_level",
+      "docs": [
+        "Signed by the `ref_key` (authorises) and a `payer` (fee only): raises",
+        "the record's level to 1, 2 or 255 (cancelled). Levels only go up."
+      ],
+      "discriminator": [
+        47,
+        218,
+        223,
+        125,
+        89,
+        107,
+        161,
+        148
+      ],
+      "accounts": [
+        {
+          "name": "ref_key",
+          "docs": [
+            "The record's one-time key. Only it can raise the level."
+          ],
+          "signer": true
+        },
+        {
+          "name": "payer",
+          "docs": [
+            "Pays the fee only."
+          ],
+          "signer": true
+        },
+        {
+          "name": "reference",
+          "writable": true,
+          "pda": {
+            "seeds": [
+              {
+                "kind": "const",
+                "value": [
+                  114,
+                  101,
+                  102
+                ]
+              },
+              {
+                "kind": "account",
+                "path": "ref_key"
+              }
+            ]
+          }
+        }
+      ],
+      "args": [
+        {
+          "name": "new_level",
+          "type": "u8"
+        }
+      ]
     },
     {
       "name": "try_rung",
@@ -410,9 +661,35 @@
         28,
         51
       ]
+    },
+    {
+      "name": "ReferenceRecord",
+      "discriminator": [
+        17,
+        143,
+        92,
+        212,
+        56,
+        205,
+        248,
+        48
+      ]
     }
   ],
   "events": [
+    {
+      "name": "DirectFilled",
+      "discriminator": [
+        114,
+        121,
+        169,
+        131,
+        103,
+        171,
+        229,
+        93
+      ]
+    },
     {
       "name": "OrderFilled",
       "discriminator": [
@@ -593,9 +870,221 @@
       "code": 6027,
       "name": "FeeBudgetBelowRent",
       "msg": "Fee budget would leave the new session key below rent exemption"
+    },
+    {
+      "code": 6028,
+      "name": "DirectLifetimeTooLong",
+      "msg": "valid_until_slot must not be before sign_slot nor more than 300 slots after it"
+    },
+    {
+      "code": 6029,
+      "name": "SignSlotInFuture",
+      "msg": "sign_slot is in the future"
+    },
+    {
+      "code": 6030,
+      "name": "OrderCancelled",
+      "msg": "The order was cancelled by its reference key"
+    },
+    {
+      "code": 6031,
+      "name": "InvalidLevel",
+      "msg": "A level may only go up, to 1, 2 or 255; a record starts at 0 or 255"
+    },
+    {
+      "code": 6032,
+      "name": "InvalidRungBps",
+      "msg": "Cap and rungs must be 1..=10000 basis points and rungs non-decreasing"
+    },
+    {
+      "code": 6033,
+      "name": "WrongDirectFee",
+      "msg": "Fee rate is not the program's direct fee rate"
+    },
+    {
+      "code": 6034,
+      "name": "InvalidSeenReserves",
+      "msg": "The seen reserves give no tokens for the amount"
+    },
+    {
+      "code": 6035,
+      "name": "ReferenceNotExpired",
+      "msg": "Reference record is not old enough to close"
+    },
+    {
+      "code": 6036,
+      "name": "WrongFeeRecipient",
+      "msg": "Fee recipient is not the program's fee recipient"
     }
   ],
   "types": [
+    {
+      "name": "DirectBuyArgs",
+      "docs": [
+        "The signed arguments of `buy_direct`: the whole ladder."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "venue",
+            "type": {
+              "defined": {
+                "name": "Venue"
+              }
+            }
+          },
+          {
+            "name": "amount",
+            "docs": [
+              "Lamports the buy spends."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "expected_tokens_seen",
+            "docs": [
+              "Tokens the user's quote showed for `amount`, fees included."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "seen_quote_reserve",
+            "docs": [
+              "The reserves that quote was computed from (program convention)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "seen_base_reserve",
+            "type": "u64"
+          },
+          {
+            "name": "cap_bps",
+            "docs": [
+              "Most the buy may pay above the seen price, in basis points."
+            ],
+            "type": "u16"
+          },
+          {
+            "name": "rungs_bps",
+            "docs": [
+              "The three rungs, measured from the reference. Rung `level` of a usable",
+              "reference record applies; rung 0 without one."
+            ],
+            "type": {
+              "array": [
+                "u16",
+                3
+              ]
+            }
+          },
+          {
+            "name": "sign_slot",
+            "docs": [
+              "Slot the user signed at (the client's view). A reference record older",
+              "than this is not used."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "valid_until_slot",
+            "type": "u64"
+          },
+          {
+            "name": "ref_key",
+            "docs": [
+              "One-time key whose reference record, if any, gives the fresh price."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "fee_bps",
+            "docs": [
+              "Must equal `DIRECT_FEE_BPS`."
+            ],
+            "type": "u16"
+          }
+        ]
+      }
+    },
+    {
+      "name": "DirectFilled",
+      "docs": [
+        "A direct buy filled. The user's own transaction bought; nothing was stored."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "user",
+            "type": "pubkey"
+          },
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "venue",
+            "type": {
+              "defined": {
+                "name": "Venue"
+              }
+            }
+          },
+          {
+            "name": "amount",
+            "type": "u64"
+          },
+          {
+            "name": "tokens_bought",
+            "type": "u64"
+          },
+          {
+            "name": "lamports_spent",
+            "type": "u64"
+          },
+          {
+            "name": "rung_index",
+            "docs": [
+              "Which of the three rungs applied at the slot the transaction landed."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "rung_bps",
+            "type": "u16"
+          },
+          {
+            "name": "min_tokens_out",
+            "type": "u64"
+          },
+          {
+            "name": "reference_slot",
+            "docs": [
+              "Slot of the reference record used; 0 when the seen price was the reference."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "expected_tokens_seen",
+            "type": "u64"
+          },
+          {
+            "name": "cap_bps",
+            "type": "u16"
+          },
+          {
+            "name": "fee_lamports",
+            "type": "u64"
+          },
+          {
+            "name": "slot",
+            "type": "u64"
+          }
+        ]
+      }
+    },
     {
       "name": "OpenOrderArgs",
       "type": {
@@ -989,6 +1478,75 @@
       }
     },
     {
+      "name": "ReferenceRecord",
+      "docs": [
+        "A fresh price taken after the user signed, at `[\"ref\", ref_key]`. Written",
+        "once by `record_reference`, closed by `close_reference`."
+      ],
+      "type": {
+        "kind": "struct",
+        "fields": [
+          {
+            "name": "mint",
+            "type": "pubkey"
+          },
+          {
+            "name": "venue",
+            "type": {
+              "defined": {
+                "name": "Venue"
+              }
+            }
+          },
+          {
+            "name": "quote_reserve",
+            "docs": [
+              "The two reserves the program's quote function prices from",
+              "(`venue::CurveReserves`): quote (lamports side) and base (tokens)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "base_reserve",
+            "type": "u64"
+          },
+          {
+            "name": "slot",
+            "docs": [
+              "Slot the reserves were read in."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "level",
+            "docs": [
+              "Which rung the buy may use: 0, 1 or 2; `LEVEL_CANCELLED` (255) makes",
+              "the buy fail. Only goes up (`set_level`), only by the ref_key's signature."
+            ],
+            "type": "u8"
+          },
+          {
+            "name": "level_slot",
+            "docs": [
+              "Slot of the last level change (the record's slot until then)."
+            ],
+            "type": "u64"
+          },
+          {
+            "name": "payer",
+            "docs": [
+              "Paid the rent; gets it back on close."
+            ],
+            "type": "pubkey"
+          },
+          {
+            "name": "bump",
+            "type": "u8"
+          }
+        ]
+      }
+    },
+    {
       "name": "RefundReason",
       "type": {
         "kind": "enum",
@@ -1031,6 +1589,14 @@
       ],
       "type": "bytes",
       "value": "[111, 114, 100, 101, 114]"
+    },
+    {
+      "name": "REFERENCE_SEED",
+      "docs": [
+        "Seed of a reference record: `[\"ref\", ref_key]`."
+      ],
+      "type": "bytes",
+      "value": "[114, 101, 102]"
     },
     {
       "name": "VAULT_SEED",

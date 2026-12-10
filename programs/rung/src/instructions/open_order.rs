@@ -80,7 +80,7 @@ pub struct OpenOrder<'info> {
 
 /// Reserves of the bonding curve of `mint`. The account must be pump's curve
 /// for exactly this mint, and the curve must still be selling.
-fn curve_start_reserves(venue_state: &UncheckedAccount, mint: &Pubkey) -> Result<CurveReserves> {
+pub(crate) fn curve_start_reserves(venue_state: &UncheckedAccount, mint: &Pubkey) -> Result<CurveReserves> {
     let (curve_address, _) =
         Pubkey::find_program_address(&[BONDING_CURVE_SEED, mint.as_ref()], &PUMP_PROGRAM_ID);
     require_keys_eq!(
@@ -101,7 +101,7 @@ fn curve_start_reserves(venue_state: &UncheckedAccount, mint: &Pubkey) -> Result
 /// Reserves of the canonical PumpSwap pool of `mint`. The two remaining
 /// accounts are the pool's token accounts, in the order base, quote; they
 /// must be the ones written in the pool.
-fn pool_start_reserves(
+pub(crate) fn pool_start_reserves(
     venue_state: &UncheckedAccount,
     reserve_accounts: &[AccountInfo],
     mint: &Pubkey,

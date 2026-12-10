@@ -1,0 +1,211 @@
+{
+ "//": "PumpSwap FeeConfig of the Pump Fees program (flat fees and market-cap tiers, basis points), read from mainnet on 10 Dec 2026 for the v2 replay (cg-replay-v2-rpc.json ammFeeConfig). Public chain data.",
+ "readAt": "2026-12-09T22:07:00.203Z",
+ "flatFees": {
+  "lp": 25,
+  "protocol": 5,
+  "creator": 0
+ },
+ "feeTiers": [
+  {
+   "thresholdLamports": "0",
+   "fees": {
+    "lp": 2,
+    "protocol": 93,
+    "creator": 30
+   }
+  },
+  {
+   "thresholdLamports": "420000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 95
+   }
+  },
+  {
+   "thresholdLamports": "1470000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 90
+   }
+  },
+  {
+   "thresholdLamports": "2460000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 85
+   }
+  },
+  {
+   "thresholdLamports": "3440000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 80
+   }
+  },
+  {
+   "thresholdLamports": "4420000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 75
+   }
+  },
+  {
+   "thresholdLamports": "9820000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 70
+   }
+  },
+  {
+   "thresholdLamports": "14740000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 65
+   }
+  },
+  {
+   "thresholdLamports": "19650000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 60
+   }
+  },
+  {
+   "thresholdLamports": "24560000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 55
+   }
+  },
+  {
+   "thresholdLamports": "29470000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 50
+   }
+  },
+  {
+   "thresholdLamports": "34380000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 45
+   }
+  },
+  {
+   "thresholdLamports": "39300000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 40
+   }
+  },
+  {
+   "thresholdLamports": "44210000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 35
+   }
+  },
+  {
+   "thresholdLamports": "49120000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 30
+   }
+  },
+  {
+   "thresholdLamports": "54030000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 28
+   }
+  },
+  {
+   "thresholdLamports": "58940000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 25
+   }
+  },
+  {
+   "thresholdLamports": "63860000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 23
+   }
+  },
+  {
+   "thresholdLamports": "68770000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 20
+   }
+  },
+  {
+   "thresholdLamports": "73681000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 18
+   }
+  },
+  {
+   "thresholdLamports": "78590000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 15
+   }
+  },
+  {
+   "thresholdLamports": "83500000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 13
+   }
+  },
+  {
+   "thresholdLamports": "88400000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 10
+   }
+  },
+  {
+   "thresholdLamports": "93330000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 8
+   }
+  },
+  {
+   "thresholdLamports": "98240000000000",
+   "fees": {
+    "lp": 20,
+    "protocol": 5,
+    "creator": 5
+   }
+  }
+ ]
+}

@@ -23,7 +23,7 @@ test("program id, discriminators and seeds equal the IDL", () => {
   assert.equal(idl.address, client.RUNG_PROGRAM_ID.toBase58());
   const ix = Object.fromEntries(idl.instructions.map((i: { name: string; discriminator: number[] }) => [i.name, i.discriminator]));
   assert.deepEqual(
-    { open_order: client.RUNG_IX.openOrder, try_rung: client.RUNG_IX.tryRung, refund: client.RUNG_IX.refund, cancel: client.RUNG_IX.cancel },
+    { open_order: client.RUNG_IX.openOrder, try_rung: client.RUNG_IX.tryRung, refund: client.RUNG_IX.refund, cancel: client.RUNG_IX.cancel, record_reference: client.DIRECT_IX.recordReference, set_level: client.DIRECT_IX.setLevel, close_reference: client.DIRECT_IX.closeReference, buy_direct: client.DIRECT_IX.buyDirect },
     ix,
   );
   assert.deepEqual(idl.accounts[0].discriminator, client.ORDER_DISCRIMINATOR);
@@ -58,7 +58,8 @@ test("Order account length is 8 + Order::INIT_SPACE", () => {
 
 test("src/ uses no Node-only APIs (it also runs in React Native and browsers)", () => {
   const dir = join(CLIENT_DIR, "src");
-  for (const file of readdirSync(dir)) {
+  // src/web/ (the website's browser side) included
+  for (const file of (readdirSync(dir, { recursive: true }) as string[]).filter((f) => f.endsWith(".ts"))) {
     const text = readFileSync(join(dir, file), "utf8");
     for (const banned of [/from "node:/, /from "(fs|path|os|crypto|child_process)"/, /\bprocess\./, /\brequire\(/, /\bBuffer\.from\b/]) {
       assert.ok(!banned.test(text), `${file} uses ${banned}`);

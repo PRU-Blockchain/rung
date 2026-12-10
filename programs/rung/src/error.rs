@@ -65,4 +65,24 @@ pub enum RungError {
     BuyTookTooMuchSol,
     #[msg("Fee budget would leave the new session key below rent exemption")]
     FeeBudgetBelowRent,
+
+    // --- direct ladder (appended; the codes above do not move) ---
+    #[msg("valid_until_slot must not be before sign_slot nor more than 300 slots after it")]
+    DirectLifetimeTooLong,
+    #[msg("sign_slot is in the future")]
+    SignSlotInFuture,
+    #[msg("The order was cancelled by its reference key")]
+    OrderCancelled,
+    #[msg("A level may only go up, to 1, 2 or 255; a record starts at 0 or 255")]
+    InvalidLevel,
+    #[msg("Cap and rungs must be 1..=10000 basis points and rungs non-decreasing")]
+    InvalidRungBps,
+    #[msg("Fee rate is not the program's direct fee rate")]
+    WrongDirectFee,
+    #[msg("The seen reserves give no tokens for the amount")]
+    InvalidSeenReserves,
+    #[msg("Reference record is not old enough to close")]
+    ReferenceNotExpired,
+    #[msg("Fee recipient is not the program's fee recipient")]
+    WrongFeeRecipient,
 }

@@ -44,6 +44,16 @@ export const RUNG_ERRORS: Readonly<Record<number, string>> = {
   6025: "CurveComplete",
   6026: "BuyTookTooMuchSol",
   6027: "FeeBudgetBelowRent",
+  // Direct ladder.
+  6028: "DirectLifetimeTooLong",
+  6029: "SignSlotInFuture",
+  6030: "OrderCancelled",
+  6031: "InvalidLevel",
+  6032: "InvalidRungBps",
+  6033: "WrongDirectFee",
+  6034: "InvalidSeenReserves",
+  6035: "ReferenceNotExpired",
+  6036: "WrongFeeRecipient",
 };
 
 /** The pump errors a buy can raise (docs/PUMP-INTERFACE.md G). */

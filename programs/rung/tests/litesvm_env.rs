@@ -1,4 +1,4 @@
-//! Facts about the LiteSVM 0.10 environment that the other tests rely on:
+//! Facts about the LiteSVM 0.18 environment that the other tests rely on:
 //! which SPL programs are preloaded, that failed transactions still pay the
 //! fee, how a fee payer runs out, and that `warp_to_slot` moves the clock.
 //! None of these touch Rung.
@@ -40,14 +40,17 @@ fn failed_transaction_still_pays_the_fee() {
 }
 
 /// A fee payer may not drop from rent-exempt to below the rent-exempt minimum
-/// of an empty account (890,880 lamports). A session key funded with
-/// `fee_budget` therefore can pay `floor((fee_budget - 890,880) / 5,000)`
-/// fees, and the next transaction is rejected before it runs.
+/// of an empty account. In this VM that minimum is 650,240 lamports (128
+/// bytes of account overhead at 5,080 lamports per byte), not the older
+/// 890,880; code must read the rent from the cluster, never hard-code it. A
+/// session key funded with `fee_budget` therefore can pay
+/// `floor((fee_budget - minimum) / 5,000)` fees, and the next transaction is
+/// rejected before it runs.
 #[test]
 fn fee_payer_cannot_drop_below_rent_exemption() {
     let mut env = Env::new();
     let min = env.rent(0);
-    assert_eq!(min, 890_880);
+    assert_eq!(min, 650_240);
     let payer = env.new_funded_keypair(min + SIG_FEE);
     let other = solana_keypair::Keypair::new().pubkey();
 
@@ -63,18 +66,27 @@ fn fee_payer_cannot_drop_below_rent_exemption() {
     assert_eq!(env.balance(&payer.pubkey()), min, "a rejected transaction charges nothing");
 }
 
-/// LiteSVM 0.10 checks rent-state transitions only for accounts that hold
-/// data (and for the fee payer); see `check_accounts_rent` in its `lib.rs`.
-/// So funding a fresh, data-less account (a session key, the vault) with less
-/// than 890,880 lamports passes here. The real runtime rejects the same
-/// transaction with `InsufficientFundsForRent`, so these tests cannot catch a
-/// `fee_budget` (or vault balance) below that minimum; the tests use amounts
-/// above it.
+/// LiteSVM 0.18 checks rent-state transitions for data-less accounts too, as
+/// the real runtime does (0.10 checked only accounts that hold data and the
+/// fee payer). Funding a fresh, data-less account (a session key, the vault, a
+/// stranger's address) with less than the rent-exempt minimum is rejected
+/// with `InsufficientFundsForRent`; the minimum itself is accepted.
 #[test]
-fn litesvm_does_not_check_rent_of_data_less_accounts() {
+fn litesvm_checks_rent_of_data_less_accounts() {
     let mut env = Env::new();
     let payer = env.new_funded_keypair(1_000_000_000);
     let fresh = solana_keypair::Keypair::new().pubkey();
-    assert_ok(&env.transfer(&payer, &fresh, 10_000));
-    assert_eq!(env.balance(&fresh), 10_000);
+    let before = env.balance(&payer.pubkey());
+    let res = env.transfer(&payer, &fresh, 10_000);
+    assert_eq!(
+        res.unwrap_err().err,
+        TransactionError::InsufficientFundsForRent { account_index: 1 }
+    );
+    assert_eq!(env.balance(&fresh), 0);
+    // Unlike the fee payer's own check (before the run, charges nothing), this
+    // one is made after the run: the transaction fails and still pays its fee.
+    assert_eq!(env.balance(&payer.pubkey()), before - SIG_FEE);
+    let min = env.rent(0);
+    assert_ok(&env.transfer(&payer, &fresh, min));
+    assert_eq!(env.balance(&fresh), min);
 }

@@ -12,6 +12,8 @@ export * from "./jito";
 export * from "./venue";
 export * from "./token-info";
 export * from "./usd";
+export * from "./direct";
+export * from "./directSender";
 
 // The web3.js classes callers need, from the same copy this module uses.
 export {

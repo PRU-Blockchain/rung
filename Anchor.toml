@@ -16,6 +16,7 @@ cluster = "localnet"
 wallet = "~/.config/solana/id.json"
 
 [scripts]
-test = "cargo build-sbf --manifest-path test-programs/mock-pump/Cargo.toml && cargo build-sbf --manifest-path test-programs/mock-pump-amm/Cargo.toml && cargo test"
+# The program is built as SBPF v3 (the build on mainnet and devnet); LiteSVM 0.18 needs Rust 1.97.1 or newer for the tests.
+test = "cargo build-sbf --arch v3 --tools-version v1.58 && cargo +stable test -p rung"
 
 [hooks]

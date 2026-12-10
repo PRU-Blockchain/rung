@@ -14,6 +14,7 @@ pub mod error;
 pub mod events;
 pub mod instructions;
 pub mod math;
+pub mod direct;
 pub mod pump_swap;
 pub mod state;
 pub mod vault;
@@ -56,5 +57,34 @@ pub mod rung {
     /// User only. Ends an open order at once and returns the SOL.
     pub fn cancel(ctx: Context<Cancel>) -> Result<()> {
         instructions::cancel::handle_cancel(ctx)
+    }
+
+    // --- Direct ladder: the user's own transaction buys; the rung is the
+    // level of a fresh reference record (rung 0 without one). See `direct.rs`. ---
+
+    /// Signed by a one-time `ref_key` (authorises) and a `payer` (fee and
+    /// rent): stores the venue's price now, as the fresh reference, at level
+    /// 0 (or 255: cancelled).
+    pub fn record_reference(ctx: Context<RecordReference>, venue: Venue, initial_level: u8) -> Result<()> {
+        instructions::direct::handle_record_reference(ctx, venue, initial_level)
+    }
+
+    /// Signed by the `ref_key` (authorises) and a `payer` (fee only): raises
+    /// the record's level to 1, 2 or 255 (cancelled). Levels only go up.
+    pub fn set_level(ctx: Context<SetLevel>, new_level: u8) -> Result<()> {
+        instructions::direct::handle_set_level(ctx, new_level)
+    }
+
+    /// Anyone, `REFERENCE_LIFETIME_SLOTS` (332) slots after the record or its
+    /// last level change, whichever is later, when every buy it can affect has
+    /// expired: closes it, rent to its payer.
+    pub fn close_reference(ctx: Context<CloseReference>) -> Result<()> {
+        instructions::direct::handle_close_reference(ctx)
+    }
+
+    /// Signed and paid by the user, who is the buyer. The venue's buy accounts
+    /// (buyer = user) are the remaining accounts.
+    pub fn buy_direct<'info>(ctx: Context<'info, BuyDirect<'info>>, args: DirectBuyArgs) -> Result<()> {
+        instructions::direct::handle_buy_direct(ctx, args)
     }
 }

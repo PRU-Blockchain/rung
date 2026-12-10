@@ -71,6 +71,19 @@ export function jitoTipIx(from: PublicKey, tipAccount: PublicKey, lamports: bigi
 }
 
 /**
+ * The tip of a relayed transaction (record, set_level, cancel, close), paid by the relayer so
+ * that the transaction can go to the block engine as a bundle of its own: a plain transfer,
+ * WITHOUT the jitodontfront marker. The marker belongs to the user's buy only: a bundle in which
+ * a transaction naming it is not at index 0 is refused, and the relayed transaction must never
+ * compete with the buy for that place.
+ */
+export function relayedTipIx(from: PublicKey, tipAccount: PublicKey, lamports: bigint): TransactionInstruction {
+  if (lamports <= 0n) throw new RangeError("the relayer's tip must be above zero lamports");
+  if (lamports > BigInt(Number.MAX_SAFE_INTEGER)) throw new RangeError("tip too large");
+  return SystemProgram.transfer({ fromPubkey: from, toPubkey: tipAccount, lamports });
+}
+
+/**
  * The tip to pay, from Jito's tip floor answer (values in SOL): the median of
  * the tips that landed, kept between Jito's minimum and our ceiling. An answer
  * that cannot be read gives the minimum.

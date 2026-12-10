@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { Suspense, type ReactNode } from "react";
 
 import { COPY } from "@/lib/copy";
@@ -68,9 +69,16 @@ export default function Home() {
             Rung
           </a>
           <NetworkPill />
+          {/* Phone screens only (the section links above are hidden there): the two app pages, one tap away. */}
+          <nav className="nav-app" aria-label={COPY.navTry}>
+            <Link href="/buy">{COPY.navBuy}</Link>
+            <Link href="/replay">{COPY.navReplay}</Link>
+          </nav>
           <nav className="nav-links" aria-label="Sections">
             <a href="#how">{COPY.howHeading}</a>
             <a href="#tech">{COPY.techHeading}</a>
+            <Link href="/buy">{COPY.navBuy}</Link>
+            <Link href="/replay">{COPY.navReplay}</Link>
             <a href={STATUS.repoUrl} rel="noopener noreferrer">
               {COPY.repository}
             </a>
@@ -391,6 +399,56 @@ function recentResult(r: CounterData["recent"][number]): string {
   return COPY.boughtOn(index + 1, isModeRung(index, bps) ? pct(bps) : `${pct(bps)}, ${COPY.customRungs}`);
 }
 
+/** Direct buys (buy_direct): only buys land, so there is no "not bought" count here. */
+function DirectBuys({ d }: { d: CounterData["direct"] }) {
+  return (
+    <>
+      <h3>{COPY.directHeading}</h3>
+      <p>{COPY.directLine(d.buys, d.onPools)}</p>
+      {d.rungs.length > 0 && (
+        <p>
+          {COPY.directLevels}: {d.rungs.map((r) => `${COPY.directLevel(r.rungIndex + 1, pct(r.rungBps))}: ${r.buys}`).join(" · ")}
+        </p>
+      )}
+      <p className="small">
+        {COPY.directOnlyBuys}
+        {d.failedBuys > 0 && ` ${COPY.directFailed(d.failedBuys)}`}
+      </p>
+      {d.recent.length === 0 ? (
+        <p>{COPY.directRecentEmpty}</p>
+      ) : (
+        <div className="tablewrap">
+          <table className="recent">
+            <caption className="small direct-caption">{COPY.directRecentHeading}</caption>
+            <thead>
+              <tr>
+                {COPY.directRecentHeader.map((h) => (
+                  <th key={h} scope="col">
+                    {h}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {d.recent.slice(0, RECENT_SHOWN).map((r) => (
+                <tr key={r.signature}>
+                  <td>{r.time === null ? "–" : utc(r.time * 1000)}</td>
+                  <td>{COPY.directLevel(r.rungIndex + 1, pct(r.rungBps))}</td>
+                  <td>
+                    <a className="mono" href={explorerTx(r.signature)} rel="noopener noreferrer">
+                      {r.signature.slice(0, 8)}… ({COPY.explorer})
+                    </a>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
+    </>
+  );
+}
+
 function CounterBody({ d }: { d: CounterData }) {
   const L = COPY.labels;
   const more: [string, string][] = [
@@ -406,6 +464,12 @@ function CounterBody({ d }: { d: CounterData }) {
   ];
   return (
     <>
+      <p className="counter-sum">
+        <b>{COPY.counterSummary(d.opened, d.direct.buys, NETWORK_LABEL)}</b>
+      </p>
+      <p className="small">{COPY.counterByTeam}</p>
+
+      <h3>{COPY.classicHeading}</h3>
       <div className="tiles">
         <div className="tile">
           <span className="v">{d.opened}</span>
@@ -502,6 +566,8 @@ function CounterBody({ d }: { d: CounterData }) {
           </table>
         </div>
       )}
+
+      <DirectBuys d={d.direct} />
       <p className="small more-link">
         <a href={explorerAddress(STATUS.programId)} rel="noopener noreferrer">
           {COPY.explorerAll}
