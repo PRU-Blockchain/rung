@@ -8,6 +8,7 @@ import { getJson } from "./app-api.ts";
 import { APP } from "./app-copy.ts";
 import { COPY } from "./copy.ts";
 import {
+  slowApproval,
   testRungsFrom,
   withTestRungs,
   IDLE,
@@ -369,4 +370,17 @@ test("test levels from the address bar: local development only, whole basis poin
   assert.ok(t.perRung.every((p) => p.source === APP.buy.testRungsSource));
   assert.equal(t.testRungs, true);
   assert.deepEqual(l.rungsBps, [50, 66, 136], "the answer itself is not changed");
+});
+
+test("a slow approval is named: the wallet came back with too little of the buy's lifetime left", () => {
+  // signed at 1000, valid until 1147 (about 30 s); the wallet returned at 1144: nothing can land in three slots
+  assert.equal(slowApproval({ signSlot: 1000n, walletReturnedSlot: 1144n, validUntilSlot: 1147n }), true);
+  assert.equal(slowApproval({ signSlot: 1000n, walletReturnedSlot: 1150n, validUntilSlot: 1147n }), true, "past the last valid slot");
+  assert.equal(slowApproval({ signSlot: 1000n, walletReturnedSlot: 1012n, validUntilSlot: 1147n }), false, "a prompt approval");
+  assert.equal(slowApproval({ signSlot: 1000n, validUntilSlot: 1147n }), false, "the wallet never returned: not this case");
+  assert.equal(slowApproval(undefined), false);
+  const live = nextLive(IDLE, { state: "not-bought", reason: "slot 1152 is past valid_until_slot 1147", result: { signSlot: 1000n, walletReturnedSlot: 1144n, validUntilSlot: 1147n, log: [] } } as never);
+  assert.equal(live.slowApproval, true);
+  assert.equal(APP.buy.slowApproval, "The approval took too long. A signed buy stays valid for about 30 seconds from the moment your wallet opens, and that time ran out before the buy could fill. Nothing was paid. Press Buy again and approve right away.");
+  assert.equal(APP.buy.walletHint, "Approve it right away: a signed buy stays valid for about 30 seconds.");
 });

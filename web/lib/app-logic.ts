@@ -280,12 +280,24 @@ export interface Live {
   error?: boolean;
   /** The buy landed and failed: its network fee was paid. */
   landedFailed?: boolean;
+  /** Not bought because the wallet approval used up the buy's lifetime. */
+  slowApproval?: boolean;
 }
 
 export const IDLE: Live = { phase: "idle", open: 0 };
 
 export const isRunning = (l: Live) => l.phase === "building" || l.phase === "wallet" || l.phase === "sending";
 export const isDone = (l: Live) => l.phase === "filled" || l.phase === "not-bought" || l.phase === "cancelled";
+
+/**
+ * True when the wallet came back with fewer than 24 slots (about five seconds) of the buy's lifetime left, or after it:
+ * too little for the reference record and the buy to land. The lifetime runs from the moment the buy is built, before the
+ * wallet opens (about 150 slots: a transaction's blockhash does not live longer).
+ */
+export function slowApproval(r?: { signSlot?: bigint; walletReturnedSlot?: bigint; validUntilSlot?: bigint }): boolean {
+  if (!r || r.signSlot === undefined || r.walletReturnedSlot === undefined || r.validUntilSlot === undefined) return false;
+  return r.validUntilSlot - r.walletReturnedSlot < 24n;
+}
 
 const landedFailed = (r?: Pick<DirectRunResult, "log">) => Boolean(r?.log?.some((e) => e.action === "landed-failed"));
 
@@ -304,7 +316,7 @@ export function nextLive(prev: Live, s: BuyState): Live {
     case "filled":
       return { ...prev, phase: "filled", filledLevel: s.result.fill ? s.result.fill.rungIndex + 1 : undefined, reason: s.result.reason };
     case "not-bought":
-      return { ...prev, phase: "not-bought", reason: s.reason, refused: s.refused, error: s.error, landedFailed: landedFailed(s.result) };
+      return { ...prev, phase: "not-bought", reason: s.reason, refused: s.refused, error: s.error, landedFailed: landedFailed(s.result), slowApproval: slowApproval(s.result) };
     case "cancelled":
       return { ...prev, phase: "cancelled", reason: s.reason, landedFailed: landedFailed(s.result) };
     default:

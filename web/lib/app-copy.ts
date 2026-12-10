@@ -168,6 +168,10 @@ export const APP = {
     rTotalUnknown: "Your balance could not be read, so the total is not shown.",
     rTx: "Transaction",
     rWhy: "Reason",
+    // A slow approval is the one "not bought" the buyer causes without knowing it: say it in words (10 Dec 2026).
+    slowApproval:
+      "The approval took too long. A signed buy stays valid for about 30 seconds from the moment your wallet opens, and that time ran out before the buy could fill. Nothing was paid. Press Buy again and approve right away.",
+    walletHint: "Approve it right away: a signed buy stays valid for about 30 seconds.",
     nothingPaid: "Nothing was paid.",
     landedFailed: "The buy landed and failed on chain, so its network fee was paid. Nothing else was paid.",
   },
