@@ -11,7 +11,6 @@ import type { BuyHandle, ServiceConfig, SignReport } from "@rung/client/web";
 import { getBalance, getJson } from "@/lib/app-api";
 import { APP } from "@/lib/app-copy";
 import {
-  DEFAULT_CAP_PERCENT,
   IDLE,
   type ApiFailure,
   type LadderResult,
@@ -19,10 +18,15 @@ import {
   type Parsed,
   type Receipt,
   barHeights,
+  capFieldText,
+  capNotes,
+  capRequest,
   dataLine,
   isDone,
   isRunning,
   kindSentence,
+  testRungsFrom,
+  withTestRungs,
   nextLive,
   paidLine,
   parseAmount,
@@ -36,6 +40,7 @@ import {
   solText,
   splitWarnings,
   statusText,
+  suggestionKey,
   stepStates,
   tipRanges,
   tokensText,
@@ -48,7 +53,8 @@ import { ErrorBox, Field, MintInput } from "../app-parts";
 import { AppHead, DataBy, NetworkTag } from "../app-shell";
 
 const B = APP.buy;
-const STORE = "rung-auto:buy";
+// v2: the cap is kept only when the user chose it (else the page follows the suggested cap).
+const STORE = "rung-auto:buy:v2";
 
 type ConfigState = { status: "loading" } | { status: "ok"; data: ServiceConfig } | { status: "error"; failure: ApiFailure };
 
@@ -108,9 +114,9 @@ interface Snapshot {
   network: ServiceConfig["network"];
 }
 
-function readStore(): { amount?: string; cap?: string } {
+function readStore(): { amount?: string; cap?: string | null } {
   try {
-    return JSON.parse(window.localStorage.getItem(STORE) ?? "{}") as { amount?: string; cap?: string };
+    return JSON.parse(window.localStorage.getItem(STORE) ?? "{}") as { amount?: string; cap?: string | null };
   } catch {
     return {};
   }
@@ -125,7 +131,11 @@ function BuyForm({ config }: { config: ServiceConfig }) {
   const [remembered] = useState(readStore);
   const [mintText, setMintText] = useState("");
   const [amountText, setAmountText] = useState(remembered.amount ?? "");
-  const [capText, setCapText] = useState(remembered.cap ?? DEFAULT_CAP_PERCENT);
+  // The cap follows the site's suggestion until the user types one (`capOwn`).
+  const [capText, setCapText] = useState(remembered.cap ?? "");
+  const [capOwn, setCapOwn] = useState(Boolean(remembered.cap));
+  /** The suggested cap (bps) per token and amount, learned from ladder answers to requests without `cap`. */
+  const [suggested, setSuggested] = useState<Record<string, number>>({});
   const [jitoText, setJitoText] = useState(config.defaultTipLamports);
   const [relayerText, setRelayerText] = useState(config.relayerTipDefaultLamports);
   const [touched, setTouched] = useState({ mint: false, amount: false });
@@ -148,10 +158,16 @@ function BuyForm({ config }: { config: ServiceConfig }) {
 
   const mint = parseMint(mintText);
   const amount = parseAmount(amountText, maxAmount);
-  const cap = parseCapPercent(capText);
+  const cap: Parsed<number> = capOwn ? parseCapPercent(capText) : { kind: "empty" };
+  const userCapBps = cap.kind === "ok" ? cap.value : null;
   const jito = parseTip(jitoText, ranges.jito.min, ranges.jito.max);
   const relayer = parseTip(relayerText, ranges.relayer.min, ranges.relayer.max);
-  const key = mint.kind === "ok" && amount.kind === "ok" && cap.kind === "ok" ? `${mint.value}|${amount.value}|${cap.value}` : null;
+  const sKey = mint.kind === "ok" && amount.kind === "ok" ? suggestionKey(mint.value, amount.value) : null;
+  const suggestedBps = sKey ? suggested[sKey] : undefined;
+  const request = sKey ? capRequest(capOwn, userCapBps, suggestedBps) : null;
+  // "auto": no `cap` parameter (the answer's capBps is the suggestion).
+  const key = sKey && request ? `${sKey}|${request.cap ?? "auto"}` : null;
+  const notes = capNotes(capOwn, userCapBps, suggestedBps);
 
   // Which wallets the browser has (extensions inject after the page starts, so look again shortly after).
   useEffect(() => {
@@ -167,11 +183,11 @@ function BuyForm({ config }: { config: ServiceConfig }) {
   // Remember the amount and the cap.
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORE, JSON.stringify({ amount: amountText, cap: capText }));
+      window.localStorage.setItem(STORE, JSON.stringify({ amount: amountText, cap: capOwn ? capText : null }));
     } catch {
       /* storage off: nothing to remember */
     }
-  }, [amountText, capText]);
+  }, [amountText, capText, capOwn]);
 
   // The wallet's own account switch and disconnect.
   useEffect(() => {
@@ -198,8 +214,13 @@ function BuyForm({ config }: { config: ServiceConfig }) {
     const [m, a, c] = key.split("|");
     const t = setTimeout(() => {
       setLadder((prev) => ({ status: "loading", key, previous: prev.status === "ok" ? prev.data : prev.status === "loading" ? prev.previous : undefined }));
-      getJson<LadderResult>(`/api/ladder?mint=${encodeURIComponent(m)}&amount=${a}&cap=${c}`, { signal: ctl.signal })
-        .then((r) => setLadder(r.ok ? { status: "ok", key, data: r.data, at: Date.now() } : { status: "error", key, failure: r }))
+      getJson<LadderResult>(`/api/ladder?mint=${encodeURIComponent(m)}&amount=${a}${c === "auto" ? "" : `&cap=${c}`}`, { signal: ctl.signal })
+        .then((r) => {
+          if (r.ok && c === "auto") setSuggested((s) => ({ ...s, [suggestionKey(m, a)]: r.data.capBps }));
+          // Local development only: levels typed into the address bar replace the measured ones (see testRungsFrom).
+          const test = r.ok ? testRungsFrom(window.location.search, process.env.NODE_ENV !== "production") : null;
+          setLadder(r.ok ? { status: "ok", key, data: test ? withTestRungs(r.data, test) : r.data, at: Date.now() } : { status: "error", key, failure: r });
+        })
         .catch(() => undefined);
     }, 450);
     return () => {
@@ -379,14 +400,40 @@ function BuyForm({ config }: { config: ServiceConfig }) {
                 className="input num"
                 inputMode="decimal"
                 autoComplete="off"
-                value={capText}
-                onChange={(e) => setCapText(e.target.value)}
+                value={capFieldText(capOwn, capText, suggestedBps)}
+                onChange={(e) => {
+                  setCapText(e.target.value);
+                  setCapOwn(e.target.value.trim() !== "");
+                }}
                 aria-invalid={cap.kind === "error"}
-                aria-describedby="cap-help"
+                aria-describedby={notes.warning ? "cap-help cap-warn" : "cap-help"}
                 disabled={running}
               />
               <span aria-hidden="true">%</span>
             </div>
+            {notes.suggested && (
+              <p className="cap-suggest">
+                <span>{notes.suggested}</span>
+                {notes.useSuggested && (
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => {
+                      setCapOwn(false);
+                      setCapText("");
+                    }}
+                    disabled={running}
+                  >
+                    {B.useSuggested}
+                  </button>
+                )}
+              </p>
+            )}
+            {notes.warning && (
+              <p id="cap-warn" className="field-warn">
+                {notes.warning}
+              </p>
+            )}
           </Field>
         </div>
 
@@ -520,6 +567,7 @@ function LadderBody({ data, live, liveRungs, stale, at }: { data: LadderResult; 
   return (
     <div className={stale ? "is-stale" : undefined}>
       <p className="kind">{kindSentence(data.kind)}</p>
+      {"testRungs" in data && <p className="tool-note" role="status">{B.testRungsNote}</p>}
       {strong.map((w) => (
         <p key={w} className="warn-strong">
           {w}

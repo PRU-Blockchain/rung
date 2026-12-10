@@ -191,6 +191,8 @@ export const COPY = {
   directRecentHeader: ["time (UTC)", "filled on", "transaction"],
   navBuy: "Buy",
   navReplay: "Replay",
+  /** The label of the phone-only pair of links to /buy and /replay. */
+  navTry: "Try Rung Auto",
 
   // --- 7. Recent buys ---------------------------------------------------------
   recentHeading: "Recent buys",

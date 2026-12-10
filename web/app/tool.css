@@ -64,6 +64,10 @@
 .suffix span { position: absolute; right: 14px; top: 50%; translate: 0 -50%; color: var(--muted); pointer-events: none; }
 .field-help, .field-error { margin: 0; font-size: 13px; line-height: 1.45; color: var(--muted); }
 .field-error { color: #F27474; }
+/* The suggested cap and the calm note when the user's cap is above it: information, not an error. */
+.cap-suggest { margin: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; font-size: 13px; color: var(--muted); }
+.cap-suggest .link-btn { font-size: 13px; padding: 0; }
+.field-warn { margin: 0; padding: 9px 12px; border-radius: 10px; border: 1px solid color-mix(in oklab, var(--line) 50%, var(--muted)); background: var(--raise); font-size: 13px; line-height: 1.45; color: var(--fg); }
 .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 14px; }
 .wallet-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 14.5px; }
 .btn { font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }

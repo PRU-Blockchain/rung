@@ -64,7 +64,14 @@ export const APP = {
     capLabel: "Cap",
     capHelp: "No level goes above this. At most 100%.",
     capLine: (pct: string) => `Your cap: ${pct}. No level goes above it.`,
+    capSuggested: (y: string) => `suggested ${y}%`,
+    useSuggested: "use suggested",
+    capAbove: (x: string) =>
+      `Above the suggested cap. The cap is the most your buy can fill above the price you saw, whatever happens in between: at ${x}% it can cost up to ${x}% more.`,
     capInvalid: "Enter a percent above 0 and at most 100, with up to two decimals.",
+    // Local development only (?rungs= in the address bar): never shown on the hosted site.
+    testRungsNote: "Test levels, set by hand in the address bar (local development only). These are the levels you will sign, not the measured ones.",
+    testRungsSource: "set by hand for a test",
     advanced: "Advanced",
     jitoTip: "Jito tip (lamports)",
     jitoTipHelp: "Paid inside the buy, so only a filled buy pays it.",

@@ -69,6 +69,11 @@ export default function Home() {
             Rung
           </a>
           <NetworkPill />
+          {/* Phone screens only (the section links above are hidden there): the two app pages, one tap away. */}
+          <nav className="nav-app" aria-label={COPY.navTry}>
+            <Link href="/buy">{COPY.navBuy}</Link>
+            <Link href="/replay">{COPY.navReplay}</Link>
+          </nav>
           <nav className="nav-links" aria-label="Sections">
             <a href="#how">{COPY.howHeading}</a>
             <a href="#tech">{COPY.techHeading}</a>

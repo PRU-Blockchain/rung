@@ -30,7 +30,6 @@ export interface ReplayAnswer {
 
 /** pump.fun mints are created with 6 decimals. */
 export const PUMP_DECIMALS = 6;
-export const DEFAULT_CAP_PERCENT = "50";
 export const REPLAY_BUYS = 50;
 
 export type Parsed<T> = { kind: "empty" } | { kind: "ok"; value: T } | { kind: "error"; message: string };
@@ -187,6 +186,45 @@ export function explorerTxUrl(signature: string, network: Network): string {
 
 export function explorerAddressUrl(address: string, network: Network): string {
   return `https://explorer.solana.com/address/${address}${network === "mainnet" ? "" : "?cluster=devnet"}`;
+}
+
+// --- the cap and the site's suggested cap ----------------------------------------------------------
+//
+// GET /api/ladder answers `capBps` = the request's `cap` when one is sent, else the server's own
+// suggestion (service/src/ladder/ladder-service.ts `parseCapBps`). So the suggestion is only
+// learned from an answer to a request WITHOUT `cap`; the page keeps it per token and amount.
+
+/** Basis points -> the percent number the user types: 5000 -> "50", 1250 -> "12.5". */
+export const pctNumber = (bps: number) => (bps / 100).toFixed(2).replace(/\.?0+$/, "");
+
+export const suggestionKey = (mint: string, amountLamports: bigint | string) => `${mint}|${amountLamports}`;
+
+/**
+ * Which ladder request to send. `own`: the user changed the cap (else the page follows the
+ * suggestion). Null when the user's cap is not valid. `{}`: no `cap` parameter, which also
+ * teaches the page the suggestion; `{ cap }`: the user's own cap.
+ */
+export function capRequest(own: boolean, userBps: number | null, suggestedBps: number | undefined): { cap?: number } | null {
+  if (own && userBps === null) return null;
+  if (suggestedBps === undefined || !own || userBps === suggestedBps) return {};
+  return { cap: userBps as number };
+}
+
+/** What the cap field shows: the user's text, or the suggestion while the user has not changed it. */
+export function capFieldText(own: boolean, text: string, suggestedBps: number | undefined): string {
+  if (own) return text;
+  return suggestedBps === undefined ? "" : pctNumber(suggestedBps);
+}
+
+/** The small lines by the cap field: the suggestion, the way back to it, and the calm note above it. */
+export function capNotes(own: boolean, userBps: number | null, suggestedBps: number | undefined): { suggested: string | null; useSuggested: boolean; warning: string | null } {
+  if (suggestedBps === undefined) return { suggested: null, useSuggested: false, warning: null };
+  const differs = own && userBps !== null && userBps !== suggestedBps;
+  return {
+    suggested: APP.buy.capSuggested(pctNumber(suggestedBps)),
+    useSuggested: own && (userBps === null || differs),
+    warning: own && userBps !== null && userBps > suggestedBps ? APP.buy.capAbove(pctNumber(userBps)) : null,
+  };
 }
 
 // --- the ladder card --------------------------------------------------------------------------------
@@ -410,4 +448,29 @@ export function describeApiError(f: ApiFailure): { title: string; detail?: strin
   if (f.status === 503) return { title: A.unavailable, detail };
   if (f.status === -1) return { title: A.notJson };
   return { title: A.unavailable, detail: detail ?? `HTTP ${f.status}` };
+}
+
+// --- test levels (local development only) --------------------------------------------------------
+
+/**
+ * Levels typed into the address bar, `?rungs=1,300,600` (basis points). Honoured ONLY by a local
+ * development server: on mainnet a level raise cannot be made to happen on demand, and a first
+ * level of 1 basis point makes the price pass it almost at once. The ladder card says so, and
+ * shows the levels that will be signed.
+ */
+export function testRungsFrom(search: string, isDev: boolean): [number, number, number] | null {
+  if (!isDev) return null;
+  const raw = new URLSearchParams(search).get("rungs");
+  if (!raw) return null;
+  const parts = raw.split(",");
+  if (parts.length !== 3 || !parts.every((p) => /^[0-9]+$/.test(p))) return null;
+  const r = parts.map(Number) as [number, number, number];
+  if (!r.every((x) => x >= 1 && x <= 10_000) || r[0] > r[1] || r[1] > r[2]) return null;
+  return r;
+}
+
+/** The ladder answer with the test levels in place of the measured ones (each at most the cap). */
+export function withTestRungs(l: LadderResult, rungs: [number, number, number]): LadderResult & { testRungs: true } {
+  const bps = rungs.map((x) => Math.min(x, l.capBps)) as [number, number, number];
+  return { ...l, rungsBps: bps, perRung: l.perRung.map((p, i) => ({ ...p, bps: bps[i], source: APP.buy.testRungsSource })) as LadderResult["perRung"], testRungs: true };
 }

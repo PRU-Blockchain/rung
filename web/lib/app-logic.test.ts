@@ -8,11 +8,18 @@ import { getJson } from "./app-api.ts";
 import { APP } from "./app-copy.ts";
 import { COPY } from "./copy.ts";
 import {
+  testRungsFrom,
+  withTestRungs,
   IDLE,
   type Live,
   ageText,
   autoCell,
   barHeights,
+  capFieldText,
+  capNotes,
+  capRequest,
+  pctNumber,
+  suggestionKey,
   describeApiError,
   explorerTxUrl,
   extractMint,
@@ -271,4 +278,50 @@ test("home counter: two flows, direct buys only", () => {
   assert.equal(COPY.directOnlyBuys, "Direct buys go out as Jito bundles: a buy that would not fill does not land, so only buys are counted.");
   assert.equal(COPY.directLine(5, 2), "5 direct buys: 2 from a PumpSwap pool, 3 from a bonding curve.");
   assert.ok(!JSON.stringify(COPY).includes("direct orders"));
+});
+
+test("cap: the suggestion, the calm note above it, the way back", () => {
+  const above = "Above the suggested cap. The cap is the most your buy can fill above the price you saw, whatever happens in between: at 80% it can cost up to 80% more.";
+  // The suggestion comes from the answer, whatever it is (15%..50%): never a fixed 50.
+  assert.deepEqual(capNotes(true, 8000, 5000), { suggested: "suggested 50%", useSuggested: true, warning: above });
+  assert.equal(capNotes(true, 2000, 1500).warning, APP.buy.capAbove("20"));
+  assert.equal(capNotes(true, 2000, 1500).suggested, "suggested 15%");
+  // At or below the suggestion: no note.
+  assert.deepEqual(capNotes(true, 5000, 5000), { suggested: "suggested 50%", useSuggested: false, warning: null });
+  assert.deepEqual(capNotes(true, 3000, 5000), { suggested: "suggested 50%", useSuggested: true, warning: null });
+  // Following the suggestion, or not known yet: nothing to warn about.
+  assert.deepEqual(capNotes(false, null, 5000), { suggested: "suggested 50%", useSuggested: false, warning: null });
+  assert.deepEqual(capNotes(true, 9000, undefined), { suggested: null, useSuggested: false, warning: null });
+  // An invalid own cap still offers the way back.
+  assert.equal(capNotes(true, null, 5000).useSuggested, true);
+  assert.equal(capNotes(true, 1250 + 5000, 5000).warning, APP.buy.capAbove("62.5"));
+});
+
+test("cap: which ladder request, what the field shows", () => {
+  assert.deepEqual(capRequest(false, null, undefined), {}); // no cap parameter: learns the suggestion
+  assert.deepEqual(capRequest(true, 8000, undefined), {}); // the suggestion first, then the user's cap
+  assert.deepEqual(capRequest(true, 8000, 5000), { cap: 8000 });
+  assert.deepEqual(capRequest(true, 5000, 5000), {});
+  assert.deepEqual(capRequest(false, null, 3000), {}); // back to the suggestion
+  assert.equal(capRequest(true, null, 5000), null); // an invalid own cap: no request
+  assert.equal(capFieldText(false, "", 1500), "15");
+  assert.equal(capFieldText(false, "", undefined), "");
+  assert.equal(capFieldText(true, "80", 5000), "80");
+  assert.equal(pctNumber(5000), "50");
+  assert.equal(pctNumber(1250), "12.5");
+  assert.equal(suggestionKey("M", 10n), "M|10");
+});
+
+test("test levels from the address bar: local development only, whole basis points, rising, within the cap", () => {
+  assert.deepEqual(testRungsFrom("?rungs=1,300,600", true), [1, 300, 600]);
+  assert.equal(testRungsFrom("?rungs=1,300,600", false), null, "never outside local development");
+  assert.equal(testRungsFrom("", true), null);
+  for (const bad of ["?rungs=1,300", "?rungs=0,300,600", "?rungs=300,100,600", "?rungs=1,300,10001", "?rungs=1.5,300,600", "?rungs=a,b,c"]) assert.equal(testRungsFrom(bad, true), null, bad);
+  const l = { rungsBps: [50, 66, 136], capBps: 500, kind: "measured", perRung: [{ rung: 1, bps: 50, source: "a" }, { rung: 2, bps: 66, source: "b" }, { rung: 3, bps: 136, source: "c" }] };
+  const t = withTestRungs(l as never, [1, 300, 600]) as unknown as typeof l & { testRungs?: boolean };
+  assert.deepEqual(t.rungsBps, [1, 300, 500], "a level above the cap is the cap");
+  assert.deepEqual(t.perRung.map((p) => p.bps), [1, 300, 500]);
+  assert.ok(t.perRung.every((p) => p.source === APP.buy.testRungsSource));
+  assert.equal(t.testRungs, true);
+  assert.deepEqual(l.rungsBps, [50, 66, 136], "the answer itself is not changed");
 });
