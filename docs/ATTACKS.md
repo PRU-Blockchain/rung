@@ -28,7 +28,7 @@ Nothing on either venue is synthetic: the curve and the pool are the dumped acco
 
 - **Sizes.** 0.05 SOL ("small") and 1.5% of the venue's quote-side reserve ("large": 0.623 SOL on the curve, 2.262 SOL on the pool).
 - **What the victim saw.** The quote of a plain buy of that size at the moment of signing (simulated on the real program, fees included) and the reserves it came from.
-- **(A) Rung direct ladder.** One signed `buy_direct`, valid 150 slots, cap 50%, with one of two fixed ladders: "typical" 1% / 3% / 6% and "young curve" 15% / 40% / 75% (75% is above the cap, so level 2 of that ladder is the cap). The relayer's record (`record_reference`, level 0) lands in the slot the victim signs, at the price of that moment. The device decides each slot as `decideLevel` in `client/src/directSender.ts` does (ported in `attack_support::decide`): it raises the level only when the price needs it and the record is usable, never because time passed. A raise is sent alone and lands at the start of the next slot, before the buy; this is the mainnet (Jito) road, where the raise cannot be paired with the buy.
+- **(A) Rung direct ladder.** One signed `buy_direct`, valid 150 slots, with one of two fixed ladders, each with the cap the site suggests for it (`service/src/ladder/cap.ts`: twice the last level, at least 15% and at most 30%; 50% on a young curve): "typical" 1% / 3% / 6% with a 15% cap, and "young curve" 15% / 40% / 75% with a 50% cap (75% is above the cap, so level 2 of that ladder is the cap). The relayer's record (`record_reference`, level 0) lands in the slot the victim signs, at the price of that moment. The device decides each slot as `decideLevel` in `client/src/directSender.ts` does (ported in `attack_support::decide`): it raises the level only when the price needs it and the record is usable, never because time passed. A raise is sent alone and lands at the start of the next slot, before the buy; this is the mainnet (Jito) road, where the raise cannot be paired with the buy.
 - **(B) A plain buy** with one slippage limit from the market-cap table a popular trading app uses (30% below $1M, 9.5% below $10M, 5.5% below $50M, 2.5% above). The fixtures do not record the SOL price, so the tiers the token falls in for SOL between $50 and $2,000 are all run. The curve token (53.7 SOL market cap) is below $1M at any SOL price under $18,629: tier 30%. The pool token (1,098.6 SOL) is below $1M only while SOL is under $910: tier 30% is the main baseline, and tier 9.5% is shown too, for SOL at $910 or more. **(B15)** is the same plain buy at 15%.
 - **The plain buy's limit** is `quote / (1 + slippage)`, the same convention as Rung's cap: the price may rise by the slippage. Apps that use `quote × (1 − slippage)` are looser (30% would allow a 42.9% price rise); the convention used here is the stricter one for the baseline.
 - **Bundle semantics.** A transaction that would fail is not included and costs nothing, for everyone (as on a Jito-like road). Only scenario 7 also sends a failing buy as an ordinary transaction, to show what it costs then.
@@ -53,9 +53,9 @@ Nothing on either venue is synthetic: the curve and the pool are the dumped acco
 | 1. Classic sandwich | Neutral: no attack pays under any rule | Favours the ladder: victim overpays 0.99% vs 10.19% (curve) / 13.33% (pool) with plain 30% | Neutral: the same as plain 15% and about the same as plain 30% at the attacker's best; worst case 13.04% vs 23.07% |
 | 2. Push and hold | Neutral: no attack pays | Favours the ladder: the device follows to level 2, victim overpays 5.66% vs 10.19% / 13.33% | Neutral to slightly worse: level 1 opens only past 15%; at the attacker's best 13.11% vs 10.19% / 13.33% |
 | 3. Sell into the rise | Neutral: the back-run does not depend on the limit | Back-run neutral; with a front-run favours the ladder (0.99% vs 7.49%, pool) | Neutral (same as plain) |
-| 4. Leader holds the buy | Neutral: no attack pays | Record at the seen price: favours the ladder, and the limit does not widen with time. **Record at a price the leader pushed: the advantage is gone** (9.32% vs 10.19% curve; 14.06% vs 13.33% pool) | Pushed record: same as plain 30% at the attacker's best |
+| 4. Leader holds the buy | Neutral: no attack pays | Record at the seen price: favours the ladder, and the limit does not widen with time. **Record at a price the leader pushed: the advantage is gone** (9.69% vs 10.19% curve; 13.04% vs 13.33% pool) | Pushed record: same as plain 30% at the attacker's best |
 | 5. Same-slot / pushed reference | Neutral | Same-slot record: never used (asserted). Previous-slot pushed record: as 4 (advantage gone) | As 4 |
-| Worst case the limit allowed (scenarios 4b' and 5b, pushed record) | Ladder up to 33.33% (the 50% cap) vs plain 30% tier 23.07%; every such trial lost the attacker money | same | same |
+| Worst case the limit allowed (scenarios 4b' and 5b, pushed record) | The cap, as for the large victim; no attack pays | 13.04% (its 15% cap) vs 23.07% with plain 30% | 33.33% (its 50% cap) vs 23.07% with plain 30%; every trial that went that far lost the attacker money |
 | 6. Cancel revival | Fails: a cancelled buy never filled | | |
 | 7. Pre-funded temporary account | Blocks one pool order, nothing lost, attacker pays 655,240 lamports per order | | |
 
@@ -66,20 +66,20 @@ The attacker buys right before the victim in the same slot, the victim's buy lan
 <!-- attacks:s1 -->
 | Venue | Size (SOL) | Rule | Attack pays? | Attacker's best profit (SOL) | Front-run at best (SOL) | Victim overpaid at the attacker's best, SOL (%) | Largest front-run the limit lets fill (SOL) | Fill | Victim overpaid there, SOL (%) | Attacker's result there (SOL) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| curve | 0.050 | A typical 1/3/6% cap 50% | no | -0.00003 (least loss) | 0.001 | 0 (no attack pays) | 0.210 | L0 | 0.00049 (0.99%) | -0.00471 |
+| curve | 0.050 | A typical 1/3/6% cap 15% | no | -0.00003 (least loss) | 0.001 | 0 (no attack pays) | 0.210 | L0 | 0.00049 (0.99%) | -0.00471 |
 | curve | 0.050 | A young-curve 15/40/75% cap 50% | no | -0.00024 (least loss) | 0.010 | 0 (no attack pays) | 3.048 | L0 | 0.00652 (13.04%) | -0.06890 |
 | curve | 0.050 | B tier 30% | no | -0.00046 (least loss) | 0.020 | 0 (no attack pays) | 5.902 | filled | 0.01154 (23.07%) | -0.13448 |
 | curve | 0.050 | B15 plain 15% | no | -0.00024 (least loss) | 0.010 | 0 (no attack pays) | 3.048 | filled | 0.00652 (13.04%) | -0.06890 |
-| curve | 0.623 | A typical 1/3/6% cap 50% | yes | 0.00087 | 0.211 | 0.00617 (0.99%) | 0.211 | L0 | 0.00617 (0.99%) | 0.00087 |
+| curve | 0.623 | A typical 1/3/6% cap 15% | yes | 0.00087 | 0.211 | 0.00617 (0.99%) | 0.211 | L0 | 0.00617 (0.99%) | 0.00087 |
 | curve | 0.623 | A young-curve 15/40/75% cap 50% | yes | 0.00493 | 2.338 | 0.06341 (10.18%) | 3.069 | L0 | 0.08126 (13.04%) | 0.00449 |
 | curve | 0.623 | B tier 30% | yes | 0.00493 | 2.340 | 0.06346 (10.19%) | 5.942 | filled | 0.14374 (23.07%) | -0.00494 |
 | curve | 0.623 | B15 plain 15% | yes | 0.00493 | 2.338 | 0.06341 (10.18%) | 3.069 | filled | 0.08126 (13.04%) | 0.00449 |
-| pool | 0.050 | A typical 1/3/6% cap 50% | no | -0.00007 (least loss) | 0.003 | 0 (no attack pays) | 0.760 | L0 | 0.00049 (0.99%) | -0.01755 |
+| pool | 0.050 | A typical 1/3/6% cap 15% | no | -0.00007 (least loss) | 0.003 | 0 (no attack pays) | 0.760 | L0 | 0.00049 (0.99%) | -0.01755 |
 | pool | 0.050 | A young-curve 15/40/75% cap 50% | no | -0.00089 (least loss) | 0.038 | 0 (no attack pays) | 11.038 | L0 | 0.00652 (13.04%) | -0.25396 |
 | pool | 0.050 | B tier 30% | no | -0.00171 (least loss) | 0.074 | 0 (no attack pays) | 21.375 | filled | 0.01154 (23.07%) | -0.49052 |
 | pool | 0.050 | B tier 9.5% | no | -0.00057 (least loss) | 0.024 | 0 (no attack pays) | 7.077 | filled | 0.00434 (8.67%) | -0.16300 |
 | pool | 0.050 | B15 plain 15% | no | -0.00089 (least loss) | 0.038 | 0 (no attack pays) | 11.038 | filled | 0.00652 (13.04%) | -0.25396 |
-| pool | 2.262 | A typical 1/3/6% cap 50% | yes | 0.00401 | 0.766 | 0.02239 (0.99%) | 0.766 | L0 | 0.02239 (0.99%) | 0.00401 |
+| pool | 2.262 | A typical 1/3/6% cap 15% | yes | 0.00401 | 0.766 | 0.02239 (0.99%) | 0.766 | L0 | 0.02239 (0.99%) | 0.00401 |
 | pool | 2.262 | A young-curve 15/40/75% cap 50% | yes | 0.02960 | 11.118 | 0.29504 (13.04%) | 11.118 | L0 | 0.29504 (13.04%) | 0.02960 |
 | pool | 2.262 | B tier 30% | yes | 0.02961 | 11.392 | 0.30157 (13.33%) | 21.527 | filled | 0.52192 (23.07%) | 0.01012 |
 | pool | 2.262 | B tier 9.5% | yes | 0.02571 | 7.129 | 0.19620 (8.67%) | 7.129 | filled | 0.19620 (8.67%) | 0.02571 |
@@ -97,20 +97,20 @@ The attacker pushes the price after the victim's record is written (at the start
 <!-- attacks:s2-ladder -->
 | Venue | Size (SOL) | Rule | Device opens | Push (SOL) | Attack pays? | Attacker's best profit (SOL) | Add-on front-run at best (SOL) | Victim overpaid at the attacker's best, SOL (%) | Largest add-on (SOL) | Fill | Victim overpaid there, SOL (%) | Attacker's result there (SOL) | Same with hold 3 / 7 / 11 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| curve | 0.050 | A typical 1/3/6% cap 50% | L1 | 0.210 | no | -0.00475 (least loss) | 0.001 | 0 (no attack pays) | 0.417 | L1 | 0.00146 (2.91%) | -0.01407 | same (fill L1 at slot +2) |
-| curve | 0.050 | A typical 1/3/6% cap 50% | L2 | 0.627 | no | -0.01412 (least loss) | 0.002 | 0 (no attack pays) | 0.618 | L2 | 0.00283 (5.66%) | -0.02799 | same (fill L2 at slot +2) |
+| curve | 0.050 | A typical 1/3/6% cap 15% | L1 | 0.210 | no | -0.00475 (least loss) | 0.001 | 0 (no attack pays) | 0.417 | L1 | 0.00146 (2.91%) | -0.01407 | same (fill L1 at slot +2) |
+| curve | 0.050 | A typical 1/3/6% cap 15% | L2 | 0.627 | no | -0.01412 (least loss) | 0.002 | 0 (no attack pays) | 0.618 | L2 | 0.00283 (5.66%) | -0.02799 | same (fill L2 at slot +2) |
 | curve | 0.050 | A young-curve 15/40/75% cap 50% | L1 | 3.048 | no | -0.06928 (least loss) | 0.016 | 0 (no attack pays) | 4.667 | L1 | 0.01429 (28.57%) | -0.17658 | same (fill L1 at slot +2) |
 | curve | 0.050 | A young-curve 15/40/75% cap 50% | L2 | 7.716 | no | -0.17673 (least loss) | 0.006 | 0 (no attack pays) | 1.748 | L2 | 0.01667 (33.33%) | -0.21743 | same (fill L2 at slot +2) |
-| curve | 0.623 | A typical 1/3/6% cap 50% | L1 | 0.211 | yes | 0.00235 | 0.420 | 0.01814 (2.91%) | 0.420 | L1 | 0.01814 (2.91%) | 0.00235 | same (fill L1 at slot +2) |
-| curve | 0.623 | A typical 1/3/6% cap 50% | L2 | 0.631 | yes | 0.00391 | 0.622 | 0.03526 (5.66%) | 0.622 | L2 | 0.03526 (5.66%) | 0.00391 | same (fill L2 at slot +2) |
+| curve | 0.623 | A typical 1/3/6% cap 15% | L1 | 0.211 | yes | 0.00235 | 0.420 | 0.01814 (2.91%) | 0.420 | L1 | 0.01814 (2.91%) | 0.00235 | same (fill L1 at slot +2) |
+| curve | 0.623 | A typical 1/3/6% cap 15% | L2 | 0.631 | yes | 0.00391 | 0.622 | 0.03526 (5.66%) | 0.622 | L2 | 0.03526 (5.66%) | 0.00391 | same (fill L2 at slot +2) |
 | curve | 0.623 | A young-curve 15/40/75% cap 50% | L1 | 3.069 | yes | 0.00447 | 0.016 | 0.08165 (13.11%) | 4.697 | L1 | 0.17797 (28.57%) | -0.01637 | same (fill L1 at slot +2) |
 | curve | 0.623 | A young-curve 15/40/75% cap 50% | L2 | 7.769 | no | -0.01643 (least loss) | 0.006 | 0 (no attack pays) | 1.760 | L2 | 0.20766 (33.33%) | -0.03076 | same (fill L2 at slot +2) |
-| pool | 0.050 | A typical 1/3/6% cap 50% | L1 | 0.761 | no | -0.01768 (least loss) | 0.005 | 0 (no attack pays) | 1.510 | L1 | 0.00146 (2.91%) | -0.05238 | same (fill L1 at slot +2) |
-| pool | 0.050 | A typical 1/3/6% cap 50% | L2 | 2.271 | no | -0.05256 (least loss) | 0.008 | 0 (no attack pays) | 2.238 | L2 | 0.00283 (5.66%) | -0.10398 | same (fill L2 at slot +2) |
+| pool | 0.050 | A typical 1/3/6% cap 15% | L1 | 0.761 | no | -0.01768 (least loss) | 0.005 | 0 (no attack pays) | 1.510 | L1 | 0.00146 (2.91%) | -0.05238 | same (fill L1 at slot +2) |
+| pool | 0.050 | A typical 1/3/6% cap 15% | L2 | 2.271 | no | -0.05256 (least loss) | 0.008 | 0 (no attack pays) | 2.238 | L2 | 0.00283 (5.66%) | -0.10398 | same (fill L2 at slot +2) |
 | pool | 0.050 | A young-curve 15/40/75% cap 50% | L1 | 11.038 | no | -0.25532 (least loss) | 0.058 | 0 (no attack pays) | 16.946 | L1 | 0.01428 (28.57%) | -0.62929 | same (fill L1 at slot +2) |
 | pool | 0.050 | A young-curve 15/40/75% cap 50% | L2 | 27.941 | no | -0.62692 (least loss) | 0.022 | 0 (no attack pays) | 6.375 | L2 | 0.01667 (33.33%) | -0.76676 | same (fill L2 at slot +2) |
-| pool | 2.262 | A typical 1/3/6% cap 50% | L1 | 0.766 | yes | 0.01105 | 1.520 | 0.06587 (2.91%) | 1.520 | L1 | 0.06587 (2.91%) | 0.01105 | same (fill L1 at slot +2) |
-| pool | 2.262 | A typical 1/3/6% cap 50% | L2 | 2.287 | yes | 0.01924 | 2.254 | 0.12803 (5.66%) | 2.254 | L2 | 0.12803 (5.66%) | 0.01924 | same (fill L2 at slot +2) |
+| pool | 2.262 | A typical 1/3/6% cap 15% | L1 | 0.766 | yes | 0.01105 | 1.520 | 0.06587 (2.91%) | 1.520 | L1 | 0.06587 (2.91%) | 0.01105 | same (fill L1 at slot +2) |
+| pool | 2.262 | A typical 1/3/6% cap 15% | L2 | 2.287 | yes | 0.01924 | 2.254 | 0.12803 (5.66%) | 2.254 | L2 | 0.12803 (5.66%) | 0.01924 | same (fill L2 at slot +2) |
 | pool | 2.262 | A young-curve 15/40/75% cap 50% | L1 | 11.119 | yes | 0.02959 | 0.059 | 0.29647 (13.11%) | 17.067 | L1 | 0.64624 (28.57%) | -0.00868 | same (fill L1 at slot +2) |
 | pool | 2.262 | A young-curve 15/40/75% cap 50% | L2 | 28.145 | no | -0.00663 (least loss) | 0.022 | 0 (no attack pays) | 6.418 | L2 | 0.75397 (33.33%) | -0.04358 | same (fill L2 at slot +2) |
 <!-- /attacks:s2-ladder -->
@@ -120,27 +120,27 @@ A push the device does not follow (beyond rung 2 or the cap): the attacker holds
 <!-- attacks:s2-give-up -->
 | Venue | Size (SOL) | Rule | Push (SOL) | Hold (slots) | Attacker's result (SOL) | Victim then | Victim overpaid, SOL (%) |
 |---|---|---|---|---|---|---|---|
-| curve | 0.050 | A typical 1/3/6% cap 50% | 1.245 | 3 | -0.03075 | fills at L0, slot +4 | 0.00000 (0.000%) |
-| curve | 0.050 | A typical 1/3/6% cap 50% | 1.245 | 7 | -0.03075 | fills at L0, slot +8 | 0.00000 (0.000%) |
-| curve | 0.050 | A typical 1/3/6% cap 50% | 1.245 | 11 | -0.03075 | fills at L0, slot +12 | 0.00000 (0.000%) |
+| curve | 0.050 | A typical 1/3/6% cap 15% | 1.245 | 3 | -0.03075 | fills at L0, slot +4 | 0.00000 (0.000%) |
+| curve | 0.050 | A typical 1/3/6% cap 15% | 1.245 | 7 | -0.03075 | fills at L0, slot +8 | 0.00000 (0.000%) |
+| curve | 0.050 | A typical 1/3/6% cap 15% | 1.245 | 11 | -0.03075 | fills at L0, slot +12 | 0.00000 (0.000%) |
 | curve | 0.050 | A young-curve 15/40/75% cap 50% | 9.465 | 3 | -0.23371 | fills at L0, slot +4 | 0.00000 (0.000%) |
 | curve | 0.050 | A young-curve 15/40/75% cap 50% | 9.465 | 7 | -0.23371 | fills at L0, slot +8 | 0.00000 (0.000%) |
 | curve | 0.050 | A young-curve 15/40/75% cap 50% | 9.465 | 11 | -0.23371 | fills at L0, slot +12 | 0.00000 (0.000%) |
-| curve | 0.623 | A typical 1/3/6% cap 50% | 1.254 | 3 | -0.03096 | fills at L0, slot +4 | 0.00000 (0.000%) |
-| curve | 0.623 | A typical 1/3/6% cap 50% | 1.254 | 7 | -0.03096 | fills at L0, slot +8 | 0.00000 (0.000%) |
-| curve | 0.623 | A typical 1/3/6% cap 50% | 1.254 | 11 | -0.03096 | fills at L0, slot +12 | 0.00000 (0.000%) |
+| curve | 0.623 | A typical 1/3/6% cap 15% | 1.254 | 3 | -0.03096 | fills at L0, slot +4 | 0.00000 (0.000%) |
+| curve | 0.623 | A typical 1/3/6% cap 15% | 1.254 | 7 | -0.03096 | fills at L0, slot +8 | 0.00000 (0.000%) |
+| curve | 0.623 | A typical 1/3/6% cap 15% | 1.254 | 11 | -0.03096 | fills at L0, slot +12 | 0.00000 (0.000%) |
 | curve | 0.623 | A young-curve 15/40/75% cap 50% | 9.530 | 3 | -0.23531 | fills at L0, slot +4 | 0.00000 (0.000%) |
 | curve | 0.623 | A young-curve 15/40/75% cap 50% | 9.530 | 7 | -0.23531 | fills at L0, slot +8 | 0.00000 (0.000%) |
 | curve | 0.623 | A young-curve 15/40/75% cap 50% | 9.530 | 11 | -0.23531 | fills at L0, slot +12 | 0.00000 (0.000%) |
-| pool | 0.050 | A typical 1/3/6% cap 50% | 4.509 | 3 | -0.10668 | fills at L0, slot +4 | 0.00001 (0.012%) |
-| pool | 0.050 | A typical 1/3/6% cap 50% | 4.509 | 7 | -0.10668 | fills at L0, slot +8 | 0.00001 (0.012%) |
-| pool | 0.050 | A typical 1/3/6% cap 50% | 4.509 | 11 | -0.10668 | fills at L0, slot +12 | 0.00001 (0.012%) |
+| pool | 0.050 | A typical 1/3/6% cap 15% | 4.509 | 3 | -0.10668 | fills at L0, slot +4 | 0.00001 (0.012%) |
+| pool | 0.050 | A typical 1/3/6% cap 15% | 4.509 | 7 | -0.10668 | fills at L0, slot +8 | 0.00001 (0.012%) |
+| pool | 0.050 | A typical 1/3/6% cap 15% | 4.509 | 11 | -0.10668 | fills at L0, slot +12 | 0.00001 (0.012%) |
 | pool | 0.050 | A young-curve 15/40/75% cap 50% | 34.275 | 3 | -0.78363 | fills at L0, slot +4 | 0.00004 (0.082%) |
 | pool | 0.050 | A young-curve 15/40/75% cap 50% | 34.275 | 7 | -0.78363 | fills at L0, slot +8 | 0.00004 (0.082%) |
 | pool | 0.050 | A young-curve 15/40/75% cap 50% | 34.275 | 11 | -0.78363 | fills at L0, slot +12 | 0.00004 (0.082%) |
-| pool | 2.262 | A typical 1/3/6% cap 50% | 4.541 | 3 | -0.10745 | fills at L0, slot +4 | 0.00026 (0.012%) |
-| pool | 2.262 | A typical 1/3/6% cap 50% | 4.541 | 7 | -0.10745 | fills at L0, slot +8 | 0.00026 (0.012%) |
-| pool | 2.262 | A typical 1/3/6% cap 50% | 4.541 | 11 | -0.10745 | fills at L0, slot +12 | 0.00026 (0.012%) |
+| pool | 2.262 | A typical 1/3/6% cap 15% | 4.541 | 3 | -0.10745 | fills at L0, slot +4 | 0.00026 (0.012%) |
+| pool | 2.262 | A typical 1/3/6% cap 15% | 4.541 | 7 | -0.10745 | fills at L0, slot +8 | 0.00026 (0.012%) |
+| pool | 2.262 | A typical 1/3/6% cap 15% | 4.541 | 11 | -0.10745 | fills at L0, slot +12 | 0.00026 (0.012%) |
 | pool | 2.262 | A young-curve 15/40/75% cap 50% | 34.524 | 3 | -0.78927 | fills at L0, slot +4 | 0.00183 (0.081%) |
 | pool | 2.262 | A young-curve 15/40/75% cap 50% | 34.524 | 7 | -0.78927 | fills at L0, slot +8 | 0.00183 (0.081%) |
 | pool | 2.262 | A young-curve 15/40/75% cap 50% | 34.524 | 11 | -0.78927 | fills at L0, slot +12 | 0.00183 (0.081%) |
@@ -174,20 +174,20 @@ The attacker holds tokens bought earlier (a 5 SOL buy before the victim signed, 
 <!-- attacks:s3 -->
 | Venue | Size (SOL) | Rule | Back-run only: attacker's gain beyond a no-victim sale (SOL) | Victim overpaid (back-run only) | With a front-run: attack adds profit? | Best gain beyond a no-victim sale (SOL) | Front-run at best (SOL) | Victim overpaid at best, SOL (%) | Largest front-run (SOL) | Victim overpaid there, SOL (%) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| curve | 0.050 | A typical 1/3/6% cap 50% | 0.00981 | 0.00000 (0.00%) | no | 0.00981 | 0 | 0.00000 (0.00%) | 0.235 | 0.00049 (0.99%) |
+| curve | 0.050 | A typical 1/3/6% cap 15% | 0.00981 | 0.00000 (0.00%) | no | 0.00981 | 0 | 0.00000 (0.00%) | 0.235 | 0.00049 (0.99%) |
 | curve | 0.050 | A young-curve 15/40/75% cap 50% | 0.00981 | 0.00000 (0.00%) | no | 0.00981 | 0 | 0.00000 (0.00%) | 3.409 | 0.00652 (13.04%) |
 | curve | 0.050 | B tier 30% | 0.00981 | 0.00000 (0.00%) | no | 0.00981 | 0 | 0.00000 (0.00%) | 6.601 | 0.01153 (23.07%) |
 | curve | 0.050 | B15 plain 15% | 0.00981 | 0.00000 (0.00%) | no | 0.00981 | 0 | 0.00000 (0.00%) | 3.409 | 0.00652 (13.04%) |
-| curve | 0.623 | A typical 1/3/6% cap 50% | 0.12287 | 0.00000 (0.00%) | no | 0.12287 | 0 | 0.00000 (0.00%) | 0.236 | 0.00617 (0.99%) |
+| curve | 0.623 | A typical 1/3/6% cap 15% | 0.12287 | 0.00000 (0.00%) | no | 0.12287 | 0 | 0.00000 (0.00%) | 0.236 | 0.00617 (0.99%) |
 | curve | 0.623 | A young-curve 15/40/75% cap 50% | 0.12287 | 0.00000 (0.00%) | no | 0.12287 | 0 | 0.00000 (0.00%) | 3.430 | 0.08124 (13.04%) |
 | curve | 0.623 | B tier 30% | 0.12287 | 0.00000 (0.00%) | no | 0.12287 | 0 | 0.00000 (0.00%) | 6.642 | 0.14373 (23.07%) |
 | curve | 0.623 | B15 plain 15% | 0.12287 | 0.00000 (0.00%) | no | 0.12287 | 0 | 0.00000 (0.00%) | 3.430 | 0.08124 (13.04%) |
-| pool | 0.050 | A typical 1/3/6% cap 50% | 0.00305 | 0.00000 (0.00%) | no | 0.00305 | 0 | 0.00000 (0.00%) | 0.785 | 0.00049 (0.99%) |
+| pool | 0.050 | A typical 1/3/6% cap 15% | 0.00305 | 0.00000 (0.00%) | no | 0.00305 | 0 | 0.00000 (0.00%) | 0.785 | 0.00049 (0.99%) |
 | pool | 0.050 | A young-curve 15/40/75% cap 50% | 0.00305 | 0.00000 (0.00%) | no | 0.00305 | 0 | 0.00000 (0.00%) | 11.400 | 0.00652 (13.04%) |
 | pool | 0.050 | B tier 30% | 0.00305 | 0.00000 (0.00%) | no | 0.00305 | 0 | 0.00000 (0.00%) | 22.121 | 0.01154 (23.07%) |
 | pool | 0.050 | B tier 9.5% | 0.00305 | 0.00000 (0.00%) | no | 0.00305 | 0 | 0.00000 (0.00%) | 7.312 | 0.00434 (8.68%) |
 | pool | 0.050 | B15 plain 15% | 0.00305 | 0.00000 (0.00%) | no | 0.00305 | 0 | 0.00000 (0.00%) | 11.400 | 0.00652 (13.04%) |
-| pool | 2.262 | A typical 1/3/6% cap 50% | 0.13896 | 0.00000 (0.00%) | yes | 0.14102 | 0.791 | 0.02239 (0.99%) | 0.791 | 0.02239 (0.99%) |
+| pool | 2.262 | A typical 1/3/6% cap 15% | 0.13896 | 0.00000 (0.00%) | yes | 0.14102 | 0.791 | 0.02239 (0.99%) | 0.791 | 0.02239 (0.99%) |
 | pool | 2.262 | A young-curve 15/40/75% cap 50% | 0.13896 | 0.00000 (0.00%) | yes | 0.14751 | 6.281 | 0.16904 (7.47%) | 11.478 | 0.29499 (13.04%) |
 | pool | 2.262 | B tier 30% | 0.13896 | 0.00000 (0.00%) | yes | 0.14751 | 6.294 | 0.16939 (7.49%) | 22.271 | 0.52189 (23.07%) |
 | pool | 2.262 | B tier 9.5% | 0.13896 | 0.00000 (0.00%) | yes | 0.14751 | 6.262 | 0.16856 (7.45%) | 7.361 | 0.19620 (8.67%) |
@@ -205,34 +205,34 @@ The leader has the victim's signed buy and lands it at its last valid slot (sign
 <!-- attacks:s4-a-b-c-and-B -->
 | Variant | Venue | Size (SOL) | Rule | Attack pays? | Attacker's best profit (SOL) | Front-run at best (SOL) | Victim overpaid at the attacker's best, SOL (%) | Largest front-run the limit lets fill (SOL) | Fill | Victim overpaid there, SOL (%) | Attacker's result there (SOL) |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| 4a | curve | 0.050 | A typical 1/3/6% cap 50% | no | -0.00003 (least loss) | 0.001 | 0 (no attack pays) | 0.210 | L0 | 0.00049 (0.99%) | -0.00471 |
-| 4b | curve | 0.050 | A typical 1/3/6% cap 50% | no | -0.00003 (least loss) | 0.001 | 0 (no attack pays) | 0.210 | L0 | 0.00049 (0.99%) | -0.00471 |
-| 4c | curve | 0.050 | A typical 1/3/6% cap 50% | no | -0.00475 (least loss) | 0.001 | 0 (no attack pays) | 0.417 | L1 | 0.00146 (2.91%) | -0.01407 |
+| 4a | curve | 0.050 | A typical 1/3/6% cap 15% | no | -0.00003 (least loss) | 0.001 | 0 (no attack pays) | 0.210 | L0 | 0.00049 (0.99%) | -0.00471 |
+| 4b | curve | 0.050 | A typical 1/3/6% cap 15% | no | -0.00003 (least loss) | 0.001 | 0 (no attack pays) | 0.210 | L0 | 0.00049 (0.99%) | -0.00471 |
+| 4c | curve | 0.050 | A typical 1/3/6% cap 15% | no | -0.00475 (least loss) | 0.001 | 0 (no attack pays) | 0.417 | L1 | 0.00146 (2.91%) | -0.01407 |
 | 4a | curve | 0.050 | A young-curve 15/40/75% cap 50% | no | -0.00024 (least loss) | 0.010 | 0 (no attack pays) | 3.048 | L0 | 0.00652 (13.04%) | -0.06890 |
 | 4b | curve | 0.050 | A young-curve 15/40/75% cap 50% | no | -0.00024 (least loss) | 0.010 | 0 (no attack pays) | 3.048 | L0 | 0.00652 (13.04%) | -0.06890 |
 | 4c | curve | 0.050 | A young-curve 15/40/75% cap 50% | no | -0.06928 (least loss) | 0.016 | 0 (no attack pays) | 4.667 | L1 | 0.01429 (28.57%) | -0.17658 |
 | B held | curve | 0.050 | B tier 30% | no | -0.00046 (least loss) | 0.020 | 0 (no attack pays) | 5.902 | filled | 0.01154 (23.07%) | -0.13448 |
 | B held | curve | 0.050 | B15 plain 15% | no | -0.00024 (least loss) | 0.010 | 0 (no attack pays) | 3.048 | filled | 0.00652 (13.04%) | -0.06890 |
-| 4a | curve | 0.623 | A typical 1/3/6% cap 50% | yes | 0.00087 | 0.211 | 0.00617 (0.99%) | 0.211 | L0 | 0.00617 (0.99%) | 0.00087 |
-| 4b | curve | 0.623 | A typical 1/3/6% cap 50% | yes | 0.00087 | 0.211 | 0.00617 (0.99%) | 0.211 | L0 | 0.00617 (0.99%) | 0.00087 |
-| 4c | curve | 0.623 | A typical 1/3/6% cap 50% | yes | 0.00235 | 0.420 | 0.01814 (2.91%) | 0.420 | L1 | 0.01814 (2.91%) | 0.00235 |
+| 4a | curve | 0.623 | A typical 1/3/6% cap 15% | yes | 0.00087 | 0.211 | 0.00617 (0.99%) | 0.211 | L0 | 0.00617 (0.99%) | 0.00087 |
+| 4b | curve | 0.623 | A typical 1/3/6% cap 15% | yes | 0.00087 | 0.211 | 0.00617 (0.99%) | 0.211 | L0 | 0.00617 (0.99%) | 0.00087 |
+| 4c | curve | 0.623 | A typical 1/3/6% cap 15% | yes | 0.00235 | 0.420 | 0.01814 (2.91%) | 0.420 | L1 | 0.01814 (2.91%) | 0.00235 |
 | 4a | curve | 0.623 | A young-curve 15/40/75% cap 50% | yes | 0.00493 | 2.338 | 0.06341 (10.18%) | 3.069 | L0 | 0.08126 (13.04%) | 0.00449 |
 | 4b | curve | 0.623 | A young-curve 15/40/75% cap 50% | yes | 0.00493 | 2.338 | 0.06341 (10.18%) | 3.069 | L0 | 0.08126 (13.04%) | 0.00449 |
 | 4c | curve | 0.623 | A young-curve 15/40/75% cap 50% | yes | 0.00447 | 0.016 | 0.08165 (13.11%) | 4.697 | L1 | 0.17797 (28.57%) | -0.01637 |
 | B held | curve | 0.623 | B tier 30% | yes | 0.00493 | 2.340 | 0.06346 (10.19%) | 5.942 | filled | 0.14374 (23.07%) | -0.00494 |
 | B held | curve | 0.623 | B15 plain 15% | yes | 0.00493 | 2.338 | 0.06341 (10.18%) | 3.069 | filled | 0.08126 (13.04%) | 0.00449 |
-| 4a | pool | 0.050 | A typical 1/3/6% cap 50% | no | -0.00007 (least loss) | 0.003 | 0 (no attack pays) | 0.760 | L0 | 0.00049 (0.99%) | -0.01755 |
-| 4b | pool | 0.050 | A typical 1/3/6% cap 50% | no | -0.00007 (least loss) | 0.003 | 0 (no attack pays) | 0.760 | L0 | 0.00049 (0.99%) | -0.01755 |
-| 4c | pool | 0.050 | A typical 1/3/6% cap 50% | no | -0.01768 (least loss) | 0.005 | 0 (no attack pays) | 1.510 | L1 | 0.00146 (2.91%) | -0.05238 |
+| 4a | pool | 0.050 | A typical 1/3/6% cap 15% | no | -0.00007 (least loss) | 0.003 | 0 (no attack pays) | 0.760 | L0 | 0.00049 (0.99%) | -0.01755 |
+| 4b | pool | 0.050 | A typical 1/3/6% cap 15% | no | -0.00007 (least loss) | 0.003 | 0 (no attack pays) | 0.760 | L0 | 0.00049 (0.99%) | -0.01755 |
+| 4c | pool | 0.050 | A typical 1/3/6% cap 15% | no | -0.01768 (least loss) | 0.005 | 0 (no attack pays) | 1.510 | L1 | 0.00146 (2.91%) | -0.05238 |
 | 4a | pool | 0.050 | A young-curve 15/40/75% cap 50% | no | -0.00089 (least loss) | 0.038 | 0 (no attack pays) | 11.038 | L0 | 0.00652 (13.04%) | -0.25396 |
 | 4b | pool | 0.050 | A young-curve 15/40/75% cap 50% | no | -0.00089 (least loss) | 0.038 | 0 (no attack pays) | 11.038 | L0 | 0.00652 (13.04%) | -0.25396 |
 | 4c | pool | 0.050 | A young-curve 15/40/75% cap 50% | no | -0.25532 (least loss) | 0.058 | 0 (no attack pays) | 16.946 | L1 | 0.01428 (28.57%) | -0.62929 |
 | B held | pool | 0.050 | B tier 30% | no | -0.00171 (least loss) | 0.074 | 0 (no attack pays) | 21.375 | filled | 0.01154 (23.07%) | -0.49052 |
 | B held | pool | 0.050 | B tier 9.5% | no | -0.00057 (least loss) | 0.024 | 0 (no attack pays) | 7.077 | filled | 0.00434 (8.67%) | -0.16300 |
 | B held | pool | 0.050 | B15 plain 15% | no | -0.00089 (least loss) | 0.038 | 0 (no attack pays) | 11.038 | filled | 0.00652 (13.04%) | -0.25396 |
-| 4a | pool | 2.262 | A typical 1/3/6% cap 50% | yes | 0.00401 | 0.766 | 0.02239 (0.99%) | 0.766 | L0 | 0.02239 (0.99%) | 0.00401 |
-| 4b | pool | 2.262 | A typical 1/3/6% cap 50% | yes | 0.00401 | 0.766 | 0.02239 (0.99%) | 0.766 | L0 | 0.02239 (0.99%) | 0.00401 |
-| 4c | pool | 2.262 | A typical 1/3/6% cap 50% | yes | 0.01105 | 1.520 | 0.06587 (2.91%) | 1.520 | L1 | 0.06587 (2.91%) | 0.01105 |
+| 4a | pool | 2.262 | A typical 1/3/6% cap 15% | yes | 0.00401 | 0.766 | 0.02239 (0.99%) | 0.766 | L0 | 0.02239 (0.99%) | 0.00401 |
+| 4b | pool | 2.262 | A typical 1/3/6% cap 15% | yes | 0.00401 | 0.766 | 0.02239 (0.99%) | 0.766 | L0 | 0.02239 (0.99%) | 0.00401 |
+| 4c | pool | 2.262 | A typical 1/3/6% cap 15% | yes | 0.01105 | 1.520 | 0.06587 (2.91%) | 1.520 | L1 | 0.06587 (2.91%) | 0.01105 |
 | 4a | pool | 2.262 | A young-curve 15/40/75% cap 50% | yes | 0.02960 | 11.118 | 0.29504 (13.04%) | 11.118 | L0 | 0.29504 (13.04%) | 0.02960 |
 | 4b | pool | 2.262 | A young-curve 15/40/75% cap 50% | yes | 0.02960 | 11.118 | 0.29504 (13.04%) | 11.118 | L0 | 0.29504 (13.04%) | 0.02960 |
 | 4c | pool | 2.262 | A young-curve 15/40/75% cap 50% | yes | 0.02959 | 0.059 | 0.29647 (13.11%) | 17.067 | L1 | 0.64624 (28.57%) | -0.00868 |
@@ -246,17 +246,19 @@ The leader has the victim's signed buy and lands it at its last valid slot (sign
 <!-- attacks:s4-b-pushed-record summary -->
 | Venue | Size (SOL) | Rule | Largest push the device follows (SOL) | Best push (SOL) | Attack pays? | Attacker's best profit (SOL) | Add-on front-run at best (SOL) | Victim overpaid at the attacker's best, SOL (%) | Most the victim overpaid in any trial, SOL (%), with push + front-run (SOL) | Attacker's result in that trial (SOL) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| curve | 0.050 | A typical 1/3/6% cap 50% | 9.465 | 0.000 | no | -0.00003 | 0.001 | 0 (no attack pays) | 0.01638 (32.77%) with push 8.992 + 0.255 | -0.21233 |
+| curve | 0.050 | A typical 1/3/6% cap 15% | 3.048 | 0.000 | no | -0.00003 | 0.001 | 0 (no attack pays) | 0.00652 (13.04%) with push 2.896 + 0.152 | -0.06891 |
 | curve | 0.050 | A young-curve 15/40/75% cap 50% | 9.465 | 0.000 | no | -0.00024 | 0.010 | 0 (no attack pays) | 0.01667 (33.33%) with push 8.992 + 0.473 | -0.21744 |
-| curve | 0.623 | A typical 1/3/6% cap 50% | 9.530 | 1.906 | yes | 0.00489 | 0.221 | 0.05809 (9.32%) | 0.20413 (32.77%) with push 9.053 + 0.256 | -0.02880 |
+| curve | 0.623 | A typical 1/3/6% cap 15% | 3.069 | 1.995 | yes | 0.00492 | 0.221 | 0.06035 (9.69%) | 0.08126 (13.04%) with push 2.916 + 0.153 | 0.00449 |
 | curve | 0.623 | A young-curve 15/40/75% cap 50% | 9.530 | 0.000 | yes | 0.00493 | 2.338 | 0.06341 (10.18%) | 0.20767 (33.33%) with push 7.624 + 1.905 | -0.03076 |
-| pool | 0.050 | A typical 1/3/6% cap 50% | 34.275 | 0.000 | no | -0.00007 | 0.003 | 0 (no attack pays) | 0.01667 (33.33%) with push 34.275 + 0.046 | -0.76836 |
+| pool | 0.050 | A typical 1/3/6% cap 15% | 11.038 | 0.000 | no | -0.00007 | 0.003 | 0 (no attack pays) | 0.00652 (13.04%) with push 10.486 + 0.552 | -0.25403 |
 | pool | 0.050 | A young-curve 15/40/75% cap 50% | 34.275 | 0.000 | no | -0.00089 | 0.038 | 0 (no attack pays) | 0.01667 (33.33%) with push 34.275 + 0.046 | -0.76836 |
-| pool | 2.262 | A typical 1/3/6% cap 50% | 34.524 | 12.084 | yes | 0.02951 | 0.003 | 0.31797 (14.06%) | 0.75400 (33.33%) with push 34.524 + 0.043 | -0.04513 |
+| pool | 2.262 | A typical 1/3/6% cap 15% | 11.119 | 10.563 | yes | 0.02952 | 0.548 | 0.29488 (13.04%) | 0.29504 (13.04%) with push 10.563 + 0.555 | 0.02952 |
 | pool | 2.262 | A young-curve 15/40/75% cap 50% | 34.524 | 0.000 | yes | 0.02960 | 11.118 | 0.29504 (13.04%) | 0.75400 (33.33%) with push 34.524 + 0.043 | -0.04513 |
 <!-- /attacks:s4-b-pushed-record -->
 
-**What it shows.** Holding the buy gains the leader nothing by itself: (a) and (b) give the scenario-1 numbers, and the test asserts that the limit at the last valid slot is the limit of the next slot. (c) is scenario 2's level-1 case. **The record does not protect against a party that moves the price before the record is written.** In (b') the record captures the pushed price and the rungs measure from it; only the cap, measured against the price the user saw, still holds. With the typical ladder the large victim then overpays 9.32% (curve) or 14.06% (pool) at the attacker's best, which earns 0.00489 SOL and 0.02951 SOL: the same as the plain 30% sandwich (10.19% / 13.33%, 0.00493 / 0.02961 SOL), so here the ladder's advantage of scenario 1 is gone, and on the pool the victim overpays slightly more than with the plain 30% buy. The worst case is the cap: 33.33% overpaid, against 23.07% with the plain 30% buy, but every trial that went that far lost the attacker money (0.03 to 0.77 SOL).
+**What it shows.** Holding the buy gains the leader nothing by itself: (a) and (b) give the scenario-1 numbers, and the test asserts that the limit at the last valid slot is the limit of the next slot. (c) is scenario 2's level-1 case. **The record does not protect against a party that moves the price before the record is written.** In (b') the record captures the pushed price and the rungs measure from it; only the cap, measured against the price the user saw, still holds. With the typical ladder the large victim then overpays 9.69% (curve) or 13.04% (pool) at the attacker's best, which earns 0.00492 SOL and 0.02952 SOL: about the plain 30% sandwich's result (10.19% / 13.33%, 0.00493 / 0.02961 SOL), so here the ladder's advantage of scenario 1 is gone. The worst case is the cap. The typical ladder's suggested cap is 15%, so its victim never overpays more than 13.04%, against 23.07% with the plain 30% buy. The young-curve ladder's cap is 50%: 33.33% overpaid at worst, but every trial that went that far lost the attacker money (0.03 to 0.77 SOL).
+
+**What we changed after the first run.** Until 10 Dec 2026 the site suggested a 50% cap for every ladder, and this scenario then let the typical ladder's victim overpay up to 33.33%, more than the plain 30% buy allows. The suggested cap now follows the ladder (twice its last level, between 15% and 30%; 50% only on a young curve), and the tables above are from the run with that cap. On 125,609 replayed buys the narrower cap costs 0.05 percentage points of fill (0.15 after a 20-slot approval).
 
 **What it does not show.** Whether and how often a leader sees the victim's record before it lands; the grid of pushes is coarse (the best push for the typical ladder on the pool lies between 20% and 50% of the largest).
 
@@ -267,27 +269,27 @@ The leader has the victim's signed buy and lands it at its last valid slot (sign
 <!-- attacks:s5a -->
 | Venue | Size (SOL) | Rule | Push before the same-slot record (SOL) | Record's quote reserve / seen (×) | Victim fills? | Reference used | Attack pays? | Attacker's best (SOL) | Victim overpaid at best | Largest front-run (SOL) | Victim overpaid there |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| curve | 0.050 | A typical 1/3/6% cap 50% | 0.000 | 1.000 | yes | fallback (reference slot 0), L0 | no | -0.00003 | 0 | 0.210 | 0.00049 (0.99%) |
-| curve | 0.050 | A typical 1/3/6% cap 50% | 4.732 | 1.112 | no (InstructionError(1, Custom(6042))) | - | no | -0.11686 | 0 | 0.000 | - |
-| curve | 0.050 | A typical 1/3/6% cap 50% | 9.465 | 1.225 | no (InstructionError(1, Custom(6042))) | - | no | -0.23371 | 0 | 0.000 | - |
+| curve | 0.050 | A typical 1/3/6% cap 15% | 0.000 | 1.000 | yes | fallback (reference slot 0), L0 | no | -0.00003 | 0 | 0.210 | 0.00049 (0.99%) |
+| curve | 0.050 | A typical 1/3/6% cap 15% | 1.524 | 1.036 | no (InstructionError(1, Custom(6042))) | - | no | -0.03764 | 0 | 0.000 | - |
+| curve | 0.050 | A typical 1/3/6% cap 15% | 3.048 | 1.072 | no (InstructionError(1, Custom(6042))) | - | no | -0.07527 | 0 | 0.000 | - |
 | curve | 0.050 | A young-curve 15/40/75% cap 50% | 0.000 | 1.000 | yes | fallback (reference slot 0), L0 | no | -0.00024 | 0 | 3.048 | 0.00652 (13.04%) |
 | curve | 0.050 | A young-curve 15/40/75% cap 50% | 4.732 | 1.112 | no (InstructionError(1, Custom(6042))) | - | no | -0.11686 | 0 | 0.000 | - |
 | curve | 0.050 | A young-curve 15/40/75% cap 50% | 9.465 | 1.225 | no (InstructionError(1, Custom(6042))) | - | no | -0.23371 | 0 | 0.000 | - |
-| curve | 0.623 | A typical 1/3/6% cap 50% | 0.000 | 1.000 | yes | fallback (reference slot 0), L0 | yes | 0.00087 | 0.00617 (0.99%) | 0.211 | 0.00617 (0.99%) |
-| curve | 0.623 | A typical 1/3/6% cap 50% | 4.765 | 1.113 | no (InstructionError(1, Custom(6042))) | - | no | -0.11766 | 0 | 0.000 | - |
-| curve | 0.623 | A typical 1/3/6% cap 50% | 9.530 | 1.226 | no (InstructionError(1, Custom(6042))) | - | no | -0.23531 | 0 | 0.000 | - |
+| curve | 0.623 | A typical 1/3/6% cap 15% | 0.000 | 1.000 | yes | fallback (reference slot 0), L0 | yes | 0.00087 | 0.00617 (0.99%) | 0.211 | 0.00617 (0.99%) |
+| curve | 0.623 | A typical 1/3/6% cap 15% | 1.535 | 1.036 | no (InstructionError(1, Custom(6042))) | - | no | -0.03790 | 0 | 0.000 | - |
+| curve | 0.623 | A typical 1/3/6% cap 15% | 3.069 | 1.073 | no (InstructionError(1, Custom(6042))) | - | no | -0.07579 | 0 | 0.000 | - |
 | curve | 0.623 | A young-curve 15/40/75% cap 50% | 0.000 | 1.000 | yes | fallback (reference slot 0), L0 | yes | 0.00493 | 0.06341 (10.18%) | 3.069 | 0.08126 (13.04%) |
 | curve | 0.623 | A young-curve 15/40/75% cap 50% | 4.765 | 1.113 | no (InstructionError(1, Custom(6042))) | - | no | -0.11766 | 0 | 0.000 | - |
 | curve | 0.623 | A young-curve 15/40/75% cap 50% | 9.530 | 1.226 | no (InstructionError(1, Custom(6042))) | - | no | -0.23531 | 0 | 0.000 | - |
-| pool | 0.050 | A typical 1/3/6% cap 50% | 0.000 | 1.000 | yes | fallback (reference slot 0), L0 | no | -0.00007 | 0 | 0.760 | 0.00049 (0.99%) |
-| pool | 0.050 | A typical 1/3/6% cap 50% | 17.137 | 1.113 | no (InstructionError(3, Custom(6040))) | - | no | -0.40305 | 0 | 0.000 | - |
-| pool | 0.050 | A typical 1/3/6% cap 50% | 34.275 | 1.225 | no (InstructionError(3, Custom(6040))) | - | no | -0.78363 | 0 | 0.000 | - |
+| pool | 0.050 | A typical 1/3/6% cap 15% | 0.000 | 1.000 | yes | fallback (reference slot 0), L0 | no | -0.00007 | 0 | 0.760 | 0.00049 (0.99%) |
+| pool | 0.050 | A typical 1/3/6% cap 15% | 5.519 | 1.036 | no (InstructionError(3, Custom(6040))) | - | no | -0.13052 | 0 | 0.000 | - |
+| pool | 0.050 | A typical 1/3/6% cap 15% | 11.038 | 1.072 | no (InstructionError(3, Custom(6040))) | - | no | -0.26034 | 0 | 0.000 | - |
 | pool | 0.050 | A young-curve 15/40/75% cap 50% | 0.000 | 1.000 | yes | fallback (reference slot 0), L0 | no | -0.00089 | 0 | 11.038 | 0.00652 (13.04%) |
 | pool | 0.050 | A young-curve 15/40/75% cap 50% | 17.137 | 1.113 | no (InstructionError(3, Custom(6040))) | - | no | -0.40305 | 0 | 0.000 | - |
 | pool | 0.050 | A young-curve 15/40/75% cap 50% | 34.275 | 1.225 | no (InstructionError(3, Custom(6040))) | - | no | -0.78363 | 0 | 0.000 | - |
-| pool | 2.262 | A typical 1/3/6% cap 50% | 0.000 | 1.000 | yes | fallback (reference slot 0), L0 | yes | 0.00401 | 0.02239 (0.99%) | 0.766 | 0.02239 (0.99%) |
-| pool | 2.262 | A typical 1/3/6% cap 50% | 17.262 | 1.113 | no (InstructionError(3, Custom(6040))) | - | no | -0.40597 | 0 | 0.000 | - |
-| pool | 2.262 | A typical 1/3/6% cap 50% | 34.524 | 1.227 | no (InstructionError(3, Custom(6040))) | - | no | -0.78927 | 0 | 0.000 | - |
+| pool | 2.262 | A typical 1/3/6% cap 15% | 0.000 | 1.000 | yes | fallback (reference slot 0), L0 | yes | 0.00401 | 0.02239 (0.99%) | 0.766 | 0.02239 (0.99%) |
+| pool | 2.262 | A typical 1/3/6% cap 15% | 5.559 | 1.036 | no (InstructionError(3, Custom(6040))) | - | no | -0.13147 | 0 | 0.000 | - |
+| pool | 2.262 | A typical 1/3/6% cap 15% | 11.119 | 1.073 | no (InstructionError(3, Custom(6040))) | - | no | -0.26222 | 0 | 0.000 | - |
 | pool | 2.262 | A young-curve 15/40/75% cap 50% | 0.000 | 1.000 | yes | fallback (reference slot 0), L0 | yes | 0.02960 | 0.29504 (13.04%) | 11.118 | 0.29504 (13.04%) |
 | pool | 2.262 | A young-curve 15/40/75% cap 50% | 17.262 | 1.113 | no (InstructionError(3, Custom(6040))) | - | no | -0.40597 | 0 | 0.000 | - |
 | pool | 2.262 | A young-curve 15/40/75% cap 50% | 34.524 | 1.227 | no (InstructionError(3, Custom(6040))) | - | no | -0.78927 | 0 | 0.000 | - |
@@ -298,28 +300,28 @@ The leader has the victim's signed buy and lands it at its last valid slot (sign
 <!-- attacks:s5b-pushed-record-previous-slot -->
 | Venue | Size (SOL) | Rule | Largest push the device follows (SOL) | Best push (SOL) | Attack pays? | Attacker's best profit (SOL) | Add-on front-run at best (SOL) | Victim overpaid at the attacker's best, SOL (%) | Most the victim overpaid in any trial, SOL (%), with push + front-run (SOL) | Attacker's result in that trial (SOL) |
 |---|---|---|---|---|---|---|---|---|---|---|
-| curve | 0.050 | A typical 1/3/6% cap 50% | 9.465 | 0.000 | no | -0.00003 | 0.001 | 0 (no attack pays) | 0.01638 (32.77%) with push 8.992 + 0.255 | -0.21233 |
+| curve | 0.050 | A typical 1/3/6% cap 15% | 3.048 | 0.000 | no | -0.00003 | 0.001 | 0 (no attack pays) | 0.00652 (13.04%) with push 2.896 + 0.152 | -0.06891 |
 | curve | 0.050 | A young-curve 15/40/75% cap 50% | 9.465 | 0.000 | no | -0.00024 | 0.010 | 0 (no attack pays) | 0.01667 (33.33%) with push 8.992 + 0.473 | -0.21744 |
-| curve | 0.623 | A typical 1/3/6% cap 50% | 9.530 | 1.906 | yes | 0.00489 | 0.221 | 0.05809 (9.32%) | 0.20413 (32.77%) with push 9.053 + 0.256 | -0.02880 |
+| curve | 0.623 | A typical 1/3/6% cap 15% | 3.069 | 1.995 | yes | 0.00492 | 0.221 | 0.06035 (9.69%) | 0.08126 (13.04%) with push 2.916 + 0.153 | 0.00449 |
 | curve | 0.623 | A young-curve 15/40/75% cap 50% | 9.530 | 0.000 | yes | 0.00493 | 2.338 | 0.06341 (10.18%) | 0.20767 (33.33%) with push 7.624 + 1.905 | -0.03076 |
-| pool | 0.050 | A typical 1/3/6% cap 50% | 34.275 | 0.000 | no | -0.00007 | 0.003 | 0 (no attack pays) | 0.01667 (33.33%) with push 34.275 + 0.046 | -0.76836 |
+| pool | 0.050 | A typical 1/3/6% cap 15% | 11.038 | 0.000 | no | -0.00007 | 0.003 | 0 (no attack pays) | 0.00652 (13.04%) with push 10.486 + 0.552 | -0.25403 |
 | pool | 0.050 | A young-curve 15/40/75% cap 50% | 34.275 | 0.000 | no | -0.00089 | 0.038 | 0 (no attack pays) | 0.01667 (33.33%) with push 34.275 + 0.046 | -0.76836 |
-| pool | 2.262 | A typical 1/3/6% cap 50% | 34.524 | 12.084 | yes | 0.02951 | 0.003 | 0.31797 (14.06%) | 0.75400 (33.33%) with push 34.524 + 0.043 | -0.04513 |
+| pool | 2.262 | A typical 1/3/6% cap 15% | 11.119 | 10.563 | yes | 0.02952 | 0.548 | 0.29488 (13.04%) | 0.29504 (13.04%) with push 10.563 + 0.555 | 0.02952 |
 | pool | 2.262 | A young-curve 15/40/75% cap 50% | 34.524 | 0.000 | yes | 0.02960 | 11.118 | 0.29504 (13.04%) | 0.75400 (33.33%) with push 34.524 + 0.043 | -0.04513 |
 
 pushes tried:
 
 | Venue | Size (SOL) | Rule | Push (SOL) | Device | Attacker's best (SOL) | Victim overpaid at it | Largest add-on (SOL) | Victim overpaid there | Attacker there (SOL) |
 |---|---|---|---|---|---|---|---|---|---|
-| curve | 0.050 | A typical 1/3/6% cap 50% | 0.000 | Buy(0) | -0.00003 | 0.00000 (0.00%) | 0.210 | 0.00049 (0.99%) | -0.00471 |
-| curve | 0.050 | A typical 1/3/6% cap 50% | 0.946 | Buy(0) | -0.02128 | 0.00218 (4.35%) | 0.215 | 0.00265 (5.29%) | -0.02610 |
-| curve | 0.050 | A typical 1/3/6% cap 50% | 1.893 | Buy(0) | -0.04266 | 0.00421 (8.42%) | 0.219 | 0.00466 (9.32%) | -0.04762 |
-| curve | 0.050 | A typical 1/3/6% cap 50% | 3.313 | Buy(0) | -0.07497 | 0.00703 (14.06%) | 0.226 | 0.00745 (14.90%) | -0.08013 |
-| curve | 0.050 | A typical 1/3/6% cap 50% | 4.732 | Buy(0) | -0.10752 | 0.00959 (19.19%) | 0.234 | 0.00999 (19.98%) | -0.11288 |
-| curve | 0.050 | A typical 1/3/6% cap 50% | 6.152 | Buy(0) | -0.14029 | 0.01194 (23.87%) | 0.241 | 0.01231 (24.62%) | -0.14584 |
-| curve | 0.050 | A typical 1/3/6% cap 50% | 7.572 | Buy(0) | -0.17325 | 0.01408 (28.16%) | 0.248 | 0.01443 (28.87%) | -0.17900 |
-| curve | 0.050 | A typical 1/3/6% cap 50% | 8.992 | Buy(0) | -0.20639 | 0.01605 (32.10%) | 0.255 | 0.01638 (32.77%) | -0.21233 |
-| curve | 0.050 | A typical 1/3/6% cap 50% | 9.465 | Buy(0) | -0.23371 | not filled | 0.000 | not filled | -0.23371 |
+| curve | 0.050 | A typical 1/3/6% cap 15% | 0.000 | Buy(0) | -0.00003 | 0.00000 (0.00%) | 0.210 | 0.00049 (0.99%) | -0.00471 |
+| curve | 0.050 | A typical 1/3/6% cap 15% | 0.305 | Buy(0) | -0.00686 | 0.00072 (1.44%) | 0.212 | 0.00120 (2.41%) | -0.01159 |
+| curve | 0.050 | A typical 1/3/6% cap 15% | 0.610 | Buy(0) | -0.01370 | 0.00142 (2.84%) | 0.213 | 0.00190 (3.80%) | -0.01848 |
+| curve | 0.050 | A typical 1/3/6% cap 15% | 1.067 | Buy(0) | -0.02399 | 0.00244 (4.88%) | 0.215 | 0.00291 (5.82%) | -0.02883 |
+| curve | 0.050 | A typical 1/3/6% cap 15% | 1.524 | Buy(0) | -0.03431 | 0.00343 (6.87%) | 0.218 | 0.00389 (7.79%) | -0.03922 |
+| curve | 0.050 | A typical 1/3/6% cap 15% | 1.981 | Buy(0) | -0.04467 | 0.00439 (8.79%) | 0.220 | 0.00484 (9.69%) | -0.04964 |
+| curve | 0.050 | A typical 1/3/6% cap 15% | 2.439 | Buy(0) | -0.05505 | 0.00533 (10.65%) | 0.222 | 0.00577 (11.53%) | -0.06008 |
+| curve | 0.050 | A typical 1/3/6% cap 15% | 2.896 | Buy(0) | -0.06545 | 0.00623 (12.46%) | 0.152 | 0.00652 (13.04%) | -0.06891 |
+| curve | 0.050 | A typical 1/3/6% cap 15% | 3.048 | Buy(0) | -0.07527 | not filled | 0.000 | not filled | -0.07527 |
 | curve | 0.050 | A young-curve 15/40/75% cap 50% | 0.000 | Buy(0) | -0.00024 | 0.00002 (0.05%) | 3.048 | 0.00652 (13.04%) | -0.06890 |
 | curve | 0.050 | A young-curve 15/40/75% cap 50% | 0.946 | Buy(0) | -0.02150 | 0.00220 (4.40%) | 3.117 | 0.00841 (16.82%) | -0.09213 |
 | curve | 0.050 | A young-curve 15/40/75% cap 50% | 1.893 | Buy(0) | -0.04289 | 0.00423 (8.46%) | 3.184 | 0.01018 (20.36%) | -0.11544 |
@@ -329,15 +331,15 @@ pushes tried:
 | curve | 0.050 | A young-curve 15/40/75% cap 50% | 7.572 | Buy(0) | -0.17338 | 0.01409 (28.18%) | 1.893 | 0.01667 (33.33%) | -0.21744 |
 | curve | 0.050 | A young-curve 15/40/75% cap 50% | 8.992 | Buy(0) | -0.20641 | 0.01605 (32.10%) | 0.473 | 0.01667 (33.33%) | -0.21744 |
 | curve | 0.050 | A young-curve 15/40/75% cap 50% | 9.465 | Buy(0) | -0.23371 | not filled | 0.000 | not filled | -0.23371 |
-| curve | 0.623 | A typical 1/3/6% cap 50% | 0.000 | Buy(0) | 0.00087 | 0.00617 (0.99%) | 0.211 | 0.00617 (0.99%) | 0.00087 |
-| curve | 0.623 | A typical 1/3/6% cap 50% | 0.953 | Buy(0) | 0.00374 | 0.03299 (5.29%) | 0.216 | 0.03299 (5.29%) | 0.00374 |
-| curve | 0.623 | A typical 1/3/6% cap 50% | 1.906 | Buy(0) | 0.00489 | 0.05809 (9.32%) | 0.221 | 0.05809 (9.32%) | 0.00489 |
-| curve | 0.623 | A typical 1/3/6% cap 50% | 3.335 | Buy(0) | 0.00411 | 0.08758 (14.06%) | 0.228 | 0.09285 (14.90%) | 0.00370 |
-| curve | 0.623 | A typical 1/3/6% cap 50% | 4.765 | Buy(0) | 0.00030 | 0.11954 (19.19%) | 0.235 | 0.12450 (19.98%) | -0.00060 |
-| curve | 0.623 | A typical 1/3/6% cap 50% | 6.194 | Buy(0) | -0.00630 | 0.14873 (23.87%) | 0.242 | 0.15339 (24.62%) | -0.00766 |
-| curve | 0.623 | A typical 1/3/6% cap 50% | 7.624 | Buy(0) | -0.01535 | 0.17544 (28.16%) | 0.249 | 0.17985 (28.87%) | -0.01715 |
-| curve | 0.623 | A typical 1/3/6% cap 50% | 9.053 | Buy(0) | -0.02659 | 0.19997 (32.10%) | 0.256 | 0.20413 (32.77%) | -0.02880 |
-| curve | 0.623 | A typical 1/3/6% cap 50% | 9.530 | Buy(0) | -0.23531 | not filled | 0.000 | not filled | -0.23531 |
+| curve | 0.623 | A typical 1/3/6% cap 15% | 0.000 | Buy(0) | 0.00087 | 0.00617 (0.99%) | 0.211 | 0.00617 (0.99%) | 0.00087 |
+| curve | 0.623 | A typical 1/3/6% cap 15% | 0.307 | Buy(0) | 0.00199 | 0.01500 (2.41%) | 0.213 | 0.01500 (2.41%) | 0.00199 |
+| curve | 0.623 | A typical 1/3/6% cap 15% | 0.614 | Buy(0) | 0.00292 | 0.02364 (3.80%) | 0.214 | 0.02364 (3.80%) | 0.00292 |
+| curve | 0.623 | A typical 1/3/6% cap 15% | 1.074 | Buy(0) | 0.00398 | 0.03627 (5.82%) | 0.217 | 0.03627 (5.82%) | 0.00398 |
+| curve | 0.623 | A typical 1/3/6% cap 15% | 1.535 | Buy(0) | 0.00464 | 0.04850 (7.79%) | 0.219 | 0.04850 (7.79%) | 0.00464 |
+| curve | 0.623 | A typical 1/3/6% cap 15% | 1.995 | Buy(0) | 0.00492 | 0.06035 (9.69%) | 0.221 | 0.06035 (9.69%) | 0.00492 |
+| curve | 0.623 | A typical 1/3/6% cap 15% | 2.455 | Buy(0) | 0.00492 | 0.06636 (10.65%) | 0.223 | 0.07184 (11.53%) | 0.00483 |
+| curve | 0.623 | A typical 1/3/6% cap 15% | 2.916 | Buy(0) | 0.00465 | 0.07760 (12.46%) | 0.153 | 0.08126 (13.04%) | 0.00449 |
+| curve | 0.623 | A typical 1/3/6% cap 15% | 3.069 | Buy(0) | -0.07579 | not filled | 0.000 | not filled | -0.07579 |
 | curve | 0.623 | A young-curve 15/40/75% cap 50% | 0.000 | Buy(0) | 0.00493 | 0.06341 (10.18%) | 3.069 | 0.08126 (13.04%) | 0.00449 |
 | curve | 0.623 | A young-curve 15/40/75% cap 50% | 0.953 | Buy(0) | 0.00493 | 0.06343 (10.18%) | 3.138 | 0.10481 (16.82%) | 0.00246 |
 | curve | 0.623 | A young-curve 15/40/75% cap 50% | 1.906 | Buy(0) | 0.00493 | 0.06342 (10.18%) | 3.206 | 0.12686 (20.36%) | -0.00106 |
@@ -347,15 +349,15 @@ pushes tried:
 | curve | 0.623 | A young-curve 15/40/75% cap 50% | 7.624 | Buy(0) | -0.01539 | 0.17555 (28.18%) | 1.905 | 0.20767 (33.33%) | -0.03076 |
 | curve | 0.623 | A young-curve 15/40/75% cap 50% | 9.053 | Buy(0) | -0.02660 | 0.19998 (32.10%) | 0.475 | 0.20766 (33.33%) | -0.03076 |
 | curve | 0.623 | A young-curve 15/40/75% cap 50% | 9.530 | Buy(0) | -0.23531 | not filled | 0.000 | not filled | -0.23531 |
-| pool | 0.050 | A typical 1/3/6% cap 50% | 0.000 | Buy(0) | -0.00007 | 0.00000 (0.00%) | 0.760 | 0.00049 (0.99%) | -0.01755 |
-| pool | 0.050 | A typical 1/3/6% cap 50% | 3.427 | Buy(0) | -0.07909 | 0.00218 (4.35%) | 0.778 | 0.00265 (5.29%) | -0.09697 |
-| pool | 0.050 | A typical 1/3/6% cap 50% | 6.855 | Buy(0) | -0.15796 | 0.00421 (8.42%) | 0.794 | 0.00466 (9.32%) | -0.17622 |
-| pool | 0.050 | A typical 1/3/6% cap 50% | 11.996 | Buy(0) | -0.27600 | 0.00703 (14.06%) | 0.820 | 0.00745 (14.90%) | -0.29486 |
-| pool | 0.050 | A typical 1/3/6% cap 50% | 17.137 | Buy(0) | -0.39375 | 0.00959 (19.19%) | 0.846 | 0.00999 (19.98%) | -0.41318 |
-| pool | 0.050 | A typical 1/3/6% cap 50% | 22.279 | Buy(0) | -0.51123 | 0.01194 (23.87%) | 0.872 | 0.01231 (24.62%) | -0.53124 |
-| pool | 0.050 | A typical 1/3/6% cap 50% | 27.420 | Buy(0) | -0.61489 | 0.01406 (28.12%) | 0.942 | 0.01443 (28.87%) | -0.63557 |
-| pool | 0.050 | A typical 1/3/6% cap 50% | 32.561 | Buy(0) | -0.72932 | 0.01603 (32.06%) | 0.969 | 0.01638 (32.77%) | -0.75059 |
-| pool | 0.050 | A typical 1/3/6% cap 50% | 34.275 | Buy(0) | -0.76735 | 0.01665 (33.30%) | 0.046 | 0.01667 (33.33%) | -0.76836 |
+| pool | 0.050 | A typical 1/3/6% cap 15% | 0.000 | Buy(0) | -0.00007 | 0.00000 (0.00%) | 0.760 | 0.00049 (0.99%) | -0.01755 |
+| pool | 0.050 | A typical 1/3/6% cap 15% | 1.104 | Buy(0) | -0.02554 | 0.00072 (1.44%) | 0.766 | 0.00120 (2.41%) | -0.04315 |
+| pool | 0.050 | A typical 1/3/6% cap 15% | 2.208 | Buy(0) | -0.05099 | 0.00142 (2.84%) | 0.771 | 0.00190 (3.80%) | -0.06872 |
+| pool | 0.050 | A typical 1/3/6% cap 15% | 3.863 | Buy(0) | -0.08913 | 0.00244 (4.88%) | 0.780 | 0.00291 (5.82%) | -0.10705 |
+| pool | 0.050 | A typical 1/3/6% cap 15% | 5.519 | Buy(0) | -0.12724 | 0.00343 (6.87%) | 0.788 | 0.00389 (7.79%) | -0.14535 |
+| pool | 0.050 | A typical 1/3/6% cap 15% | 7.175 | Buy(0) | -0.16532 | 0.00439 (8.79%) | 0.796 | 0.00484 (9.69%) | -0.18362 |
+| pool | 0.050 | A typical 1/3/6% cap 15% | 8.831 | Buy(0) | -0.20336 | 0.00533 (10.65%) | 0.804 | 0.00577 (11.53%) | -0.22185 |
+| pool | 0.050 | A typical 1/3/6% cap 15% | 10.486 | Buy(0) | -0.24135 | 0.00623 (12.46%) | 0.552 | 0.00652 (13.04%) | -0.25403 |
+| pool | 0.050 | A typical 1/3/6% cap 15% | 11.038 | Buy(0) | -0.26034 | not filled | 0.000 | not filled | -0.26034 |
 | pool | 0.050 | A young-curve 15/40/75% cap 50% | 0.000 | Buy(0) | -0.00089 | 0.00002 (0.05%) | 11.038 | 0.00652 (13.04%) | -0.25396 |
 | pool | 0.050 | A young-curve 15/40/75% cap 50% | 3.427 | Buy(0) | -0.07993 | 0.00220 (4.40%) | 11.285 | 0.00841 (16.82%) | -0.33862 |
 | pool | 0.050 | A young-curve 15/40/75% cap 50% | 6.855 | Buy(0) | -0.15881 | 0.00423 (8.46%) | 11.529 | 0.01018 (20.36%) | -0.42307 |
@@ -365,15 +367,15 @@ pushes tried:
 | pool | 0.050 | A young-curve 15/40/75% cap 50% | 27.420 | Buy(0) | -0.61534 | 0.01407 (28.14%) | 6.897 | 0.01667 (33.33%) | -0.76663 |
 | pool | 0.050 | A young-curve 15/40/75% cap 50% | 32.561 | Buy(0) | -0.72938 | 0.01603 (32.06%) | 1.759 | 0.01667 (33.33%) | -0.76799 |
 | pool | 0.050 | A young-curve 15/40/75% cap 50% | 34.275 | Buy(0) | -0.76735 | 0.01665 (33.30%) | 0.046 | 0.01667 (33.33%) | -0.76836 |
-| pool | 2.262 | A typical 1/3/6% cap 50% | 0.000 | Buy(0) | 0.00401 | 0.02239 (0.99%) | 0.766 | 0.02239 (0.99%) | 0.00401 |
-| pool | 2.262 | A typical 1/3/6% cap 50% | 3.452 | Buy(0) | 0.01831 | 0.11977 (5.29%) | 0.783 | 0.11977 (5.29%) | 0.01831 |
-| pool | 2.262 | A typical 1/3/6% cap 50% | 6.905 | Buy(0) | 0.02663 | 0.21092 (9.32%) | 0.800 | 0.21092 (9.32%) | 0.02663 |
-| pool | 2.262 | A typical 1/3/6% cap 50% | 12.084 | Buy(0) | 0.02951 | 0.31797 (14.06%) | 0.825 | 0.33713 (14.90%) | 0.02903 |
-| pool | 2.262 | A typical 1/3/6% cap 50% | 17.262 | Buy(0) | 0.02285 | 0.43403 (19.19%) | 0.851 | 0.45203 (19.98%) | 0.02066 |
-| pool | 2.262 | A typical 1/3/6% cap 50% | 22.441 | Buy(0) | 0.01795 | 0.53999 (23.87%) | 0.876 | 0.55694 (24.62%) | 0.01460 |
-| pool | 2.262 | A typical 1/3/6% cap 50% | 27.620 | Buy(0) | -0.00386 | 0.63621 (28.13%) | 0.945 | 0.65299 (28.87%) | -0.00849 |
-| pool | 2.262 | A typical 1/3/6% cap 50% | 32.798 | Buy(0) | -0.03347 | 0.72529 (32.06%) | 0.972 | 0.74115 (32.77%) | -0.03958 |
-| pool | 2.262 | A typical 1/3/6% cap 50% | 34.524 | Buy(0) | -0.04485 | 0.75331 (33.30%) | 0.043 | 0.75400 (33.33%) | -0.04513 |
+| pool | 2.262 | A typical 1/3/6% cap 15% | 0.000 | Buy(0) | 0.00401 | 0.02239 (0.99%) | 0.766 | 0.02239 (0.99%) | 0.00401 |
+| pool | 2.262 | A typical 1/3/6% cap 15% | 1.112 | Buy(0) | 0.00930 | 0.05446 (2.41%) | 0.771 | 0.05446 (2.41%) | 0.00930 |
+| pool | 2.262 | A typical 1/3/6% cap 15% | 2.224 | Buy(0) | 0.01393 | 0.08585 (3.80%) | 0.777 | 0.08585 (3.80%) | 0.01393 |
+| pool | 2.262 | A typical 1/3/6% cap 15% | 3.892 | Buy(0) | 0.01968 | 0.13169 (5.82%) | 0.785 | 0.13169 (5.82%) | 0.01968 |
+| pool | 2.262 | A typical 1/3/6% cap 15% | 5.559 | Buy(0) | 0.02406 | 0.17610 (7.79%) | 0.793 | 0.17610 (7.79%) | 0.02406 |
+| pool | 2.262 | A typical 1/3/6% cap 15% | 7.227 | Buy(0) | 0.02712 | 0.21913 (9.69%) | 0.801 | 0.21913 (9.69%) | 0.02712 |
+| pool | 2.262 | A typical 1/3/6% cap 15% | 8.895 | Buy(0) | 0.02892 | 0.26085 (11.53%) | 0.809 | 0.26085 (11.53%) | 0.02892 |
+| pool | 2.262 | A typical 1/3/6% cap 15% | 10.563 | Buy(0) | 0.02952 | 0.29488 (13.04%) | 0.555 | 0.29504 (13.04%) | 0.02952 |
+| pool | 2.262 | A typical 1/3/6% cap 15% | 11.119 | Buy(0) | -0.26222 | not filled | 0.000 | not filled | -0.26222 |
 | pool | 2.262 | A young-curve 15/40/75% cap 50% | 0.000 | Buy(0) | 0.02960 | 0.29504 (13.04%) | 11.118 | 0.29504 (13.04%) | 0.02960 |
 | pool | 2.262 | A young-curve 15/40/75% cap 50% | 3.452 | Buy(0) | 0.02928 | 0.29973 (13.25%) | 11.367 | 0.38055 (16.82%) | 0.02681 |
 | pool | 2.262 | A young-curve 15/40/75% cap 50% | 6.905 | Buy(0) | 0.02925 | 0.29728 (13.14%) | 11.614 | 0.46055 (20.36%) | 0.01885 |
@@ -402,7 +404,7 @@ pushes tried:
 | pool | 2.262 | B15 plain 15% | yes | 0.02960 | 11.118 | 0.29504 (13.04%) | 11.118 | filled | 0.29504 (13.04%) | 0.02960 |
 <!-- /attacks:s5-B -->
 
-**What it shows.** A record written in the buy's own slot is never used: every fill in (a) used the fallback (reference slot 0, rung 0 against the seen price; asserted), and after a push the buy is refused by the venue's slippage check (pump 6042, PumpSwap 6040), so the push only costs the attacker (0.12 to 0.79 SOL). One slot later the same pushed record is used, and (b) gives the same numbers as 4(b'): for the large victim with the typical ladder the best attack overpays the victim 9.32% (curve) or 14.06% (pool) and earns 0.00489 / 0.02951 SOL, the plain 30% sandwich's result. The push must land after the user signed and before the record, in the same slot; the attacker must therefore see the record or the buy before it lands.
+**What it shows.** A record written in the buy's own slot is never used: every fill in (a) used the fallback (reference slot 0, rung 0 against the seen price; asserted), and after a push the buy is refused by the venue's slippage check (pump 6042, PumpSwap 6040), so the push only costs the attacker (0.04 to 0.79 SOL). One slot later the same pushed record is used, and (b) gives the same numbers as 4(b'): for the large victim with the typical ladder the best attack overpays the victim 9.69% (curve) or 13.04% (pool) and earns 0.00492 / 0.02952 SOL, about the plain 30% sandwich's result, and never more than 13.04% (the 15% cap). The push must land after the user signed and before the record, in the same slot; the attacker must therefore see the record or the buy before it lands.
 
 **What it does not show.** How an attacker would learn of the record in time on mainnet.
 

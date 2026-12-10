@@ -75,7 +75,9 @@ impl Rule {
     }
 }
 
-pub const TYPICAL: Rule = Rule::Ladder { name: "A typical 1/3/6% cap 50%", rungs: [100, 300, 600], cap: 5_000 };
+// The cap is the one the service suggests for the ladder (service/src/ladder/cap.ts): 50% on a young curve, else twice the
+// last level, at least 15% and at most 30%. For 1/3/6% that is 15%.
+pub const TYPICAL: Rule = Rule::Ladder { name: "A typical 1/3/6% cap 15%", rungs: [100, 300, 600], cap: 1_500 };
 pub const YOUNG: Rule = Rule::Ladder { name: "A young-curve 15/40/75% cap 50%", rungs: [1_500, 4_000, 7_500], cap: 5_000 };
 pub const B15: Rule = Rule::Plain { name: "B15 plain 15%", slippage_bps: 1_500 };
 
