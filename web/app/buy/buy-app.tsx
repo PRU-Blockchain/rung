@@ -650,6 +650,7 @@ function LiveStatus({ live, rungsBps, walletLine, receiptData, network }: { live
       <p className="status-line" role="status" aria-live="polite">
         {statusText(live, rungsBps)}
       </p>
+      {live.phase === "wallet" && <p className="field-help">{B.walletHint}</p>}
       {levelOpenedLine(live, rungsBps) && <p className="field-help">{levelOpenedLine(live, rungsBps)}</p>}
       {walletLine && <p className="field-help">{walletLine}</p>}
 
@@ -677,6 +678,7 @@ function LiveStatus({ live, rungsBps, walletLine, receiptData, network }: { live
 
       {(live.phase === "not-bought" || live.phase === "cancelled") && (
         <dl className="receipt">
+          {live.slowApproval && <p className="tool-note" role="status">{B.slowApproval}</p>}
           {live.reason && <Row k={B.rWhy} v={live.reason} />}
           {!live.refused && <p className="paid-line">{paidLine(live)}</p>}
         </dl>
