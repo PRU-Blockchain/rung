@@ -4,7 +4,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { Keypair, Transaction, base64Decode, base64Encode, buildRecordTransaction } from "@rung/client";
-import { closeIfDue, cosignBytes, exclusive, keypairSigner, memoryState, scrub, serviceEnvFromVars } from "../src/index.ts";
+import { PRIORS, closeIfDue, cosignBytes, exclusive, keypairSigner, memoryState, scrub, serviceEnvFromVars } from "../src/index.ts";
+import { checkPrior } from "../src/rule/prior.ts";
 import { DEVNET_GENESIS_HASH } from "../src/rpc.ts";
 import { postTo, reply, testEnv } from "./helpers/env.mjs";
 
@@ -121,7 +122,14 @@ test("serviceEnvFromVars: defaults, a prefix, and errors that never quote the RP
   assert.equal(d.rpcUrl, "https://api.devnet.solana.com/");
   assert.equal(d.limits.maxAmountLamports, 100_000_000n);
   assert.equal(d.coingeckoApiKey, undefined);
-  assert.equal(d.ladderPrior, "W1");
+  // The default prior is the table built from CoinGecko trade rows; the three built from decoded blocks stay selectable.
+  assert.equal(d.ladderPrior, "CG1");
+  for (const name of ["CG1", "W1", "W2", "W3"]) {
+    assert.equal(serviceEnvFromVars({ LADDER_PRIOR: name }, deps).ladderPrior, name);
+    checkPrior(PRIORS[name], [3, 7, 11]);
+  }
+  assert.equal(Object.keys(PRIORS.CG1.entries).length, 26);
+  assert.match(PRIORS.CG1.trainedOn, /CoinGecko/);
   const p = serviceEnvFromVars({ RUNG_NETWORK: "mainnet", RUNG_RPC_URL: "https://rpc.example/?k=SECRETKEY99", RUNG_COINGECKO_API_KEY: "cg-123456789", RUNG_COSIGN_RATE: "2/60", RUNG_ALLOWED_ORIGINS: "https://a.example, https://b.example", NETWORK: "devnet" }, { ...deps, prefix: "RUNG_" });
   assert.equal(p.network, "mainnet");
   assert.equal(p.coingeckoApiKey, "cg-123456789");

@@ -12,7 +12,7 @@ import { CLOSE_LIMITS, COSIGN_LIMITS, DEFAULT_MAX_AMOUNT_LAMPORTS, RELAY_LIMITS,
 import { type Network, PUBLIC_DEVNET_RPC, checkMainnetRpcUrl, checkRpcUrl, networkOf } from "./rpc.ts";
 import type { RateWindow, ServiceState } from "./state.ts";
 
-export type PriorName = "W1" | "W2" | "W3";
+export type PriorName = "CG1" | "W1" | "W2" | "W3";
 
 export interface ServiceLimits {
   /** The most one buy may spend (lamports). Enforced on mainnet by /api/jito; advisory on devnet. */
@@ -92,7 +92,7 @@ function positiveInt(text: string | undefined, fallback: number, name: string): 
  *   JITO_REGION                all (default) or frankfurt | amsterdam | london | dublin
  *   COSIGN_RATE / RELAY_RATE / CLOSE_RATE   "max/seconds" pairs, e.g. 6/60,60/3600 (defaults as listed in README.md)
  *   CG_MAX_CALLS_PER_MINUTE, CG_MAX_CALLS_TOTAL, CG_MIN_INTERVAL_SECONDS, CG_MAX_PAGES_PER_FETCH
- *   LADDER_PRIOR               W1 (default) | W2 | W3
+ *   LADDER_PRIOR               CG1 (default: built from CoinGecko trade rows) | W1 | W2 | W3 (from decoded blocks)
  *   ALLOWED_HOSTS, ALLOWED_ORIGINS   comma-separated
  * Throws with a message that never quotes the RPC URL or a key.
  */
@@ -105,8 +105,8 @@ export function serviceEnvFromVars(vars: EnvVars, deps: EnvDeps): ServiceEnv {
   const network = networkOf(v("NETWORK"));
   const rpcName = `${p}RPC_URL`;
   const rpcUrl = network === "mainnet" ? String(checkMainnetRpcUrl(v("RPC_URL"), rpcName)) : String(checkRpcUrl(v("RPC_URL") || PUBLIC_DEVNET_RPC, rpcName));
-  const prior = (v("LADDER_PRIOR") || "W1") as PriorName;
-  if (!["W1", "W2", "W3"].includes(prior)) throw new Error(`${p}LADDER_PRIOR must be W1, W2 or W3`);
+  const prior = (v("LADDER_PRIOR") || "CG1") as PriorName;
+  if (!["CG1", "W1", "W2", "W3"].includes(prior)) throw new Error(`${p}LADDER_PRIOR must be CG1, W1, W2 or W3`);
   const key = v("COINGECKO_API_KEY");
   return {
     network,

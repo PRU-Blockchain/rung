@@ -235,7 +235,7 @@ signature must verify).
 | `COSIGN_RATE`, `RELAY_RATE`, `CLOSE_RATE` | rate limits as `max/seconds` pairs; defaults `6/60,60/3600`, `5/1,120/60`, `3/60` |
 | `RPC_RATE` | requests through the public RPC proxy, for the whole backend; default `3000/60` (one buy polls about ten reads a second while it is being sent); beyond it the proxy answers HTTP 429 with a JSON-RPC error and forwards nothing |
 | `CG_MAX_CALLS_PER_MINUTE`, `CG_MAX_CALLS_TOTAL`, `CG_MIN_INTERVAL_SECONDS`, `CG_MAX_PAGES_PER_FETCH` | CoinGecko budget (below) |
-| `LADDER_PRIOR` | `W1` (default), `W2` or `W3`: the rule library's prior table |
+| `LADDER_PRIOR` | the starting table for tokens with few recent buys of their own: `CG1` (default), built from CoinGecko trade rows of the 22 Nov 2026 window (pools also need the pool's balances, one on-chain constant per pool and Pump's fee table); `W1`, `W2` or `W3`, built from Solana blocks decoded by us. On the 8 Dec 2026 window `CG1` and `W1` filled the same buys |
 | `ALLOWED_HOSTS` | comma-separated Host headers to accept; `server.mjs` on a loopback address defaults to `127.0.0.1:PORT,localhost:PORT` |
 | `ALLOWED_ORIGINS` | comma-separated extra origins allowed to POST |
 | `HOST`, `PORT` | `server.mjs` only; default `127.0.0.1:5190` |
