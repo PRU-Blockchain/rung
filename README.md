@@ -28,7 +28,7 @@ Why it matters: Bitquery counted 6,850,144 sandwiches on Solana between 30 Oct 2
 ![The last 50 real buys of one pump.fun token, re-checked under two rules: Rung Auto filled 50 of 50 and left a sandwich bot at most 0.005931 SOL; one try at the market-cap table's slippage filled 50 of 50 and left at most 0.3693 SOL](docs/shots/hero-replay.png)
 <sub>The replay page on 10 Dec 2026, one PumpSwap token, trade data by CoinGecko API. Upper limits, not money taken.</sub>
 
-**Try it:** open [rungbot.xyz/buy](https://rungbot.xyz/buy), connect a wallet and buy any pump.fun token with one signature; or open [rungbot.xyz/replay](https://rungbot.xyz/replay) with no wallet and no key, paste any pump.fun token address and see its ladder and its last buys re-checked under two rules. Free during the hackathon. *Data by CoinGecko API.*
+**Try it:** open [rungbot.xyz/buy](https://rungbot.xyz/buy), connect a wallet and buy any pump.fun token with one signature (approve in your wallet within about 30 seconds); or open [rungbot.xyz/replay](https://rungbot.xyz/replay) with no wallet and no key, paste any pump.fun token address and see its ladder and its last buys re-checked under two rules. Free during the hackathon. *Data by CoinGecko API.*
 
 CoinGecko endpoints used: recent pool trades, pool trades by range (`/onchain/networks/solana/pools/{address}/trades/range`), megafilter, new pools, pool details.
 
