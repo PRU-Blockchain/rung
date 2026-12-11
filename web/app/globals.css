@@ -141,6 +141,27 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
   display: block; width: 100%; height: 100%; object-fit: cover; object-position: 50% 28%;
   opacity: 0.82; filter: brightness(0.82) contrast(1.1);
 }
+/* The mist at the top of each side (over the video's own haze): three large, soft, very faint shapes drifting
+   back and forth over 37 to 58 seconds, so there is no moment where it starts again. Fainter while the video
+   plays, it fades up as the climb ends. Still with reduced motion. */
+.stage-mist { position: absolute; inset: 0 0 auto 0; height: 46%; pointer-events: none; opacity: 0.5; }
+.stage-media.is-ended .stage-mist { opacity: 1; }
+.stage-mist i {
+  position: absolute; border-radius: 50%; filter: blur(30px);
+  background: radial-gradient(closest-side, rgba(118, 142, 126, 0.17), rgba(118, 142, 126, 0) 100%);
+}
+.stage-mist i:nth-child(1) { width: 78%; height: 48%; left: 4%; top: 10%; }
+.stage-mist i:nth-child(2) { width: 64%; height: 40%; left: 30%; top: 22%; opacity: 0.85; }
+.stage-mist i:nth-child(3) { width: 56%; height: 36%; left: 14%; top: 36%; opacity: 0.65; }
+@media (prefers-reduced-motion: no-preference) {
+  .stage-mist { transition: opacity 4s ease; }
+  .stage-mist i:nth-child(1) { animation: mist-a 46s ease-in-out infinite alternate; }
+  .stage-mist i:nth-child(2) { animation: mist-b 58s ease-in-out infinite alternate; }
+  .stage-mist i:nth-child(3) { animation: mist-c 37s ease-in-out infinite alternate; }
+  @keyframes mist-a { from { transform: translate(-9%, 2%) scale(1); } to { transform: translate(11%, -5%) scale(1.08); } }
+  @keyframes mist-b { from { transform: translate(8%, -3%) scale(1.06); } to { transform: translate(-12%, 4%) scale(0.96); } }
+  @keyframes mist-c { from { transform: translate(-6%, 3%); } to { transform: translate(9%, -2%); } }
+}
 .stage-veil {
   position: absolute; inset: 0;
   background:
