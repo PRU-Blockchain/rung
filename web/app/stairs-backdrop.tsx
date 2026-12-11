@@ -51,9 +51,9 @@ function Side() {
   );
 }
 
-export default function StairsBackdrop({ faint = false }: { faint?: boolean }) {
+export default function StairsBackdrop() {
   return (
-    <div className={faint ? "stairs faint" : "stairs"} aria-hidden="true">
+    <div className="stairs" aria-hidden="true">
       <Side />
       <Side />
     </div>

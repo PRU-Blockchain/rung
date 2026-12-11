@@ -85,7 +85,7 @@ export function AppFoot() {
           </a>
         </p>
         {(STATUS.apkUrl || STATUS.videoUrl) && (
-          <p>
+          <p className="foot-old">
             {H.earlier}{" "}
             {STATUS.apkUrl && (
               <a href={STATUS.apkUrl} rel="noopener noreferrer">

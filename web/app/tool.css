@@ -260,6 +260,10 @@
 .tool { position: relative; isolation: isolate; overflow-x: clip; }
 .tool .wrap { padding-block: 22px 56px; }
 .tool-title { margin: 0; font-family: var(--f-display); font-stretch: 112%; font-weight: 780; font-size: clamp(28px, 3.4vw, 40px); letter-spacing: -0.024em; line-height: 1.05; }
+/* 404 */
+.tool .wrap.not-found { padding-block: 72px 96px; }
+.not-found-links { margin: 26px 0 0; display: flex; gap: 10px; flex-wrap: wrap; }
+.not-found-links .btn { min-width: 120px; }
 .tool-sub { margin: 10px 0 22px; font-size: 16px; color: var(--muted); max-width: 60ch; }
 .replay-form { padding: 14px 16px; border-radius: 18px; background: var(--surface); border: 1px solid var(--line); margin-bottom: 26px; }
 .replay-row { display: flex; gap: 10px; align-items: center; }
@@ -306,6 +310,7 @@
   .tool-title { font-size: 28px; }
 }
 @media (max-width: 440px) {
+  .swap-box .input.mono { font-size: 12.5px; }
   .swap { padding: 10px; border-radius: 20px; }
   .amount-input { font-size: 28px; }
   .two { grid-template-columns: minmax(0, 1fr); }

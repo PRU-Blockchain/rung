@@ -22,10 +22,13 @@ export default function BuyPage() {
           <StageMedia />
           <div className="wrap">
             <h1 className="stage-claim">{APP.headline}</h1>
+            <p className="stage-sub">{APP.subline}</p>
             <div className="stage-card">
               <BuyApp />
             </div>
-            <p className="stage-fine">{APP.fineprint}</p>
+            <p className="stage-fine">
+              {APP.proof} {APP.roomNote}
+            </p>
           </div>
         </section>
       </main>

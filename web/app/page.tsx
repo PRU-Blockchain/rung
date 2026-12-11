@@ -42,7 +42,10 @@ function Arrow() {
 }
 
 export default function Home() {
-  const proof = [H.replayed, ...COPY.band.slice(0, 2)];
+  const proof = [
+    { ...H.replayed, source: H.sourceReplay },
+    ...COPY.band.slice(0, 2).map((b) => ({ ...b, source: H.sourceNumbers })),
+  ];
   return (
     <>
       <AppNav current="buy" />
@@ -51,10 +54,13 @@ export default function Home() {
           <StageMedia />
           <div className="wrap">
             <h1 className="stage-claim">{APP.headline}</h1>
+            <p className="stage-sub">{APP.subline}</p>
             <div className="stage-card">
               <BuyApp />
             </div>
-            <p className="stage-fine">{APP.fineprint}</p>
+            <p className="stage-fine">
+              {APP.proof} {APP.roomNote}
+            </p>
           </div>
         </section>
 
@@ -73,6 +79,9 @@ export default function Home() {
                   <b>{b.big}</b>
                   <span>{b.text}</span>
                   {b.small && <small>{b.small}</small>}
+                  <a className="strip-src" href={b.source} rel="noopener noreferrer">
+                    {H.sourceLabel}
+                  </a>
                 </li>
               ))}
             </ul>

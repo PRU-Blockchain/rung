@@ -32,7 +32,7 @@ import type { LadderDeps } from "./ladder/types.ts";
 import { checkBundle, checkJitoRequest, describeCosigned, makeJitoForwarder, parseTipAccounts } from "./mainnet.ts";
 import { PRIORS } from "./priors.ts";
 import { closeExpired, closeIfDue } from "./records.ts";
-import { MAINNET_RPC_METHODS, RPC_METHODS, checkGenesis, checkRpcRequest, genesisHashVia, hideRpc, makeForwarder, rpcCall } from "./rpc.ts";
+import { MAINNET_RPC_METHODS, RPC_METHODS, RpcBusyError, checkGenesis, checkRpcRequest, genesisHashVia, hideRpc, makeForwarder, rpcCall } from "./rpc.ts";
 import { exclusive, rateLimiter } from "./state.ts";
 
 export const MAX_BODY = { rpc: 256 * 1024, cosign: 8 * 1024, relay: 8 * 1024, jito: 32 * 1024, close: 1024 } as const;
@@ -103,28 +103,54 @@ const forwarderOf = (env: ServiceEnv) => makeForwarder(env.rpcUrl, env.fetch, en
 const jitoOf = (env: ServiceEnv) => makeJitoForwarder({ hosts: env.jitoHosts, fetchFn: env.fetch, now: env.now, state: env.state });
 const stamp = (env: ServiceEnv) => new Date(env.now()).toISOString();
 
-/** The RPC's network, checked once per state and URL (genesis hash); a failure is retried after 30 s. */
-const verified = new WeakMap<object, Map<string, { ok: true } | { ok: false; until: number; error: string }>>();
+/**
+ * The RPC's network, checked once per state and URL (genesis hash). A busy RPC (HTTP 429 or 5xx) is asked
+ * again a few times and, if it stays busy, remembered for 2 s only; a wrong network is remembered for 30 s.
+ * Requests that arrive together share one check.
+ */
+type NetworkCheck = { ok: true } | { ok: false; until: number; error: string } | { pending: Promise<void> };
+const verified = new WeakMap<object, Map<string, NetworkCheck>>();
+const GENESIS_RETRY_WAITS_MS = [250, 750, 1500];
+const BUSY_HOLD_MS = 2_000;
+const WRONG_NETWORK_HOLD_MS = 30_000;
 export function markNetworkVerified(env: ServiceEnv): void {
   let m = verified.get(env.state);
   if (!m) verified.set(env.state, (m = new Map()));
   m.set(`${env.network}|${env.rpcUrl}`, { ok: true });
 }
+async function genesisWithRetries(env: ServiceEnv): Promise<string> {
+  const sleep = env.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await genesisHashVia(forwarderOf(env));
+    } catch (e) {
+      if (!(e instanceof RpcBusyError) || attempt >= GENESIS_RETRY_WAITS_MS.length) throw e;
+      await sleep(GENESIS_RETRY_WAITS_MS[attempt]);
+    }
+  }
+}
 async function ensureNetwork(env: ServiceEnv): Promise<void> {
   let m = verified.get(env.state);
   if (!m) verified.set(env.state, (m = new Map()));
+  const table = m;
   const key = `${env.network}|${env.rpcUrl}`;
-  const known = m.get(key);
+  const known = table.get(key);
+  if (known && "pending" in known) return known.pending;
   if (known?.ok) return;
   if (known && !known.ok && env.now() < known.until) throw new HttpError(503, known.error);
-  try {
-    checkGenesis(env.network, await genesisHashVia(forwarderOf(env)));
-    m.set(key, { ok: true });
-  } catch (e) {
-    const error = `the RPC could not be confirmed as ${env.network}: ${scrub(errText(e), env)}`;
-    m.set(key, { ok: false, until: env.now() + 30_000, error });
-    throw new HttpError(503, error);
-  }
+  const pending = (async () => {
+    try {
+      checkGenesis(env.network, await genesisWithRetries(env));
+      table.set(key, { ok: true });
+    } catch (e) {
+      const error = `the RPC could not be confirmed as ${env.network}: ${scrub(errText(e), env)}`;
+      const hold = e instanceof RpcBusyError ? BUSY_HOLD_MS : WRONG_NETWORK_HOLD_MS;
+      table.set(key, { ok: false, until: env.now() + hold, error });
+      throw new HttpError(503, error);
+    }
+  })();
+  table.set(key, { pending });
+  return pending;
 }
 
 /** Jito's tip accounts (mainnet), read through the forwarder and kept for an hour; [] when unknown. */

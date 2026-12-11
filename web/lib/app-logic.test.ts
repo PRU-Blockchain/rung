@@ -265,9 +265,11 @@ test("ladder card: one sentence per level", () => {
 });
 
 test("headline block: the exact words", () => {
-  assert.equal(APP.headline, "Close to GMGN's Auto fill rate, with at least 3 times less room for sandwich bots.");
+  assert.equal(APP.headline, "Stop guessing slippage.");
+  assert.equal(APP.subline, "Three slippage levels measured from each token's own trades. One signature, nothing deposited.");
   assert.equal(APP.lead, "Buy a pump.fun token with one signature, straight from your wallet. Three rising slippage levels measured from the token's own recent trades.");
-  assert.equal(APP.fineprint, "Replayed on 125,609 real pump.fun buys across three windows, 20–22 Nov 2026. 'Room' is an upper limit: the most a bot could have taken, not money actually taken.");
+  assert.equal(APP.proof, "Replayed on 125,609 real pump.fun buys: the fill rate of GMGN's Auto (99.02% against 99.04%), with about 6 times less room for sandwich bots.");
+  assert.equal(APP.roomNote, "'Room' is an upper limit: the most a bot could have taken, not money actually taken.");
   assert.equal(APP.buy.cancelNote, "Cancel stops new attempts; a buy already on its way can still fill until the cancel shows on chain.");
 });
 
