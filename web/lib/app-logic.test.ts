@@ -263,7 +263,7 @@ test("headline block: the exact words", () => {
 });
 
 test("text scan of the two pages: banned words", () => {
-  const files = ["lib/app-copy.ts", "app/buy/buy-app.tsx", "app/replay/replay-app.tsx", "app/app-shell.tsx", "app/app-parts.tsx"];
+  const files = ["lib/app-copy.ts", "app/buy/buy-app.tsx", "app/buy/buy-card.tsx", "app/buy/ladder-steps.tsx", "app/how-it-works.tsx", "app/replay/replay-app.tsx", "app/app-shell.tsx", "app/app-parts.tsx"];
   for (const f of files) {
     const text = readFileSync(new URL(`../${f}`, import.meta.url), "utf8").toLowerCase();
     for (const bad of ["streams", "room left", "sol left open", "saved", "stolen", "lost", "level your device has opened"]) assert.ok(!text.includes(bad), `${f}: ${bad}`);
@@ -351,7 +351,7 @@ test("no user-visible \"cap\" on the buy and replay pages (market cap aside)", (
   const shown = allTexts(APP).filter(capWord);
   assert.deepEqual(shown, []);
   // Text written straight into the JSX of the pages (between tags), not through APP.
-  for (const f of ["app/buy/buy-app.tsx", "app/replay/replay-app.tsx", "app/app-shell.tsx", "app/app-parts.tsx"]) {
+  for (const f of ["app/buy/buy-app.tsx", "app/buy/buy-card.tsx", "app/buy/ladder-steps.tsx", "app/replay/replay-app.tsx", "app/app-shell.tsx", "app/app-parts.tsx"]) {
     const src = readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
     const jsxText = [...src.matchAll(/>\s*([A-Za-z][^<>{}();=]*?)\s*</g)].map((m) => m[1]);
     assert.deepEqual(jsxText.filter(capWord), [], f);

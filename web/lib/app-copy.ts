@@ -10,7 +10,13 @@ export const APP = {
   lead: "Buy a pump.fun token with one signature, straight from your wallet. Three rising slippage levels measured from the token's own recent trades.",
   fineprint:
     "Replayed on 125,609 real pump.fun buys across three windows, 20–22 Nov 2026. 'Room' is an upper limit: the most a bot could have taken, not money actually taken.",
-  nav: { home: "Home", buy: "Buy", replay: "Replay", label: "Pages" },
+  nav: { home: "Home", buy: "Buy", replay: "Replay", github: "GitHub", label: "Pages" },
+  // app/dev/states: every state of the buy card on one page (local development only).
+  preview: {
+    title: "Buy card states",
+    sample: "Sample data",
+    note: "Every state of the buy card, drawn from a fixed example. Not a real token, not a real buy. Local development only.",
+  },
   dataBy: "Data by CoinGecko API",
   dataByUrl: "https://www.coingecko.com/en/api",
   devnet: "DEVNET",
@@ -99,8 +105,31 @@ export const APP = {
       "On your first buy of a token you also pay its token account's rent (you get it back when you close the account) and, once per wallet, pump.fun's own account. Both are outside the amount.",
     ],
 
+    // The card (Dec 11, 2026): short labels only; the longer lines above sit behind "How it's measured".
+    card: {
+      tokenShort: "Token",
+      amountShort: "Amount",
+      connectWallet: "Connect wallet",
+      chooseWallet: "Choose a wallet",
+      buying: "Buying…",
+      buyAgain: "Buy again",
+      approveSoon: "One signature · approve within about 30 seconds",
+      // The fewest tokens the buy accepts: the max slippage floor counted from the quote (lib/min-tokens.ts).
+      atLeast: (tokens: string) => `At least ${tokens} tokens`,
+      atLeastNote: "At least: the fewest tokens this buy accepts, your max slippage counted from the price you see now.",
+      auto: "Auto",
+      custom: "Custom",
+      edit: "Edit",
+      done: "Done",
+      resetSuggested: "Reset to suggested",
+      measuredHeading: "How it's measured",
+      perLevelHeading: "Where each level comes from",
+      factsHeading: "Before you buy",
+      levelShort: (n: number) => `L${n}`,
+      maxShort: "max",
+    },
     ladderHeading: "Your ladder",
-    ladderEmpty: "Paste a token address and an amount. The three levels appear here.",
+    ladderEmpty: "The three levels appear here.",
     ladderLoading: "Reading the token's recent trades…",
     ladderRefresh: "Refresh",
     ladderReadAt: (t: string) => `Read at ${t}`,
@@ -180,8 +209,8 @@ export const APP = {
   replay: {
     metaTitle: "Rung Auto: Replay",
     heading: "Replay",
-    intro:
-      "Paste a pump.fun token address. Its latest real buys are checked again under two rules: Rung Auto's three levels, and a single try at a slippage set by the token's market cap. No wallet needed.",
+    intro: "A token's latest real buys, re-checked under two rules. No wallet needed.",
+    rulesHeading: "The two rules",
     button: "Replay",
     loading: "Reading this token's recent trades…",
     copyLink: "Copy link",

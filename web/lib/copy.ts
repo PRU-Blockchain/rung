@@ -205,6 +205,27 @@ export const COPY = {
   explorer: "explorer",
   explorerAll: "All transactions on Solana Explorer",
 
+  // --- The home page since Dec 11, 2026: the buy card first, then three steps, the numbers and the
+  // links. Pieces of lines already on the site (APP.lead, APP.buy.ladderIntro, APP.fineprint, the band
+  // above); no new number or claim.
+  home: {
+    howHeading: "How it works",
+    steps: [
+      "Paste a token and an amount.",
+      "Three levels, measured from its recent trades.",
+      "Sign once. Tightest level first, never past your max slippage.",
+    ],
+    proofLabel: "In numbers",
+    replayed: { big: "125,609", text: "real pump.fun buys replayed", small: "three windows, 20–22 Nov 2026" },
+    replayLink: "Replay a token",
+    replayText: "Re-check its latest real buys under two rules. No wallet needed.",
+    githubLink: "Source on GitHub",
+    githubText: "Open source, MIT license.",
+    earlier: "Earlier version:",
+    androidApp: "Android app",
+    video: "video",
+  },
+
   // --- 8. Footer ------------------------------------------------------------
   footerOpenSource: "Open source",
   footerLicense: "License:",

@@ -2,10 +2,10 @@
 
 // /replay: no wallet. A token's latest real buys (GET /api/replay) checked again under Rung Auto
 // and the market-cap table. /replay?mint=... opens the page with that token, so a result can be
-// shared as a link.
+// shared as a link. The result leads with the two rules side by side, drawn as bars.
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 
 import { getJson } from "@/lib/app-api";
 import { APP } from "@/lib/app-copy";
@@ -13,6 +13,7 @@ import {
   REPLAY_BUYS,
   type ApiFailure,
   type ReplayAnswer,
+  type ReplayResult,
   autoCell,
   explorerAddressUrl,
   explorerTxUrl,
@@ -25,7 +26,7 @@ import {
   venueText,
 } from "@/lib/app-logic";
 
-import { ErrorBox, Field, MintInput } from "../app-parts";
+import { ErrorBox, MintInput } from "../app-parts";
 import { DataBy } from "../app-shell";
 
 const R = APP.replay;
@@ -87,24 +88,24 @@ function Replay({ fromUrl }: { fromUrl: string }) {
 
   return (
     <>
-      <section className="card replay-form" aria-labelledby="replay-h">
-        <h2 id="replay-h">{R.heading}</h2>
-        <p className="tool-note">{R.intro}</p>
-        <form onSubmit={submit} noValidate>
-          <Field label={APP.tokenLabel} id="mint" error={error} help={APP.tokenHelp}>
+      <form className="replay-form" onSubmit={submit} noValidate aria-label={R.heading}>
+        <label htmlFor="mint" className="box-label">
+          {APP.tokenLabel}
+        </label>
+        <div className="replay-row">
+          <div className="replay-input">
             <MintInput id="mint" value={text} onChange={setText} onBlur={() => setTouched(text.trim() !== "")} invalid={Boolean(error)} />
-          </Field>
+          </div>
           <button type="submit" className="btn primary" disabled={view.status === "loading"}>
             {R.button}
           </button>
-        </form>
-      </section>
-
-      {view.status === "loading" && (
-        <p className="tool-note" role="status">
-          {R.loading}
+        </div>
+        <p id="mint-help" className={error ? "field-error" : "field-help"} role={error ? "alert" : undefined}>
+          {error ?? APP.tokenHelp}
         </p>
-      )}
+      </form>
+
+      {view.status === "loading" && <ReplaySkeleton />}
       {view.status === "error" && (
         <ErrorBox
           failure={view.failure}
@@ -119,7 +120,51 @@ function Replay({ fromUrl }: { fromUrl: string }) {
   );
 }
 
-function ReplayResultView({ data, copied, onCopy }: { data: ReplayAnswer; copied: boolean; onCopy: () => void }) {
+function ReplaySkeleton() {
+  return (
+    <div className="result" aria-busy="true">
+      <p className="tool-note" role="status">
+        {R.loading}
+      </p>
+      <div className="rules">
+        {[0, 1].map((i) => (
+          <div key={i} className="rule skeleton" aria-hidden="true" />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** One rule's two numbers as bars: the share of buys filled, and the ceiling against the larger of the two rules'. */
+function RuleCard({ name, t, maxSol, lead }: { name: string; t: ReplayResult["rungAuto"]; maxSol: number; lead: boolean }) {
+  const fill = t.fillRate !== null && Number.isFinite(t.fillRate) ? Math.max(0, Math.min(1, t.fillRate)) : 0;
+  const ceil = maxSol > 0 ? Math.max(0, Math.min(1, t.mostASandwichBotCouldHaveTakenSol / maxSol)) : 0;
+  return (
+    <article className={`rule${lead ? " lead" : ""}`}>
+      <h3>{name}</h3>
+      <div className="metric">
+        <p>
+          <span>{R.filledCol}</span>
+          <b className="num">{filledText(t)}</b>
+        </p>
+        <span className="mbar" aria-hidden="true">
+          <i style={{ "--w": fill } as CSSProperties} />
+        </span>
+      </div>
+      <div className="metric">
+        <p>
+          <span>{R.ceilingCol}</span>
+          <b className="num">{solFloatText(t.mostASandwichBotCouldHaveTakenSol)}</b>
+        </p>
+        <span className="mbar ceil" aria-hidden="true">
+          <i style={{ "--w": ceil } as CSSProperties} />
+        </span>
+      </div>
+    </article>
+  );
+}
+
+export function ReplayResultView({ data, copied, onCopy }: { data: ReplayAnswer; copied: boolean; onCopy: () => void }) {
   const r = data.result;
   const meta = (
     <p className="meta-row">
@@ -145,36 +190,17 @@ function ReplayResultView({ data, copied, onCopy }: { data: ReplayAnswer; copied
   }
 
   const buys = [...(r.buys ?? [])].reverse();
+  const maxSol = Math.max(r.rungAuto.mostASandwichBotCouldHaveTakenSol, r.marketCapTable.mostASandwichBotCouldHaveTakenSol);
   return (
     <section className="result" aria-labelledby="summary-h">
       <h2 id="summary-h">{R.summary(r.rungAuto.buys)}</h2>
       {meta}
 
-      <div className="tablewrap">
-        <table className="compare">
-          <thead>
-            <tr>
-              <th scope="col">{R.ruleCol}</th>
-              <th scope="col">{R.filledCol}</th>
-              <th scope="col">{R.ceilingCol}</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <th scope="row">{R.rungAuto}</th>
-              <td className="num">{filledText(r.rungAuto)}</td>
-              <td className="num">{solFloatText(r.rungAuto.mostASandwichBotCouldHaveTakenSol)}</td>
-            </tr>
-            <tr>
-              <th scope="row">{R.mcapTable}</th>
-              <td className="num">{filledText(r.marketCapTable)}</td>
-              <td className="num">{solFloatText(r.marketCapTable.mostASandwichBotCouldHaveTakenSol)}</td>
-            </tr>
-          </tbody>
-        </table>
+      <div className="rules">
+        <RuleCard name={R.rungAuto} t={r.rungAuto} maxSol={maxSol} lead />
+        <RuleCard name={R.mcapTable} t={r.marketCapTable} maxSol={maxSol} lead={false} />
       </div>
-      <p className="tool-note">{R.ceilingNote}</p>
-      <p className="tool-note">{R.rulesNote(r.capBps === null ? null : pctText(r.capBps))}</p>
+      <p className="ceil-note">{R.ceilingNote}</p>
 
       {data.approximate && (
         <div className="calm-box">
@@ -187,35 +213,48 @@ function ReplayResultView({ data, copied, onCopy }: { data: ReplayAnswer; copied
         </div>
       )}
 
-      <h3>{R.buysHeading}</h3>
-      <div className="tablewrap">
-        <table className="buys">
-          <thead>
-            <tr>
-              <th scope="col">{R.colSlot}</th>
-              <th scope="col">{R.colAmount}</th>
-              <th scope="col">{R.colAuto}</th>
-              <th scope="col">{R.colTable}</th>
-              <th scope="col">{R.colTx}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {buys.map((b) => (
-              <tr key={`${b.tx}:${b.slot}`}>
-                <td className="num">{b.slot.toLocaleString("en-US")}</td>
-                <td className="num">{solFloatText(b.sol)}</td>
-                <td className={b.auto.filled ? "ok" : "muted"}>{autoCell(b)}</td>
-                <td className={b.marketCapTable.filled ? "ok" : "muted"}>{tableCell(b)}</td>
-                <td>
-                  <a className="mono" href={explorerTxUrl(b.tx, "mainnet")} rel="noopener noreferrer" target="_blank">
-                    {b.tx.slice(0, 8)}…
-                  </a>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+      <details className="fold slim">
+        <summary>{R.rulesHeading}</summary>
+        <div className="fold-body">
+          <p className="tool-note">{R.rulesNote(r.capBps === null ? null : pctText(r.capBps))}</p>
+        </div>
+      </details>
+
+      <details className="fold slim">
+        <summary>
+          {R.buysHeading} ({buys.length})
+        </summary>
+        <div className="fold-body">
+          <div className="tablewrap">
+            <table className="buys">
+              <thead>
+                <tr>
+                  <th scope="col">{R.colSlot}</th>
+                  <th scope="col">{R.colAmount}</th>
+                  <th scope="col">{R.colAuto}</th>
+                  <th scope="col">{R.colTable}</th>
+                  <th scope="col">{R.colTx}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {buys.map((b) => (
+                  <tr key={`${b.tx}:${b.slot}`}>
+                    <td className="num">{b.slot.toLocaleString("en-US")}</td>
+                    <td className="num">{solFloatText(b.sol)}</td>
+                    <td className={b.auto.filled ? "ok" : "muted"}>{autoCell(b)}</td>
+                    <td className={b.marketCapTable.filled ? "ok" : "muted"}>{tableCell(b)}</td>
+                    <td>
+                      <a className="mono" href={explorerTxUrl(b.tx, "mainnet")} rel="noopener noreferrer" target="_blank">
+                        {b.tx.slice(0, 8)}…
+                      </a>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </details>
 
       <details className="fold slim">
         <summary>{APP.technical}</summary>

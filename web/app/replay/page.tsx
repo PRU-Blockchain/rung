@@ -3,8 +3,7 @@ import { Suspense } from "react";
 
 import { APP } from "@/lib/app-copy";
 
-import { AppFoot, AppHead, AppNav } from "../app-shell";
-import "../tool.css";
+import { AppFoot, AppNav } from "../app-shell";
 import ReplayApp from "./replay-app";
 
 export const metadata: Metadata = {
@@ -18,8 +17,9 @@ export default function ReplayPage() {
     <>
       <AppNav current="replay" />
       <main className="tool">
-        <div className="wrap">
-          <AppHead compact />
+        <div className="wrap narrow">
+          <h1 className="tool-title">{APP.replay.heading}</h1>
+          <p className="tool-sub">{APP.replay.intro}</p>
           {/* The token comes from the address (?mint=), which is only known in the browser. */}
           <Suspense fallback={<p className="tool-note">{APP.configLoading}</p>}>
             <ReplayApp />

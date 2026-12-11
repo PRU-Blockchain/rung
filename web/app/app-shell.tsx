@@ -1,23 +1,18 @@
-// The frame of the two app pages (/buy, /replay): the top bar with the home page, Buy and Replay,
-// and the small pieces both pages show (network tag, "Data by CoinGecko API", the status tags).
+// The frame of every page: the top bar (the logo, Buy, Replay, GitHub), the footer, and the small
+// pieces the pages share (network tag, "Data by CoinGecko API").
 
 import Link from "next/link";
-import type { ReactNode } from "react";
 
 import { APP } from "@/lib/app-copy";
 import { COPY } from "@/lib/copy";
-import { STATUS } from "@/lib/status";
+import { STATUS, explorerAddress } from "@/lib/status";
 
-export type AppPage = "buy" | "replay";
+export type AppPage = "buy" | "replay" | "other";
 
-function Mark() {
-  return (
-    <svg viewBox="0 0 20 20" aria-hidden="true">
-      <path d="M5 2v16M15 2v16" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
-      <path d="M5 10h10M5 5.5h10" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" />
-      <path d="M5 14.5h10" stroke="#FFC233" strokeWidth="2.6" strokeLinecap="round" />
-    </svg>
-  );
+/** The logo, from its one file (public/rung-icon.svg), so a new logo needs no code change. */
+export function Logo({ size = 26 }: { size?: number }) {
+  // eslint-disable-next-line @next/next/no-img-element -- a 26 px SVG: nothing for the image optimiser to do
+  return <img className="logo" src="/rung-icon.svg" alt="" width={size} height={size} />;
 }
 
 export function AppNav({ current }: { current: AppPage }) {
@@ -27,38 +22,21 @@ export function AppNav({ current }: { current: AppPage }) {
     </Link>
   );
   return (
-    <header className="nav tool-nav">
+    <header className="nav">
       <div className="wrap">
-        <Link className="brand" href="/" aria-label="Rung, home page">
-          <Mark />
+        <Link className="brand" href="/" aria-label="Rung, buy page">
+          <Logo />
           Rung
         </Link>
-        <nav className="tool-links" aria-label={APP.nav.label}>
-          <Link href="/">{APP.nav.home}</Link>
-          {link("buy", "/buy", APP.nav.buy)}
+        <nav className="nav-links" aria-label={APP.nav.label}>
+          {link("buy", "/", APP.nav.buy)}
           {link("replay", "/replay", APP.nav.replay)}
+          <a href={STATUS.repoUrl} rel="noopener noreferrer">
+            {APP.nav.github}
+          </a>
         </nav>
       </div>
     </header>
-  );
-}
-
-/** The product name small on top, the headline as the sentence read first, then the lead and the fine print. */
-export function AppHead({ children, compact = false }: { children?: ReactNode; compact?: boolean }) {
-  return (
-    <div className={compact ? "tool-head compact" : "tool-head"}>
-      <h1>
-        <span className="tool-name">{APP.name}</span>
-        <span className="tool-claim">{APP.headline}</span>
-      </h1>
-      <p className="tool-lead">{APP.lead}</p>
-      <p className="tool-fine">{APP.fineprint}</p>
-      <p className="tool-tags">
-        <span className="tag">{APP.free}</span>
-        <span className="tag">{STATUS.audit}</span>
-        {children}
-      </p>
-    </div>
   );
 }
 
@@ -83,6 +61,7 @@ export function DataBy() {
 }
 
 export function AppFoot() {
+  const H = COPY.home;
   return (
     <footer className="foot">
       <div className="wrap">
@@ -90,8 +69,37 @@ export function AppFoot() {
           <DataBy /> ·{" "}
           <a href={STATUS.repoUrl} rel="noopener noreferrer">
             {COPY.footerRepo}
+          </a>{" "}
+          · {COPY.footerOpenSource}, {COPY.footerLicense} {STATUS.license} · {STATUS.audit}
+        </p>
+        <p>
+          {COPY.footerProgram} ({STATUS.network}):{" "}
+          <a className="mono" href={explorerAddress(STATUS.programId)} rel="noopener noreferrer">
+            {STATUS.programId}
           </a>
         </p>
+        <p>
+          {COPY.footerTeam} {STATUS.team} · {COPY.footerContact}{" "}
+          <a href={STATUS.contact.url} rel="noopener noreferrer">
+            {STATUS.contact.handle}
+          </a>
+        </p>
+        {(STATUS.apkUrl || STATUS.videoUrl) && (
+          <p>
+            {H.earlier}{" "}
+            {STATUS.apkUrl && (
+              <a href={STATUS.apkUrl} rel="noopener noreferrer">
+                {H.androidApp}
+              </a>
+            )}
+            {STATUS.apkUrl && STATUS.videoUrl && " · "}
+            {STATUS.videoUrl && (
+              <a href={STATUS.videoUrl} rel="noopener noreferrer">
+                {H.video}
+              </a>
+            )}
+          </p>
+        )}
       </div>
     </footer>
   );

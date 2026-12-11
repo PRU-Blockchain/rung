@@ -1,8 +1,8 @@
 "use client";
 
-// /buy: connect a browser wallet, paste a token, see its ladder (GET /api/ladder), sign once, watch
-// the levels and read the receipt. The buy itself is the client library's `buy()`
-// (@rung/client/web), loaded when the user presses Buy.
+// The buy card's state: connect a browser wallet, paste a token, see its ladder (GET /api/ladder),
+// sign once, watch the levels and read the receipt. The buy itself is the client library's `buy()`
+// (@rung/client/web), loaded when the user presses Buy. What the card looks like is app/buy/buy-card.tsx.
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
@@ -17,41 +17,29 @@ import {
   type Live,
   type Parsed,
   type Receipt,
-  barHeights,
   capFieldText,
-  capNotes,
   capRequest,
-  dataLine,
-  isDone,
   isRunning,
-  kindSentence,
   testRungsFrom,
   withTestRungs,
   nextLive,
-  paidLine,
   parseAmount,
   parseCapPercent,
   parseMint,
   parseTip,
-  pctText,
   receipt,
-  rungSourceText,
-  levelOpenedLine,
   solText,
-  splitWarnings,
-  statusText,
   suggestionKey,
   suggestionOf,
-  stepStates,
   tipRanges,
-  tokensText,
-  utcClock,
-  venueText,
 } from "@/lib/app-logic";
-import { type InjectedWallet, type WalletName, WALLET_LABEL, connectWallet, findWallet, installedWallets, offWallet, shortAddress } from "@/lib/wallet";
+import { atLeastTokens } from "@/lib/min-tokens";
+import { type InjectedWallet, type WalletName, connectWallet, findWallet, installedWallets, offWallet } from "@/lib/wallet";
 
-import { ErrorBox, Field, MintInput } from "../app-parts";
-import { AppHead, DataBy, NetworkTag } from "../app-shell";
+import { ErrorBox } from "../app-parts";
+import { NetworkTag } from "../app-shell";
+import { BuyCard, type LadderState } from "./buy-card";
+import { LadderSteps } from "./ladder-steps";
 
 const B = APP.buy;
 // v2: the cap is kept only when the user chose it (else the page follows the suggested cap).
@@ -71,18 +59,17 @@ export default function BuyApp() {
     return () => ctl.abort();
   }, [attempt]);
 
-  const network = config.status === "ok" ? config.data.network : null;
+  if (config.status === "ok") return <BuyForm config={config.data} />;
   return (
-    <>
-      <AppHead>
-        <NetworkTag network={network} />
-      </AppHead>
-      {config.status === "loading" && (
-        <p className="tool-note" role="status">
-          {APP.configLoading}
-        </p>
-      )}
-      {config.status === "error" && (
+    <CardShell>
+      {config.status === "loading" ? (
+        <>
+          <LadderSteps mode="loading" />
+          <p className="ladder-msg" role="status">
+            {APP.configLoading}
+          </p>
+        </>
+      ) : (
         <ErrorBox
           failure={config.failure}
           onRetry={() => {
@@ -91,8 +78,27 @@ export default function BuyApp() {
           }}
         />
       )}
-      {config.status === "ok" && <BuyForm config={config.data} />}
-    </>
+    </CardShell>
+  );
+}
+
+/** The card's frame while the server's settings load (same size and place as the card, so nothing jumps). */
+export function CardShell({ children }: { children: ReactNode }) {
+  return (
+    <section className="swap is-shell" aria-labelledby="buy-h">
+      <div className="swap-head">
+        <h2 id="buy-h">{B.buyButton}</h2>
+        <NetworkTag network={null} />
+      </div>
+      <div className="swap-box skeleton" aria-hidden="true" />
+      <div className="swap-box skeleton tall" aria-hidden="true" />
+      <div className="ladder">{children}</div>
+      <div className="swap-cta">
+        <button type="button" className="btn primary big" disabled>
+          {B.card.connectWallet}
+        </button>
+      </div>
+    </section>
   );
 }
 
@@ -104,14 +110,9 @@ interface Connected {
   address: string;
 }
 
-type LadderState =
-  | { status: "idle" }
-  | { status: "loading"; key: string; previous?: LadderResult }
-  | { status: "ok"; key: string; data: LadderResult; at: number }
-  | { status: "error"; key: string; failure: ApiFailure };
-
 interface Snapshot {
   rungsBps: [number, number, number];
+  capBps: number;
   network: ServiceConfig["network"];
 }
 
@@ -151,6 +152,8 @@ function BuyForm({ config }: { config: ServiceConfig }) {
 
   const [live, setLive] = useState<Live>(IDLE);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
+  /** The quote the signed buy carries (onMarket), for its "at least" line. */
+  const [signedSeen, setSignedSeen] = useState<bigint | null>(null);
   const [logs, setLogs] = useState<string[]>([]);
   const [walletLine, setWalletLine] = useState<string | null>(null);
   const [paid, setPaid] = useState<Receipt | null>(null);
@@ -168,7 +171,6 @@ function BuyForm({ config }: { config: ServiceConfig }) {
   const request = sKey ? capRequest(capOwn, userCapBps) : null;
   // "auto": no `cap` parameter (the server applies its suggestion).
   const key = sKey && request ? `${sKey}|${request.cap ?? "auto"}` : null;
-  const notes = capNotes(capOwn, userCapBps, suggestedBps);
 
   // Which wallets the browser has (extensions inject after the page starts, so look again shortly after).
   useEffect(() => {
@@ -270,7 +272,8 @@ function BuyForm({ config }: { config: ServiceConfig }) {
     const amountLamports = BigInt(L.amountLamports);
     const tipLamports = mainnet && jito.kind === "ok" ? jito.value : undefined;
     const relayerTipLamports = mainnet && relayer.kind === "ok" ? relayer.value : undefined;
-    setSnapshot({ rungsBps: L.rungsBps, network: config.network });
+    setSnapshot({ rungsBps: L.rungsBps, capBps: L.capBps, network: config.network });
+    setSignedSeen(null);
     setLive({ phase: "building", open: 0 });
     setLogs([]);
     setWalletLine(null);
@@ -299,6 +302,7 @@ function BuyForm({ config }: { config: ServiceConfig }) {
           onWalletChange: (r: SignReport) => setWalletLine(walletChangeText(r)),
           onMarket: (m) => {
             seenTokens = m.seen.expectedTokens;
+            setSignedSeen(m.seen.expectedTokens);
           },
         },
       );
@@ -335,176 +339,54 @@ function BuyForm({ config }: { config: ServiceConfig }) {
   const amountError = touched.amount && amount.kind === "error" ? amount.message : null;
 
   return (
-    <div className="buy-grid">
-      <section className="card form-card">
-        <div className="field" role="group" aria-labelledby="wallet-h">
-          <h2 id="wallet-h" className="field-label">
-            {B.walletHeading}
-          </h2>
-          {wallet ? (
-            <div className="wallet-row">
-              <span>
-                {B.connectedAs} {WALLET_LABEL[wallet.name]} <span className="mono">{shortAddress(wallet.address)}</span>
-              </span>
-              <button type="button" className="link-btn" onClick={disconnect} disabled={running}>
-                {B.disconnect}
-              </button>
-            </div>
-          ) : (
-            <div className="wallet-row">
-              {(["phantom", "solflare"] as const).map((n) => (
-                <button key={n} type="button" className="btn" onClick={() => connect(n)} disabled={walletBusy !== null}>
-                  {walletBusy === n ? B.connecting : n === "phantom" ? B.connectPhantom : B.connectSolflare}
-                </button>
-              ))}
-            </div>
-          )}
-          {!wallet && available !== null && available.length === 0 && <p className="field-help">{B.noWallet}</p>}
-          {walletMsg && (
-            <p className="field-help" role="alert">
-              {walletMsg}
-            </p>
-          )}
-          {wallet && !mainnet && <p className="field-help">{B.walletNetworkHint("devnet")}</p>}
-        </div>
-
-        <Field label={APP.tokenLabel} id="mint" error={mintError} help={APP.tokenHelp}>
-          <MintInput
-            id="mint"
-            value={mintText}
-            onChange={setMintText}
-            onBlur={() => setTouched((t) => ({ ...t, mint: true }))}
-            invalid={Boolean(mintError)}
-            disabled={running}
-          />
-        </Field>
-
-        <div className="two">
-          <Field label={B.amountLabel} id="amount" error={amountError} help={mainnet ? `${B.realSolNote} ${B.amountMax(solText(maxAmount))}` : B.amountMax(solText(maxAmount))}>
-            <input
-              id="amount"
-              className="input num"
-              inputMode="decimal"
-              autoComplete="off"
-              placeholder="0.01"
-              value={amountText}
-              onChange={(e) => setAmountText(e.target.value)}
-              onBlur={() => setTouched((t) => ({ ...t, amount: true }))}
-              aria-invalid={Boolean(amountError)}
-              aria-describedby="amount-help"
-              disabled={running}
-            />
-          </Field>
-          <Field label={B.capLabel} id="cap" error={cap.kind === "error" ? cap.message : null} help={B.capHelp}>
-            <div className="suffix">
-              <input
-                id="cap"
-                className="input num"
-                inputMode="decimal"
-                autoComplete="off"
-                value={capFieldText(capOwn, capText, suggestedBps)}
-                onChange={(e) => {
-                  setCapText(e.target.value);
-                  setCapOwn(e.target.value.trim() !== "");
-                }}
-                aria-invalid={cap.kind === "error"}
-                aria-describedby={notes.warning ? "cap-help cap-warn" : "cap-help"}
-                disabled={running}
-              />
-              <span aria-hidden="true">%</span>
-            </div>
-            {notes.suggested && (
-              <p className="cap-suggest">
-                <span>
-                  {notes.suggested}
-                  {notes.why && <span className="cap-why"> {notes.why}</span>}
-                </span>
-                {notes.useSuggested && (
-                  <button
-                    type="button"
-                    className="link-btn"
-                    onClick={() => {
-                      setCapOwn(false);
-                      setCapText("");
-                    }}
-                    disabled={running}
-                  >
-                    {B.useSuggested}
-                  </button>
-                )}
-              </p>
-            )}
-            {notes.warning && (
-              <p id="cap-warn" className="field-warn">
-                {notes.warning}
-              </p>
-            )}
-          </Field>
-        </div>
-
-        <details className="fold slim">
-          <summary>{B.advanced}</summary>
-          <div className="fold-body">
-            {!mainnet && <p className="field-help">{B.tipsDevnet}</p>}
-            <div className="two">
-              <TipField id="jito" label={B.jitoTip} help={B.jitoTipHelp} value={jitoText} onChange={setJitoText} parsed={jito} disabled={!mainnet || running} />
-              <TipField id="relayer" label={B.relayerTip} help={B.relayerTipHelp} value={relayerText} onChange={setRelayerText} parsed={relayer} disabled={!mainnet || running} />
-            </div>
-          </div>
-        </details>
-      </section>
-
-      <LadderCard
-        state={key ? ladder : { status: "idle" }}
-        live={live}
-        liveRungs={snapshot?.rungsBps ?? null}
-        onRefresh={() => setRefresh((n) => n + 1)}
-        busy={running}
-      />
-
-      <section className="card action-card" aria-labelledby="action-h">
-        <h2 id="action-h" className="sr-only">
-          {B.buyButton}
-        </h2>
-        <div className="buy-row">
-          <button type="button" className="btn primary buy-btn" onClick={startBuy} disabled={!canBuy} aria-describedby="buy-hint">
-            {B.buyButton}
-          </button>
-        </div>
-        <p id="buy-hint" className="field-help">
-          {buyNote ?? B.buyHint}
-        </p>
-        {running && (
-          <div className="cancel-row">
-            <button type="button" className="btn" onClick={cancel} disabled={cancelAsked} aria-describedby="cancel-note">
-              {B.cancel}
-            </button>
-            <p id="cancel-note" className="field-help">
-              {B.cancelNote}
-            </p>
-          </div>
-        )}
-
-        {live.phase !== "idle" && snapshot && (
-          <LiveStatus live={live} rungsBps={snapshot.rungsBps} walletLine={walletLine} receiptData={paid} network={snapshot.network} />
-        )}
-
-        <ul className="facts">
-          {B.facts.map((f) => (
-            <li key={f}>{f}</li>
-          ))}
-        </ul>
-
-        {live.phase !== "idle" && (
-          <details className="fold slim">
-            <summary>{B.logHeading}</summary>
-            <div className="fold-body">
-              {logs.length === 0 ? <p className="field-help">{B.logEmpty}</p> : <pre className="log">{logs.join("\n")}</pre>}
-            </div>
-          </details>
-        )}
-      </section>
-    </div>
+    <BuyCard
+      network={config.network}
+      buyEnabled={config.buyEnabled}
+      maxAmountLamports={maxAmount}
+      mintText={mintText}
+      onMintText={setMintText}
+      onMintBlur={() => setTouched((t) => ({ ...t, mint: true }))}
+      mintError={mintError}
+      amountText={amountText}
+      onAmountText={setAmountText}
+      onAmountBlur={() => setTouched((t) => ({ ...t, amount: true }))}
+      amountError={amountError}
+      wallet={wallet ? { name: wallet.name, address: wallet.address } : null}
+      walletBusy={walletBusy}
+      walletMsg={walletMsg}
+      available={available}
+      onConnect={connect}
+      onDisconnect={disconnect}
+      hasInputs={sKey !== null}
+      ladder={key ? ladder : { status: "idle" }}
+      onRefresh={() => setRefresh((n) => n + 1)}
+      cap={{
+        own: capOwn,
+        fieldText: capFieldText(capOwn, capText, suggestedBps),
+        parsed: cap,
+        suggestedBps,
+        onText: (v) => {
+          setCapText(v);
+          setCapOwn(v.trim() !== "");
+        },
+        onReset: () => {
+          setCapOwn(false);
+          setCapText("");
+        },
+      }}
+      tips={{ jitoText, relayerText, onJito: setJitoText, onRelayer: setRelayerText, jito, relayer }}
+      live={live}
+      liveRungs={snapshot?.rungsBps ?? null}
+      signedAtLeast={snapshot && signedSeen !== null ? atLeastTokens(signedSeen, snapshot.capBps) : null}
+      walletLine={walletLine}
+      receipt={paid}
+      logs={logs}
+      cancelAsked={cancelAsked}
+      canBuy={canBuy}
+      buyNote={buyNote}
+      onBuy={startBuy}
+      onCancel={cancel}
+    />
   );
 }
 
@@ -513,185 +395,4 @@ function walletChangeText(r: SignReport): string {
   if (!v.accepted) return B.walletChangeRefused(v.reason);
   if (v.changed) return B.walletChanged(solText(v.priorityFeeLamportsBefore), solText(v.priorityFeeLamportsAfter));
   return "";
-}
-
-function TipField(p: { id: string; label: string; help: string; value: string; onChange: (v: string) => void; parsed: Parsed<bigint>; disabled: boolean }) {
-  const error = !p.disabled && p.parsed.kind === "error" ? p.parsed.message : null;
-  return (
-    <Field label={p.label} id={p.id} error={error} help={p.help}>
-      <input
-        id={p.id}
-        className="input num"
-        inputMode="numeric"
-        autoComplete="off"
-        value={p.value}
-        onChange={(e) => p.onChange(e.target.value)}
-        aria-invalid={Boolean(error)}
-        aria-describedby={`${p.id}-help`}
-        disabled={p.disabled}
-      />
-    </Field>
-  );
-}
-
-// --- the ladder card ---------------------------------------------------------------------------------
-
-function LadderCard(p: { state: LadderState; live: Live; liveRungs: [number, number, number] | null; onRefresh: () => void; busy: boolean }) {
-  const s = p.state;
-  const data = s.status === "ok" ? s.data : s.status === "loading" ? s.previous : undefined;
-  return (
-    <section className="card ladder-card" aria-labelledby="ladder-h" aria-busy={s.status === "loading"}>
-      <div className="card-head">
-        <h2 id="ladder-h">{B.ladderHeading}</h2>
-        {s.status === "ok" && (
-          <button type="button" className="link-btn" onClick={p.onRefresh} disabled={p.busy}>
-            {B.ladderRefresh}
-          </button>
-        )}
-      </div>
-
-      <p className="ladder-intro">{B.ladderIntro}</p>
-      {s.status === "idle" && <p className="tool-note">{B.ladderEmpty}</p>}
-      {s.status === "loading" && (
-        <p className="tool-note" role="status">
-          {B.ladderLoading}
-        </p>
-      )}
-      {s.status === "error" && <ErrorBox failure={s.failure} onRetry={p.onRefresh} />}
-
-      {data && s.status !== "error" && <LadderBody data={data} live={p.live} liveRungs={p.liveRungs} stale={s.status === "loading"} at={s.status === "ok" ? s.at : null} />}
-    </section>
-  );
-}
-
-function LadderBody({ data, live, liveRungs, stale, at }: { data: LadderResult; live: Live; liveRungs: [number, number, number] | null; stale: boolean; at: number | null }) {
-  const heights = barHeights(data.rungsBps, data.capBps);
-  // While a buy runs (or after it), the steps show its levels; they are the ladder it was built with.
-  const showLive = live.phase !== "idle" && liveRungs !== null && liveRungs.every((b, i) => b === data.rungsBps[i]);
-  const steps = showLive ? stepStates(live) : null;
-  const { strong, calm } = splitWarnings(data.warnings);
-  return (
-    <div className={stale ? "is-stale" : undefined}>
-      <p className="kind">{kindSentence(data.kind)}</p>
-      {"testRungs" in data && <p className="tool-note" role="status">{B.testRungsNote}</p>}
-      {strong.map((w) => (
-        <p key={w} className="warn-strong">
-          {w}
-        </p>
-      ))}
-
-      <ol className="steps" aria-label={B.ladderHeading}>
-        {data.perRung.map((r, i) => (
-          <li key={r.rung} className={steps ? `step-${steps[i]}` : undefined}>
-            <div className="bar-box" aria-hidden="true">
-              <div className="bar" style={{ height: `${Math.round(heights[i] * 100)}%` }} />
-            </div>
-            <p className="step-top">
-              <span className="step-n">{B.rung(r.rung)}</span>
-              <b className="step-v">{pctText(r.bps)}</b>
-              {steps && <span className="step-state">{B.steps[steps[i]]}</span>}
-            </p>
-            <p className="step-src">
-              {rungSourceText(r)}
-              {r.cappedByUser && <span className="capped">. {B.cappedByUser}</span>}
-            </p>
-          </li>
-        ))}
-      </ol>
-      <p className="cap-line">{B.levelBasis}</p>
-      <p className="cap-line strong">{B.capLine(pctText(data.capBps))}</p>
-      <details className="fold slim fit">
-        <summary>{B.fitHeading}</summary>
-        <div className="fold-body">
-          <p className="fit-example">{B.fitExample}</p>
-        </div>
-      </details>
-
-      <dl className="facts-dl">
-        {data.quote.expectedTokens !== null && (
-          <div>
-            <dt>{B.livePrice}</dt>
-            <dd>
-              {B.quoteLine(solText(data.amountLamports), tokensText(data.quote.expectedTokens))} {venueText(data.venue)}.
-            </dd>
-          </div>
-        )}
-        <div>
-          <dt>{B.tradeHistory}</dt>
-          <dd>
-            {dataLine(data.data)} <DataBy />
-          </dd>
-        </div>
-      </dl>
-
-      {(calm.length > 0 || data.impact.aboveNoticeLine) && (
-        <ul className="calm">
-          {calm.map((w) => (
-            <li key={w}>
-              {w}
-              {w === B.warnings["history-unavailable"] && data.data.error && <span className="mono"> ({data.data.error})</span>}
-            </li>
-          ))}
-          {data.impact.aboveNoticeLine && <li>{B.impactLine}</li>}
-        </ul>
-      )}
-      {at !== null && <p className="field-help">{B.ladderReadAt(utcClock(at))}</p>}
-    </div>
-  );
-}
-
-// --- live status and receipt ------------------------------------------------------------------------
-
-function LiveStatus({ live, rungsBps, walletLine, receiptData, network }: { live: Live; rungsBps: [number, number, number]; walletLine: string | null; receiptData: Receipt | null; network: ServiceConfig["network"] }) {
-  const done = isDone(live);
-  return (
-    <div className={`status status-${live.phase}`}>
-      <h3>{done ? B.receiptHeading : B.statusHeading}</h3>
-      <p className="status-line" role="status" aria-live="polite">
-        {statusText(live, rungsBps)}
-      </p>
-      {live.phase === "wallet" && <p className="field-help">{B.walletHint}</p>}
-      {levelOpenedLine(live, rungsBps) && <p className="field-help">{levelOpenedLine(live, rungsBps)}</p>}
-      {walletLine && <p className="field-help">{walletLine}</p>}
-
-      {live.phase === "filled" && receiptData && (
-        <dl className="receipt">
-          {receiptData.level && <Row k={B.rBoughtOn} v={receiptData.level} />}
-          {receiptData.tokens && <Row k={B.rTokens} v={receiptData.tokens} />}
-          {receiptData.vsSeen && <Row k={B.rVsSeen} v={receiptData.vsSeen} />}
-          {receiptData.spent && <Row k={B.rSpent} v={receiptData.spent} />}
-          {receiptData.tip && <Row k={B.rTip} v={receiptData.tip} />}
-          {receiptData.rest && <Row k={B.rRest} v={receiptData.rest} />}
-          {receiptData.total ? <Row k={B.rTotal} v={receiptData.total} strong /> : <p className="field-help">{B.rTotalUnknown}</p>}
-          {receiptData.txUrl && (
-            <Row
-              k={B.rTx}
-              v={
-                <a href={receiptData.txUrl} rel="noopener noreferrer" target="_blank">
-                  {APP.explorer} ({network})
-                </a>
-              }
-            />
-          )}
-        </dl>
-      )}
-
-      {(live.phase === "not-bought" || live.phase === "cancelled") && (
-        <dl className="receipt">
-          {live.slowApproval && <p className="tool-note" role="status">{B.slowApproval}</p>}
-          {live.reason && <Row k={B.rWhy} v={live.reason} />}
-          {!live.refused && <p className="paid-line">{paidLine(live)}</p>}
-        </dl>
-      )}
-    </div>
-  );
-}
-
-function Row({ k, v, strong }: { k: string; v: ReactNode; strong?: boolean }) {
-  return (
-    <div className={strong ? "strong" : undefined}>
-      <dt>{k}</dt>
-      <dd>{v}</dd>
-    </div>
-  );
 }
