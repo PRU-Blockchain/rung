@@ -4,6 +4,7 @@ import { APP } from "@/lib/app-copy";
 
 import { AppFoot, AppNav } from "../app-shell";
 import BuyApp from "./buy-app";
+import StairsBackdrop from "../stairs-backdrop";
 
 // The buy card on its own (the README and posts link to rungbot.xyz/buy); the home page shows the same card.
 export const metadata: Metadata = {
@@ -18,6 +19,7 @@ export default function BuyPage() {
       <AppNav current="buy" />
       <main>
         <section className="stage">
+          <StairsBackdrop />
           <div className="wrap">
             <h1 className="stage-claim">{APP.headline}</h1>
             <div className="stage-card">

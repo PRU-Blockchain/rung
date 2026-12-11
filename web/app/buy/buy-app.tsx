@@ -357,6 +357,8 @@ function BuyForm({ config }: { config: ServiceConfig }) {
       available={available}
       onConnect={connect}
       onDisconnect={disconnect}
+      detectWallets={installedWallets}
+      onDetected={setAvailable}
       hasInputs={sKey !== null}
       ladder={key ? ladder : { status: "idle" }}
       onRefresh={() => setRefresh((n) => n + 1)}
