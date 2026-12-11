@@ -15,6 +15,7 @@ import {
   TOKEN_PROGRAM_ID,
   VENUES,
   Reader,
+  associatedTokenAddress,
   base58Encode,
   base64Encode,
   computeUnitLimitIx,
@@ -78,6 +79,40 @@ export const BLOCKHASH = new PublicKey(new Uint8Array(32).fill(7)).toBase58();
 export const START = 1_000n;
 /** The Lighthouse program: the guard instructions a wallet (Solflare) can append to a transaction. */
 export const LIGHTHOUSE_PROGRAM = new PublicKey("L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95");
+/** The user's token account for the mint: what Solflare's token guard reads. */
+export const USER_ATA = associatedTokenAddress(USER.publicKey, MINT, TOKEN_PROGRAM_ID);
+
+/**
+ * The data of Solflare's two Lighthouse guards, copied from a refused mainnet transaction (11 Dec 2026). A:
+ * AssertAccountInfoMulti on the user's wallet (Lamports >= 6297083, KnownOwner == System, DataLength == 0). B:
+ * AssertTokenAccountMulti on the user's token account (TokenAccountOwnerIsDerived, Amount >= 259031006482 (75% of the 345374675309 the buy expected, rounded up),
+ * Delegate == None, DelegatedAmount == 0, Owner == <32 bytes>, CloseAuthority == None).
+ */
+export const REAL_GUARD_A = [6, 5, 3, 0, 251, 21, 96, 0, 0, 0, 0, 0, 4, 3, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+export const realGuardB = (owner: PublicKey) => [10, 5, 6, 8, 2, 18, 125, 115, 79, 60, 0, 0, 0, 4, 3, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, ...owner.toBytes(), 0, 7, 0, 0];
+
+/** Solflare's two guards in the layout of `REAL_GUARD_A` and `realGuardB`, with the floors given. Each reads one account, read-only. */
+export function solflareGuards(o: { wallet?: PublicKey; tokenAccount?: PublicKey; owner?: PublicKey; minLamports?: bigint; minTokens: bigint }): TransactionInstruction[] {
+  const wallet = o.wallet ?? USER.publicKey;
+  const a = concat(u8(6), u8(5), u8(3), u8(0), u64(o.minLamports ?? 6_297_083n), u8(4), u8(3), u8(0), u8(0), u8(1), u64(0n), u8(0));
+  const b = concat(u8(10), u8(5), u8(6), u8(8), u8(2), u64(o.minTokens), u8(4), u8(3), u8(0), u8(0), u8(6), u64(0n), u8(0), u8(1), (o.owner ?? wallet).toBytes(), u8(0), u8(7), u8(0), u8(0));
+  return [guardIx(a, wallet), guardIx(b, o.tokenAccount ?? USER_ATA)];
+}
+/** One Lighthouse instruction reading `account` (read-only, not a signer). */
+export const guardIx = (data: Uint8Array | number[], account?: PublicKey, flags: { isSigner?: boolean; isWritable?: boolean } = {}) =>
+  new TransactionInstruction({
+    programId: LIGHTHOUSE_PROGRAM,
+    keys: account ? [{ pubkey: account, isSigner: flags.isSigner ?? false, isWritable: flags.isWritable ?? false }] : [],
+    data: Buffer.from(Uint8Array.from(data)),
+  });
+/** The Amount floor of a token guard (AssertTokenAccountMulti, the layout above), or undefined: what the fake chain enforces. */
+function tokenFloorOf(ix: TransactionInstruction): bigint | undefined {
+  const d = Uint8Array.from(ix.data);
+  if (!ix.programId.equals(LIGHTHOUSE_PROGRAM) || d[0] !== 10 || d[3] !== 8 || d[4] !== 2 || d[13] !== 4) return undefined;
+  let n = 0n;
+  for (let i = 12; i >= 5; i--) n = (n << 8n) | BigInt(d[i]);
+  return n;
+}
 
 export const isIx = (i: TransactionInstruction, disc: readonly number[]) =>
   i.programId.equals(RUNG_PROGRAM_ID) && toHex(i.data.subarray(0, 8)) === toHex(Uint8Array.from(disc));
@@ -179,6 +214,7 @@ export interface WorldOpts {
 }
 
 export type FakeRecord = ReferenceRecord & { refKey: string };
+export type WalletKind = "honest" | "alter" | "unsigned" | "reprice" | "overprice" | "lighthouse" | "lighthouse-tight" | "lighthouse-memory";
 
 export class World {
   slot = START;
@@ -308,6 +344,17 @@ export class World {
     const minOut = directMinTokensOut(a, ref, rung);
     const tokens = venueTokens(this.priceAt(this.slot));
     if (tokens < minOut) return false;
+    // A wallet's token guard (Lighthouse, after buy_direct): the user's token account starts empty here, so it must
+    // receive at least the floor or the whole transaction fails. The error code is not Lighthouse's real one; the
+    // sender reads only which program failed.
+    const guardAt = buy.instructions.findIndex((i) => (tokenFloorOf(i) ?? 0n) > tokens);
+    if (guardAt >= 0) {
+      const l = LIGHTHOUSE_PROGRAM.toBase58();
+      const id = RUNG_PROGRAM_ID.toBase58();
+      const logs = [`Program ${id} invoke [1]`, `Program ${id} success`, `Program ${l} invoke [1]`, "Program log: assertion failed", `Program ${l} failed: custom program error: 0x1771`];
+      this.landed.set(sigOf(buy), { slot: this.slot, visibleAt: this.slot + BigInt(this.o.fillVisibleDelay ?? 0), logs, err: { InstructionError: [guardAt, { Custom: 6001 }] } });
+      return true;
+    }
     if (level !== undefined && rec) rec.level = level;
     const logs = fillLogs(a, tokens, rung, minOut, usable ? rec.slot : 0n, this.slot);
     if (this.o.forkDropAfter !== undefined && !this.forked) {
@@ -423,7 +470,7 @@ export class World {
    * 0.000025 SOL network fee) and signs its own version; "overprice": the same at 1,000,000
    * (200,000 lamports of priority fee). `approvalSlots`: slots that pass while the user approves.
    */
-  signer(kind: "honest" | "alter" | "unsigned" | "reprice" | "overprice" | "lighthouse" = "honest", approvalSlots = 0, onReturn?: (tx: Transaction) => void): Signer {
+  signer(kind: WalletKind = "honest", approvalSlots = 0, onReturn?: (tx: Transaction) => void): Signer {
     return {
       publicKey: USER.publicKey,
       signTransaction: async (tx: Transaction) => {
@@ -441,12 +488,17 @@ export class World {
           onReturn?.(out);
           return out;
         }
-        if (kind === "alter" || kind === "lighthouse") {
-          // "lighthouse": Solflare's own guard, two Lighthouse instructions appended after ours (seen on mainnet, 11 Dec 2026).
+        if (kind === "alter" || kind === "lighthouse" || kind === "lighthouse-tight" || kind === "lighthouse-memory") {
+          // "lighthouse": Solflare's own guards, two Lighthouse assertions appended after ours (seen on mainnet, 11 Dec
+          // 2026), its token floor 75% of what the buy returns at the price when it signs (as Solflare simulates it).
+          // "lighthouse-tight": the same with a floor of 99.9%. "lighthouse-memory": a Lighthouse MemoryWrite instead.
+          const quote = venueTokens(this.priceAt(this.slot));
           const extra =
             kind === "alter"
               ? [SystemProgram.transfer({ fromPubkey: USER.publicKey, toPubkey: Keypair.generate().publicKey, lamports: 1 })]
-              : [1, 2].map((n) => new TransactionInstruction({ programId: LIGHTHOUSE_PROGRAM, keys: [{ pubkey: USER.publicKey, isSigner: false, isWritable: false }], data: Buffer.from([n, 0, 0]) }));
+              : kind === "lighthouse-memory"
+                ? [guardIx([0, 0, 0, 0], USER.publicKey)]
+                : solflareGuards({ minTokens: kind === "lighthouse" ? (quote * 75n) / 100n : (quote * 999n) / 1_000n });
           const other = new Transaction({ feePayer: USER.publicKey, recentBlockhash: tx.recentBlockhash }).add(...tx.instructions, ...extra);
           other.sign(USER);
           onReturn?.(other);

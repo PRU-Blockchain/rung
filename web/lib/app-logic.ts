@@ -315,6 +315,8 @@ export interface Live {
   error?: boolean;
   /** The buy landed and failed: its network fee was paid. */
   landedFailed?: boolean;
+  /** It failed in the wallet's own safety check (Lighthouse), not in the buy. */
+  guardFailed?: boolean;
   /** Not bought because the wallet approval used up the buy's lifetime. */
   slowApproval?: boolean;
   /** What the running buy does now (`BuyState` "progress"): submitting, or waiting because of the price, or its landing seen. */
@@ -323,8 +325,10 @@ export interface Live {
   noRaise?: boolean;
   /** The user pressed Cancel (`askCancel`). */
   cancelAsked?: boolean;
-  /** The run stopped with an error after the buy was out: it may still land. */
+  /** The run stopped with an error after the buy was submitted: it may still land. */
   lostTrack?: boolean;
+  /** The buy itself was handed to the network at least once (`BuyState` "submitted"): it may fill even if the run stops. */
+  submitted?: boolean;
   /** The wallet signed but returned another transaction than the one built (refused by the check, nothing sent). */
   walletTxRefused?: boolean;
   /** That other transaction only added the wallet's own Lighthouse guard instructions. */
@@ -339,7 +343,7 @@ export interface Live {
 
 /** As `BuyProgress` in @rung/client/web (client/src/web/buy.ts). */
 export type BuyProgress = "trying" | "above-open" | "above-levels" | "above-cap" | "landing";
-export type EndWhy = "above-open" | "above-levels" | "above-cap" | "raise-not-landed" | "network-refused" | "expired";
+export type EndWhy = "above-open" | "above-levels" | "above-cap" | "raise-not-landed" | "network-refused" | "simulation-refused" | "expired";
 
 export const IDLE: Live = { phase: "idle", open: 0 };
 
@@ -350,10 +354,12 @@ export const askCancel = (l: Live): Live => (isRunning(l) ? { ...l, cancelAsked:
 export const LIGHTHOUSE_PROGRAM = "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95";
 
 /**
- * True when a refusal of the wallet's transaction (`checkWalletSignedBuy`) is only extra instructions, all of the
- * Lighthouse program, besides the ones built: the wallet added its own safety checks.
+ * True when a refusal of the wallet's transaction (`checkWalletSignedBuy`) is about the wallet's own safety checks:
+ * a guard rule refused them ("wallet guard: ..."), or (a run of before 11 Dec 2026) only extra instructions, all of
+ * the Lighthouse program, besides the ones built.
  */
 export function isWalletGuard(reason: string): boolean {
+  if (/\bwallet guard: /.test(reason)) return true;
   const m = /instructions besides ComputeBudget where \d+ were built: returned \[([^\]]*)\], built \[([^\]]*)\]/.exec(reason);
   if (!m) return false;
   const left = m[1].split(",").map((x) => x.trim()).filter(Boolean);
@@ -372,7 +378,9 @@ export function endWhyOf(r?: Pick<DirectRunResult, "log">): EndWhy | undefined {
   const log = r?.log;
   if (!log) return undefined;
   const accepted = log.some((e) => e.action === "submit-buy" || e.action === "submit-bundle");
-  if (!accepted && log.some((e) => e.action === "transport-refused")) return "network-refused";
+  const refused = log.filter((e) => e.action === "transport-refused");
+  // Devnet's road simulates first and refuses what would fail ("simulation failed"): no block engine was involved.
+  if (!accepted && refused.length > 0) return refused.every((e) => /simulation failed/.test(e.reason)) ? "simulation-refused" : "network-refused";
   const last = log.filter((e) => e.action === "submit-buy" || e.action === "submit-bundle" || (e.action === "wait" && e.reason in WAIT_WHY)).at(-1);
   if (last?.action === "wait") return WAIT_WHY[last.reason];
   // The buy went out while a raise was handed out and the chain did not show it yet (sender: "the price needs level ...").
@@ -402,14 +410,37 @@ export function startLive(funds: ReturnType<typeof fundsCheck>): Live {
   return { phase: "building", open: 0, lowFunds: funds.kind === "maybe-short" || undefined };
 }
 
+/** The wallet's own safety checks on an accepted buy (`SignGuards` in @rung/client/web), as far as the card reads them. */
+export interface WalletGuardsSeen {
+  count: number;
+  /** The fewest tokens the wallet requires to arrive. */
+  minTokens?: bigint;
+  /** The fewest tokens the buy itself accepts at the max slippage. */
+  capFloorTokens?: bigint;
+}
+
+/** One line for the wallet's own safety checks: its token floor in tokens, and whether it is tighter than the max slippage. */
+export function walletGuardsLine(g: WalletGuardsSeen): string {
+  const B = APP.buy;
+  if (g.minTokens === undefined) return B.walletGuardsPlain;
+  const line = B.walletGuardsAdded(tokensText(g.minTokens));
+  return g.capFloorTokens !== undefined && g.minTokens > g.capFloorTokens ? `${line} ${B.walletGuardsTight}` : line;
+}
+
 /** The line under the status for what the wallet did to the transaction (null: nothing to say). */
 export function walletChangeText(r: {
-  verdict: { accepted: false; reason: string } | { accepted: true; changed: false } | { accepted: true; changed: true; priorityFeeLamportsBefore: bigint; priorityFeeLamportsAfter: bigint };
+  verdict:
+    | { accepted: false; reason: string }
+    | { accepted: true; changed: false }
+    | { accepted: true; changed: true; priorityFeeLamportsBefore: bigint; priorityFeeLamportsAfter: bigint; guards?: WalletGuardsSeen };
 }): string | null {
   const v = r.verdict;
   if (!v.accepted) return isWalletGuard(v.reason) ? null : APP.buy.walletChangeRefused;
-  if (v.changed) return APP.buy.walletChanged(solText(v.priorityFeeLamportsBefore), solText(v.priorityFeeLamportsAfter));
-  return null;
+  if (!v.changed) return null;
+  const fee = APP.buy.walletChanged(solText(v.priorityFeeLamportsBefore), solText(v.priorityFeeLamportsAfter));
+  if (!v.guards || v.guards.count === 0) return fee;
+  const guards = walletGuardsLine(v.guards);
+  return v.priorityFeeLamportsBefore === v.priorityFeeLamportsAfter ? guards : `${guards} ${fee}`;
 }
 
 export const isRunning = (l: Live) => l.phase === "building" || l.phase === "wallet" || l.phase === "sending";
@@ -426,6 +457,7 @@ export function slowApproval(r?: { signSlot?: bigint; walletReturnedSlot?: bigin
 }
 
 const landedFailed = (r?: Pick<DirectRunResult, "log">) => Boolean(r?.log?.some((e) => e.action === "landed-failed"));
+const guardFailed = (r?: Pick<DirectRunResult, "walletGuardFailed">) => Boolean(r?.walletGuardFailed);
 
 /** One state of `buy()` applied to the page's live state. */
 export function nextLive(prev: Live, s: BuyState): Live {
@@ -434,12 +466,16 @@ export function nextLive(prev: Live, s: BuyState): Live {
       // A Cancel pressed and the funds flag set by the page before the first state are kept.
       return { phase: "building", open: 0, cancelAsked: prev.cancelAsked, lowFunds: prev.lowFunds };
     case "waiting-for-wallet":
-      return { ...prev, phase: "wallet" };
+      // Never back to the wallet step once the buy loop runs.
+      return prev.phase === "sending" ? prev : { ...prev, phase: "wallet" };
+    case "submitted":
+      return { ...prev, submitted: true };
     case "sending":
       return { ...prev, phase: "sending", open: Math.max(prev.open, 1) };
     case "level-opened":
       // set_level(1) opens the second level, set_level(2) the third.
-      return { ...prev, phase: "sending", open: Math.min(3, Math.max(prev.open, s.level + 1)) };
+      // The price line was about the level before: cleared until the next one comes.
+      return { ...prev, phase: "sending", open: Math.min(3, Math.max(prev.open, s.level + 1)), now: undefined };
     case "progress":
       return isRunning(prev) ? { ...prev, now: s.now } : prev;
     case "no-raise":
@@ -456,16 +492,18 @@ export function nextLive(prev: Live, s: BuyState): Live {
         refused: s.refused,
         error: s.error,
         landedFailed: landedFailed(s.result),
+        guardFailed: guardFailed(s.result),
         slowApproval: slowApproval(s.result),
-        // An error once the buy is out ("sending"): it may still land.
-        lostTrack: Boolean(s.error) && prev.phase === "sending",
+        // An error once the buy was submitted: it may still land. Not before (review, 11 Dec 2026): a run that never
+        // handed the buy to the network has nothing out, whatever phase the card was in.
+        lostTrack: Boolean(s.error) && Boolean(prev.submitted),
         walletTxRefused: Boolean(s.refused) && s.reason.startsWith("the wallet's transaction is refused"),
         walletGuard: guard,
         endWhy: s.refused || s.error ? undefined : endWhyOf(s.result),
       };
     }
     case "cancelled":
-      return { ...prev, phase: "cancelled", reason: s.reason, landedFailed: landedFailed(s.result) };
+      return { ...prev, phase: "cancelled", reason: s.reason, landedFailed: landedFailed(s.result), guardFailed: guardFailed(s.result) };
     default:
       return prev;
   }
@@ -529,6 +567,7 @@ export function rungSourceText(r: { source?: string | null; horizonSlots: number
 /** The line for "not bought" / "cancelled": what was paid. */
 export function paidLine(l: Live): string {
   if (l.lostTrack) return APP.buy.noContactPaid;
+  if (l.guardFailed) return APP.buy.walletGuardFailed;
   return l.landedFailed ? APP.buy.landedFailed : APP.buy.nothingPaid;
 }
 
@@ -543,6 +582,7 @@ export function notBoughtWhy(l: Live, rungsBps: readonly number[]): string | nul
   let why: string;
   if (l.endWhy === "above-cap") why = B.notBoughtCap;
   else if (l.endWhy === "network-refused") why = B.notBoughtNetwork;
+  else if (l.endWhy === "simulation-refused") why = B.notBoughtSimulation;
   else if (l.endWhy === "raise-not-landed" && l.open >= 2) why = B.notBoughtRaise(l.open);
   else if ((l.endWhy === "above-levels" || l.endWhy === "above-open") && l.open < 3) why = B.notBoughtNoRaise(open, pctText(rungsBps[open - 1] ?? 0));
   else if (l.endWhy === "above-levels" || (l.endWhy === undefined && l.open >= 3)) why = B.notBoughtAllLevels(pctText(rungsBps[2] ?? 0));

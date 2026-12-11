@@ -16,9 +16,12 @@ import {
   TOKEN_2022_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
 } from "../constants";
+import { decodeBuyDirectData } from "../direct";
 import { type ComputeBudgetSettings, checkWalletSignedBuy, readComputeBudget } from "../directSender";
+import { LIGHTHOUSE, type WalletGuardSummary, summarizeWalletGuards } from "../lighthouse";
+import { minTokensAt } from "../quote";
 
-export const LIGHTHOUSE_PROGRAM_ID = "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95";
+export const LIGHTHOUSE_PROGRAM_ID = LIGHTHOUSE.programId.toBase58();
 
 const shortvecLen = (n: number) => (n < 0x80 ? 1 : n < 0x4000 ? 2 : 3);
 const hex = (b: Uint8Array) => Array.from(b, (x) => x.toString(16).padStart(2, "0")).join("");
@@ -67,6 +70,7 @@ export function nameInstruction(programId: PublicKey, data: Uint8Array): string 
     for (const [name, disc] of Object.entries(DIRECT_IX)) if (startsWith(data, disc as readonly number[])) return `Rung ${name}`;
     return "Rung (unknown instruction)";
   }
+  if (p === LIGHTHOUSE_PROGRAM_ID) return `Lighthouse (wallet guard) ${LIGHTHOUSE.instructions[data[0]] ?? `discriminator ${data[0]}`}`;
   return PROGRAM_NAMES.get(p) ?? "unknown program";
 }
 
@@ -151,7 +155,13 @@ const feeOfBudget = (b: Budget) => (b.problem ? undefined : priorityFeeLamports(
 export type SignVerdict =
   | { accepted: false; reason: string }
   | { accepted: true; changed: false }
-  | { accepted: true; changed: true; priorityFeeLamportsBefore: bigint; priorityFeeLamportsAfter: bigint };
+  | { accepted: true; changed: true; priorityFeeLamportsBefore: bigint; priorityFeeLamportsAfter: bigint; guards?: SignGuards };
+
+/** The wallet's own guards in an accepted transaction, with the buy's own floor to compare the token floor with. */
+export type SignGuards = WalletGuardSummary & {
+  /** The fewest tokens the buy itself accepts at the max slippage (`minTokensAt(expected_tokens_seen, cap_bps)`). */
+  capFloorTokens?: bigint;
+};
 
 export interface SignReport {
   /** The message came back byte for byte as built. */
@@ -176,7 +186,15 @@ export interface SignReport {
 }
 
 /** The report on what the wallet returned for the built buy. */
-export function signReport(input: { builtMessage: Uint8Array; builtSignerCount: number; signed: Transaction; user: PublicKey; maxPriorityFeeLamports?: bigint }): SignReport {
+export function signReport(input: {
+  builtMessage: Uint8Array;
+  builtSignerCount: number;
+  signed: Transaction;
+  user: PublicKey;
+  maxPriorityFeeLamports?: bigint;
+  /** The user's token account for the mint: a wallet guard's token floor is read from it. */
+  userTokenAccount?: PublicKey;
+}): SignReport {
   const { builtMessage, builtSignerCount, signed, user, maxPriorityFeeLamports } = input;
   const signedMessage = Uint8Array.from(signed.serializeMessage());
   const unchanged = signedMessage.length === builtMessage.length && signedMessage.every((x, i) => x === builtMessage[i]);
@@ -192,11 +210,19 @@ export function signReport(input: { builtMessage: Uint8Array; builtSignerCount: 
   const budgetBefore = readComputeBudget(transactionOfMessage(builtMessage).instructions);
   const budgetAfter = readComputeBudget(signed.instructions);
   const v = checkWalletSignedBuy({ builtMessage, returned: signed, user, maxPriorityFeeLamports });
-  const verdict: SignVerdict = !v.accepted
-    ? { accepted: false, reason: v.reason }
-    : v.changed
-      ? { accepted: true, changed: true, priorityFeeLamportsBefore: v.change.priorityFeeLamportsBefore, priorityFeeLamportsAfter: v.change.priorityFeeLamportsAfter }
-      : { accepted: true, changed: false };
+  let verdict: SignVerdict = { accepted: true, changed: false };
+  if (!v.accepted) verdict = { accepted: false, reason: v.reason };
+  else if (v.changed) {
+    verdict = { accepted: true, changed: true, priorityFeeLamportsBefore: v.change.priorityFeeLamportsBefore, priorityFeeLamportsAfter: v.change.priorityFeeLamportsAfter };
+    if (v.guards.length > 0) {
+      const guards: SignGuards = summarizeWalletGuards(v.guards, { wallet: user, tokenAccount: input.userTokenAccount });
+      const args = transactionOfMessage(builtMessage)
+        .instructions.map((i) => (i.programId.equals(RUNG_PROGRAM_ID) ? decodeBuyDirectData(Uint8Array.from(i.data)) : null))
+        .find((x) => x !== null);
+      if (args) guards.capFloorTokens = minTokensAt(args.expectedTokensSeen, args.capBps);
+      verdict.guards = guards;
+    }
+  }
   const report: SignReport = { unchanged, verifies, sizeBefore, sizeAfter, instructions: before.instructions, feePayer: before.feePayer, budgetBefore, budgetAfter, verdict };
   if (!unchanged) {
     const after = describeMessage(signedMessage);
@@ -241,7 +267,9 @@ export function formatReport(r: SignReport): string {
       !v.accepted
         ? `REFUSED: ${v.reason}`
         : v.changed
-          ? `ACCEPTED (only the fee settings changed; the wallet's transaction is the one that would be sent, priority fee ${v.priorityFeeLamportsBefore} -> ${v.priorityFeeLamportsAfter} lamports)`
+          ? v.guards
+            ? `ACCEPTED (the wallet added ${v.guards.count} guard instructions of its own${v.guards.minTokens !== undefined ? `, token floor ${v.guards.minTokens}` : ""}; the wallet's transaction is the one that would be sent, priority fee ${v.priorityFeeLamportsBefore} -> ${v.priorityFeeLamportsAfter} lamports)`
+            : `ACCEPTED (only the fee settings changed; the wallet's transaction is the one that would be sent, priority fee ${v.priorityFeeLamportsBefore} -> ${v.priorityFeeLamportsAfter} lamports)`
           : "ACCEPTED (byte-for-byte as built)"
     }`,
   );

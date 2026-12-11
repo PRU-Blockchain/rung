@@ -1,7 +1,9 @@
 // Each buy's run, kept in this browser so that real test buys leave data behind (QA, 11 Dec 2026). Pure: the page
 // (app/buy/buy-app.tsx) feeds a `RunRecorder` while the buy runs and hands the finished record to `saveRun` with its
 // localStorage. Newest first, at most 30. No secrets: no device key, no wallet address (it is cut from every text),
-// only the wallet's name. Tested in lib/run-log.test.ts.
+// only the wallet's name. A refused wallet transaction's message names the wallet as fee payer, so it is kept only
+// under `LAST_REFUSED_KEY` (the last one, to read what the wallet changed), never in the run list. Tested in
+// lib/run-log.test.ts.
 
 import type { DirectLogEntry, DirectRunResult } from "@rung/client";
 import type { BuyState } from "@rung/client/web";
@@ -36,6 +38,7 @@ export interface RunRecord {
   fill: { level: number; tokens: string; lamportsSpent: string; slot: string } | null;
   /** The lines the card shows under "Details". */
   logs: string[];
+  /** Only while the run is recorded: `saveRun` keeps it under `LAST_REFUSED_KEY` and leaves it out of the run list. */
   refusedMessageBase64?: string;
 }
 
@@ -145,9 +148,12 @@ export function saveRun(store: Store | null, rec: RunRecord): number {
       // Storage full or unavailable: nothing to keep.
     }
   }
+  // The refused message holds the wallet's address (its fee payer): not in the run list.
+  const listed: RunRecord = { ...rec };
+  delete listed.refusedMessageBase64;
   let list: RunRecord[];
   try {
-    list = appendRun(store.getItem(RUNS_KEY), rec);
+    list = appendRun(store.getItem(RUNS_KEY), listed);
   } catch {
     return 0;
   }

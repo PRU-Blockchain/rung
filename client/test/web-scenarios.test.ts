@@ -19,7 +19,7 @@ import { PASS_LAG_WAIT_MS, RUNG_PROGRAM_ID, TOKEN_PROGRAM_ID, base64Decode, base
 import { buy, type BuyHandle, type BuyState, type ServiceConfig } from "../src/web/index";
 import { APP } from "../../web/lib/app-copy.ts";
 import * as card from "../../web/lib/app-logic.ts";
-import { AMOUNT, BUYBACK, EXPECTED, MINT, RELAYER, RUNGS, SEEN_B, SEEN_Q, USER, World, up, type Res, type WorldOpts } from "./fake-world";
+import { AMOUNT, BUYBACK, EXPECTED, MINT, RELAYER, RUNGS, SEEN_B, SEEN_Q, USER, World, up, type Res, type WalletKind, type WorldOpts } from "./fake-world";
 
 const B = APP.buy;
 
@@ -86,7 +86,7 @@ interface Scenario {
   capBps?: number;
   /** Slots the wallet takes to approve. */
   approvalSlots?: number;
-  wallet?: "honest" | "rejects" | "other-account" | "lighthouse";
+  wallet?: "honest" | "rejects" | "other-account" | "lighthouse" | "lighthouse-tight" | "lighthouse-memory";
   /** The balance read before the buy (the page's funds check, \`fundsCheck\`); absent: not read. */
   balance?: bigint;
   /** Press Cancel when this returns true (checked at every slot and while the wallet is open). */
@@ -136,7 +136,7 @@ async function drive(s: Scenario): Promise<Run> {
     live = card.askCancel(live);
     show("cancel pressed");
   };
-  const honest = w.signer(s.wallet === "lighthouse" ? "lighthouse" : "honest", s.approvalSlots ?? 0);
+  const honest = w.signer(s.wallet?.startsWith("lighthouse") ? (s.wallet as WalletKind) : "honest", s.approvalSlots ?? 0);
   const provider = {
     signTransaction: async (tx: Transaction) => {
       if (s.cancelWhen?.(w.slot, w, "wallet")) press();
@@ -317,7 +317,24 @@ const SCENARIOS: Record<string, Scenario> = {
   "18b a balance below the amount: stopped before the wallet": { balance: AMOUNT - 1n },
   "19 a young curve's wide fixed ladder (15/30/50%): price 20% up, fills on level 2": { rungs: [1_500, 3_000, 5_000], world: { ...D4, price: afterRecordBy(1, 2_000) } },
   "20 the wallet signs with another account (switched in the wallet)": { wallet: "other-account" },
-  "23 the wallet adds its Lighthouse guard (Solflare, young curves)": { wallet: "lighthouse" },
+  "23 the wallet adds its Lighthouse guard (Solflare, young curves): accepted, fills on level 1": { wallet: "lighthouse", capBps: 2_000 },
+  "23b the wallet's guard, the price needs level 2, its token floor still holds: fills on level 2": { wallet: "lighthouse", world: { ...D4, price: afterRecordBy(1, 200) } },
+  "23c the wallet's guard is tighter than the fill: the buy lands and fails on its check": {
+    wallet: "lighthouse-tight",
+    world: { dropFirst: 1, price: (s) => (s >= 1_001n ? up(50) : up(0)) },
+  },
+  "23d the wallet adds a Lighthouse instruction that is not a check: refused, nothing sent": { wallet: "lighthouse-memory" },
+  // Review, 11 Dec 2026: a read retried before the wallet opened, and reads failing for good before signing or with nothing sent.
+  "24a one failed read before the wallet opens: the wallet step, then Sent after the first submission": {
+    world: { readFails: (m, _s, n) => (m === "getConfirmedHeight" && n === 1 ? new Error("HTTP 500 Internal Server Error") : null) },
+  },
+  "24b reads fail for good before anything is signed: could not start, nothing was sent": {
+    world: { readFails: (m) => (m === "getConfirmedHeight" ? new Error("429 Too Many Requests") : null) },
+  },
+  "24c cancel pressed while the wallet is open, then the reads fail for good: nothing was sent": {
+    cancelWhen: (_s, _w, where) => where === "wallet",
+    world: { readFails: (m) => (m === "getSignatureState" ? new Error("HTTP 502 Bad Gateway") : null) },
+  },
 };
 
 for (const [name, s] of Object.entries(SCENARIOS)) {
@@ -338,6 +355,46 @@ test("level 1 does not fill: the card moves to level 2 and level 1 no longer rea
   const raised = r.frames.find((f) => f.state === "level-opened:1")!;
   assert.ok(raised.text.startsWith(`${B.state.level(2)} [${B.steps.tried} / ${B.steps.open} / ${B.steps.pending}]`), raised.text);
   assert.equal(r.result?.fill?.rungIndex, 1);
+});
+
+test("the wallet's guards: the card says what the wallet added while the buy runs and on the receipt, and a guard that fails is named", async () => {
+  const floorText = card.tokensText((EXPECTED * 75n) / 100n);
+  const one = await drive(SCENARIOS["23 the wallet adds its Lighthouse guard (Solflare, young curves): accepted, fills on level 1"]);
+  assert.equal(one.result?.outcome, "filled");
+  const line = B.walletGuardsAdded(floorText);
+  assert.ok(one.frames.find((f) => f.state === "sending")?.text.includes(`<${line}>`), "while it runs");
+  assert.ok(one.frames.at(-1)?.text.includes(`<${line}>`), "on the receipt");
+  assert.ok(!one.frames.at(-1)?.text.includes(B.walletGuardsTight), "75% is not tighter than a 20% max slippage");
+  const two = await drive(SCENARIOS["23b the wallet's guard, the price needs level 2, its token floor still holds: fills on level 2"]);
+  assert.equal(two.result?.fill?.rungIndex, 1);
+  assert.ok(two.frames.at(-1)?.text.includes(`<${line} ${B.walletGuardsTight}>`), "75% is tighter than a 50% max slippage");
+  const failed = await drive(SCENARIOS["23c the wallet's guard is tighter than the fill: the buy lands and fails on its check"]);
+  assert.equal(failed.result?.outcome, "not-bought");
+  assert.ok(failed.frames.at(-1)?.text.includes(`<${B.walletGuardFailed}>`), failed.frames.at(-1)?.text);
+});
+
+test("review 11 Dec: a failed read before the wallet keeps the wallet step and 'Sent' comes after it; reads failing for good say only what is true", async () => {
+  const S = B.state;
+  const head = (t: string) => t.split(" [")[0];
+  const a = await drive(SCENARIOS["24a one failed read before the wallet opens: the wallet step, then Sent after the first submission"]);
+  const states = a.frames.map((f) => f.state);
+  assert.ok(states.indexOf("sending") > states.indexOf("waiting-for-wallet"), states.join(", "));
+  assert.equal(a.result?.outcome, "filled");
+  // After a submission, reads that fail for good: the buy may still fill (scenario 15f).
+  const out = await drive(SCENARIOS["15f status reads fail for good from the 4th slot"]);
+  assert.equal(out.live.lostTrack, true);
+  assert.equal(head(out.frames.at(-1)!.text), S.noContact);
+  assert.ok(out.frames.at(-1)!.text.includes(B.noContactPaid));
+  // Before anything is signed: could not start, nothing was sent; the wallet was never asked.
+  const before = await drive(SCENARIOS["24b reads fail for good before anything is signed: could not start, nothing was sent"]);
+  assert.equal(head(before.frames.at(-1)!.text), S.error);
+  assert.ok(!before.frames.some((f) => f.state === "sending"));
+  assert.equal(before.w.signCalls, 0);
+  // Cancel while the wallet is open, then failing reads: nothing was submitted, so no "may still fill".
+  const cancelled = await drive(SCENARIOS["24c cancel pressed while the wallet is open, then the reads fail for good: nothing was sent"]);
+  assert.equal(cancelled.w.buySubmissions.length, 0);
+  assert.equal(cancelled.live.lostTrack, false);
+  assert.ok(!cancelled.frames.at(-1)!.text.includes(B.noContactPaid), cancelled.frames.at(-1)!.text);
 });
 
 test("scenario 22 a second buy of the same token right after the first: its own record, fills", async () => {

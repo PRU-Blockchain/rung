@@ -256,8 +256,12 @@ export const APP = {
     // The technical reason is shown once, in the Reason row (or under Details), not in this line too.
     walletChangeRefused: "Your wallet changed the transaction in a way the buy does not accept. Nothing was sent.",
     walletTxRefusedNext: "If you switched accounts in your wallet, reconnect it and press Buy again.",
-    walletGuardNext:
-      "Rung does not accept a changed transaction yet. Try another wallet, for example Phantom, or a token your wallet does not flag.",
+    walletGuardNext: "Rung accepts a wallet's own safety checks only when they just check the result, and these did more. Try another wallet, for example Phantom.",
+    // A wallet's own checks (Lighthouse) accepted on the buy (11 Dec 2026).
+    walletGuardsAdded: (tokens: string) => `Your wallet added its own safety checks: it cancels the buy if your balance of this token would end below ${tokens}.`,
+    walletGuardsTight: "That is tighter than your max slippage.",
+    walletGuardsPlain: "Your wallet added its own safety checks: it cancels the buy if one of them fails.",
+    walletGuardFailed: "Your wallet's own safety check cancelled the buy: fewer tokens would have arrived than it requires. The network fee was paid; nothing else.",
     logHeading: "Details",
     logEmpty: "No log lines yet.",
 
@@ -291,6 +295,7 @@ export const APP = {
     notBoughtRaise: (n: number) =>
       `The price moved past level ${n - 1}, and level ${n} was not on chain in time, so the buy did not fill. You can buy again at the current price.`,
     notBoughtNetwork:"The network's block engine did not accept the buy, so it never reached the chain. Try again in a moment.",
+    notBoughtSimulation: "Every try of the buy failed its check before sending, so it never reached the chain. Try again in a moment.",
     notBoughtLowFunds: "Your SOL balance may also be too low: a first buy of a token needs about 0.0021 SOL of account rent on top of the amount and fees.",
     notEnoughSol: (have: string, need: string) => `Your wallet has ${have}; this buy needs at least ${need} plus network fees. Add SOL or lower the amount.`,
     landedFailedNext: "You can buy again at the current price.",

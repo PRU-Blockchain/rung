@@ -8,6 +8,7 @@ import assert from "node:assert/strict";
 import {
   DIRECT_IX,
   JITO_HOSTS,
+  LIGHTHOUSE,
   Keypair,
   PublicKey,
   REFERENCE_LIFETIME_SLOTS,
@@ -354,6 +355,53 @@ test("checkBundle refuses an amount above the cap, a tip above the cap or to a n
   assert.match(checkBundle([b64(fakeBuy({ to: Keypair.generate().publicKey }))], caps).reason, /not one of Jito's tip accounts/);
   const steal = SystemProgram.transfer({ fromPubkey: user.publicKey, toPubkey: Keypair.generate().publicKey, lamports: 50_000 });
   assert.match(checkBundle([b64(fakeBuy({ extra: [steal] }))], caps).reason, /System transfer/);
+});
+
+// --- the wallet's own guards (Lighthouse assertions after the buy) --------------------------------
+
+/** Solflare's two guards with the data of a real mainnet transaction (11 Dec 2026): the user's wallet, then an account of the buy. */
+const guardA = (account = user.publicKey, data = [6, 5, 3, 0, 251, 21, 96, 0, 0, 0, 0, 0, 4, 3, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0], flags = {}) =>
+  new TransactionInstruction({ programId: LIGHTHOUSE.programId, keys: [{ pubkey: account, isSigner: false, isWritable: false, ...flags }], data: toBuffer(Uint8Array.from(data)) });
+const guardB = (account = user.publicKey) =>
+  guardA(account, [10, 5, 6, 8, 2, 18, 125, 115, 79, 60, 0, 0, 0, 4, 3, 0, 0, 6, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, ...user.publicKey.toBytes(), 0, 7, 0, 0]);
+/** The buy as fakeBuy builds it, then `after` appended (after the tip), or `before` inserted before the tip. */
+function guardedBuy({ after = [], before = [] } = {}) {
+  const tx = fakeBuy({ extra: before });
+  const out = new Transaction({ feePayer: user.publicKey, recentBlockhash: blockhash }).add(...tx.instructions, ...after);
+  out.sign(user);
+  return out;
+}
+
+test("checkBundle: a buy with the wallet's own Lighthouse assertions after it is forwarded; the caps still hold", () => {
+  for (const after of [[guardA(), guardB()], [guardB()], [guardA(), guardB(), guardA(), guardB()]]) {
+    const v = checkBundle([b64(guardedBuy({ after }))], caps);
+    assert.equal(v.ok, true, v.reason);
+    assert.equal(v.kind, "buy");
+  }
+  // The amount and the tip caps are unchanged with guards.
+  const big = fakeBuy({ amount: 10_000_001n });
+  const bigGuarded = new Transaction({ feePayer: user.publicKey, recentBlockhash: blockhash }).add(...big.instructions, guardA());
+  bigGuarded.sign(user);
+  assert.match(checkBundle([b64(bigGuarded)], caps).reason, /amount 10000001 .* above the cap/);
+});
+
+test("checkBundle refuses wallet guards that are not Lighthouse assertions after the buy, read a new account, are writable, or are more than four", () => {
+  const cases = [
+    ["a guard before the tip", guardedBuy({ before: [guardA()] }), /wallet guard: it comes before or between/],
+    ["a MemoryWrite", guardedBuy({ after: [guardA(user.publicKey, [0, 0, 0, 0])] }), /wallet guard: MemoryWrite \(0\) is not an assertion/],
+    ["a MemoryClose", guardedBuy({ after: [guardA(user.publicKey, [1, 0])] }), /wallet guard: MemoryClose \(1\) is not an assertion/],
+    ["no data", guardedBuy({ after: [guardA(user.publicKey, [])] }), /wallet guard: it has no data/],
+    ["an unknown discriminator", guardedBuy({ after: [guardA(user.publicKey, [18])] }), /wallet guard: discriminator 18/],
+    ["a guard reading a new account", guardedBuy({ after: [guardA(Keypair.generate().publicKey)] }), /wallet guard: it reads \S+, an account the buy's own instructions do not use/],
+    ["the Lighthouse program writable", guardedBuy({ after: [guardA(), guardA(LIGHTHOUSE.programId, [15], { isWritable: true })] }), /read-only and not a signer/],
+    ["five guards", guardedBuy({ after: [guardA(), guardB(), guardA(), guardB(), guardA()] }), /5 Lighthouse instructions; at most 4/],
+    ["another program after the buy", guardedBuy({ after: [new TransactionInstruction({ programId: Keypair.generate().publicKey, keys: [], data: toBuffer(Uint8Array.of(2)) })] }), /is not allowed in the buy/],
+  ];
+  for (const [what, tx, reason] of cases) {
+    const v = checkBundle([b64(tx)], caps);
+    assert.equal(v.ok, false, what);
+    assert.match(v.reason, reason, what);
+  }
 });
 
 test("checkBundle refuses: no buy, two buys, the buy not last, an unsigned or foreign first transaction, unknown tip accounts", () => {

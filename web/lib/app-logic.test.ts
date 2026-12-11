@@ -269,11 +269,45 @@ test("an error after the buy was signed and sent: the card does not say 'nothing
   const before = nextLive(nextLive(IDLE, { state: "waiting-for-wallet" }), { state: "not-bought", reason: "config: HTTP 503", error: true });
   assert.equal(statusText(before, rungs), S.error);
   assert.equal(notBoughtWhy(before, rungs), APP.buy.errorNext);
-  const after = nextLive(nextLive(IDLE, { state: "sending" }), { state: "not-bought", reason: "HTTP 500 Internal Server Error", error: true });
+  const after = nextLive(nextLive(nextLive(IDLE, { state: "sending" }), { state: "submitted" }), { state: "not-bought", reason: "HTTP 500 Internal Server Error", error: true });
   assert.equal(after.lostTrack, true);
   assert.equal(statusText(after, rungs), S.noContact);
   assert.equal(paidLine(after), APP.buy.noContactPaid);
   assert.equal(notBoughtWhy(after, rungs), null);
+});
+
+test("review 11 Dec: 'may still fill' only once a buy was submitted; the wallet step never undoes 'sending'", () => {
+  const rungs = [100, 300, 600] as const;
+  // The loop ran (sending) but no buy was ever submitted (a cancel while the wallet was open, the price past the
+  // levels): an error then means nothing is out.
+  const notOut = nextLive(nextLive(IDLE, { state: "sending" }), { state: "not-bought", reason: "HTTP 502 Bad Gateway", error: true });
+  assert.equal(notOut.lostTrack, false);
+  assert.equal(statusText(notOut, rungs), S.error);
+  // Submitted, then the wallet step arriving late does not take the card back to "approve in your wallet".
+  const out = nextLive(nextLive(nextLive(IDLE, { state: "building" }), { state: "sending" }), { state: "submitted" });
+  assert.equal(out.submitted, true);
+  const late = nextLive(out, { state: "waiting-for-wallet" });
+  assert.equal(late.phase, "sending");
+  assert.equal(nextLive(late, { state: "not-bought", reason: "HTTP 429", error: true }).lostTrack, true);
+  // A new buy starts clean.
+  assert.equal(nextLive(out, { state: "building" }).submitted, undefined);
+});
+
+test("review 11 Dec: a level opening clears the price line of the level before; a devnet simulation refusal is not blamed on a block engine", () => {
+  const rungs = [100, 300, 600] as const;
+  const above = nextLive(nextLive(IDLE, { state: "sending" }), { state: "progress", now: "above-open" });
+  assert.equal(statusText(above, rungs), S.aboveOpen(1, "1%"));
+  const opened = nextLive(above, { state: "level-opened", level: 1 });
+  assert.equal(opened.now, undefined);
+  assert.equal(statusText(opened, rungs), S.level(2));
+  const one = nextLive(IDLE, { state: "sending" });
+  const sim = nextLive(one, {
+    state: "not-bought",
+    reason: "slot 1041 is past valid_until_slot 1040",
+    result: result({ outcome: "not-bought", log: [{ action: "transport-refused", reason: "buy refused: simulation failed: pump: TooMuchSolRequired (6002)" }] }),
+  });
+  assert.equal(sim.endWhy, "simulation-refused");
+  assert.equal(notBoughtWhy(sim, rungs), APP.buy.notBoughtSimulation);
 });
 
 test("the wallet's refusals: not signed, a changed transaction, and the wallet's own Lighthouse guard in plain words", () => {
@@ -299,6 +333,39 @@ test("the wallet's refusals: not signed, a changed transaction, and the wallet's
   assert.equal(walletChangeText(verdict("the fee payer is X, not the user Y")), APP.buy.walletChangeRefused);
   assert.equal(walletChangeText({ verdict: { accepted: true, changed: true, priorityFeeLamportsBefore: 1_000n, priorityFeeLamportsAfter: 20_000n } }), APP.buy.walletChanged("0.000001 SOL", "0.00002 SOL"));
   assert.equal(walletChangeText({ verdict: { accepted: true, changed: false } }), null);
+  // A guard rule's refusal (checkWalletSignedBuy, 11 Dec 2026) reads as the wallet's own checks too.
+  const memory = "the wallet's transaction is refused (wallet guard: instruction 5: MemoryWrite (0) is not an assertion; only Lighthouse assertions are accepted); nothing was sent";
+  assert.equal(isWalletGuard(memory), true);
+  assert.equal(statusText(nextLive(IDLE, { state: "not-bought", refused: true, reason: memory }), rungs), S.walletGuard);
+  assert.equal(walletChangeText(verdict(memory)), null);
+});
+
+test("the wallet's own checks accepted: one plain line with its token floor, tighter than the max slippage or not; a check that failed on chain says so", () => {
+  const B = APP.buy;
+  const fees = { accepted: true as const, changed: true as const, priorityFeeLamportsBefore: 1_000n, priorityFeeLamportsAfter: 1_000n };
+  const floor = 259_030_974_482n;
+  assert.equal(walletChangeText({ verdict: { ...fees, guards: { count: 2, minTokens: floor, capFloorTokens: 300_000_000_000n } } }), B.walletGuardsAdded("259,030.97"));
+  assert.equal(
+    walletChangeText({ verdict: { ...fees, guards: { count: 2, minTokens: floor, capFloorTokens: 172_687_337_654n } } }),
+    `${B.walletGuardsAdded("259,030.97")} ${B.walletGuardsTight}`,
+  );
+  assert.equal(walletChangeText({ verdict: { ...fees, guards: { count: 1 } } }), B.walletGuardsPlain);
+  // The fee changed as well: both, in one line.
+  assert.equal(
+    walletChangeText({ verdict: { ...fees, priorityFeeLamportsAfter: 20_000n, guards: { count: 2, minTokens: floor } } }),
+    `${B.walletGuardsAdded("259,030.97")} ${B.walletChanged("0.000001 SOL", "0.00002 SOL")}`,
+  );
+  assert.equal(walletChangeText({ verdict: { ...fees, guards: { count: 0 } } }), B.walletChanged("0.000001 SOL", "0.000001 SOL"));
+  const rungs = [100, 300, 600] as const;
+  const failed = nextLive(nextLive(IDLE, { state: "sending" }), {
+    state: "not-bought",
+    reason: "the buy landed and failed: the wallet's own guard (Lighthouse) failed: Lighthouse: error (6001)",
+    result: result({ outcome: "not-bought", walletGuardFailed: true, log: [{ action: "landed-failed", reason: "x" }] }),
+  });
+  assert.equal(paidLine(failed), B.walletGuardFailed);
+  assert.equal(notBoughtWhy(failed, rungs), B.landedFailedNext);
+  const plain = nextLive(nextLive(IDLE, { state: "sending" }), { state: "not-bought", reason: "x", result: result({ outcome: "not-bought", log: [{ action: "landed-failed", reason: "x" }] }) });
+  assert.equal(paidLine(plain), B.landedFailed);
 });
 
 test("cancel: the headline says it is cancelling; a buy that filled anyway says so", () => {

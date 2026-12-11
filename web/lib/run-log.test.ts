@@ -128,7 +128,11 @@ test(`a refused wallet transaction still writes ${LAST_REFUSED_KEY} as before ({
   saveRun(store, r.record);
   const kept = JSON.parse(store.getItem(LAST_REFUSED_KEY)!) as { at: string; reason: string; message: string };
   assert.deepEqual([kept.reason, kept.message, typeof kept.at], ["the wallet's transaction is refused (...)", "AQID", "string"]);
-  assert.equal((JSON.parse(store.getItem(RUNS_KEY)!) as RunRecord[])[0].refusedMessageBase64, "AQID");
+  // The message names the wallet as fee payer: it stays under that key only, never in the run list (review, 11 Dec 2026).
+  const listed = (JSON.parse(store.getItem(RUNS_KEY)!) as RunRecord[])[0];
+  assert.equal(listed.refusedMessageBase64, undefined);
+  assert.equal(listed.outcome, "refused");
+  assert.ok(!store.getItem(RUNS_KEY)!.includes("AQID"));
   // Other outcomes leave that key alone.
   const other = new MemoryStore();
   saveRun(other, rec(1));

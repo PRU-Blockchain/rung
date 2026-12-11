@@ -52,6 +52,9 @@ import {
   connectionChain,
   PASS_LAG_WAIT_MS,
   READ_RETRIES,
+  READ_RETRY_BUDGET_MS,
+  PASS_SLOT_MS,
+  PASS_PAUSE_STOP_SLOTS,
   DEFAULT_RELAYED_RESEND_SLOTS,
   JITO_DONT_FRONT,
   u16,
@@ -100,6 +103,12 @@ import {
   params,
   actions,
   setLevelsSent,
+  USER_ATA,
+  REAL_GUARD_A,
+  realGuardB,
+  solflareGuards,
+  guardIx,
+  LIGHTHOUSE_PROGRAM,
 } from "./fake-world";
 
 // --- the pure parts ---------------------------------------------------------------------------
@@ -588,7 +597,6 @@ test("one run, one buy signature: the wallet signs once, every submission carrie
 // --- the wallet's signed buy: only its fee settings may change (checkWalletSignedBuy) ------------
 
 const isCb = (i: TransactionInstruction) => i.programId.equals(COMPUTE_BUDGET_PROGRAM_ID);
-const LIGHTHOUSE = new PublicKey("L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95");
 
 /** The buy as `runDirectBuy` builds it (budget 200,000 CU at 5,000 micro-lamports, Jito tip last). */
 function builtBuy(): Transaction {
@@ -677,8 +685,7 @@ test("wallet's buy: refused with the first failing rule, named with program ids 
   const buyIx = built.instructions.find((i) => isIx(i, DIRECT_IX.buyDirect))!;
   const readonlyKey = buyIx.keys.find((k) => !k.isWritable && !k.isSigner)!.pubkey;
   const otherHash = new PublicKey(new Uint8Array(32).fill(9)).toBase58();
-  const guard = new TransactionInstruction({ programId: LIGHTHOUSE, keys: [], data: Buffer.from([9]) });
-  const needsOther = new TransactionInstruction({ programId: LIGHTHOUSE, keys: [{ pubkey: other.publicKey, isSigner: true, isWritable: false }], data: Buffer.from([1]) });
+  const needsOther = new TransactionInstruction({ programId: LIGHTHOUSE_PROGRAM, keys: [{ pubkey: other.publicKey, isSigner: true, isWritable: false }], data: Buffer.from([1]) });
   const onBuy = (f: (i: TransactionInstruction) => TransactionInstruction) => (i: TransactionInstruction) => (isIx(i, DIRECT_IX.buyDirect) ? f(i) : i);
   const versioned = new VersionedTransaction(rebuilt(built, [limit, price]).compileMessage());
   versioned.sign([USER]);
@@ -692,7 +699,6 @@ test("wallet's buy: refused with the first failing rule, named with program ids 
     ["an extra signer", rebuilt(built, [limit, price], { signers: [other], extra: [needsOther] }), new RegExp(`2 signatures.*${other.publicKey.toBase58()}`)],
     ["a bad signature", badSig, /signature does not verify/],
     ["another blockhash", rebuilt(built, [limit, price], { blockhash: otherHash }), new RegExp(`blockhash.*${otherHash}`)],
-    ["a guard instruction added", rebuilt(built, [limit, price], { extra: [guard] }), new RegExp(`3 instructions besides ComputeBudget where 2 were built.*${LIGHTHOUSE.toBase58()}`)],
     [
       "the buy's data changed",
       rebuilt(built, [limit, price], { map: onBuy((i) => new TransactionInstruction({ programId: i.programId, keys: i.keys, data: Buffer.from(i.data.map((b, n) => (n === 9 ? b ^ 1 : b))) })) }),
@@ -715,6 +721,135 @@ test("wallet's buy: refused with the first failing rule, named with program ids 
     assert.match(v.reason, reason, what);
     assert.doesNotMatch(v.reason, /not the one built, or not validly signed/);
   }
+});
+
+// --- the wallet's own guards (Lighthouse assertions after the buy) --------------------------------
+
+/** A wallet's transaction with exactly these instructions, signed by the user. */
+function walletTx(built: Transaction, ixs: TransactionInstruction[]): Transaction {
+  const tx = new Transaction({ feePayer: USER.publicKey, recentBlockhash: built.recentBlockhash }).add(...ixs);
+  tx.sign(USER);
+  return Transaction.from(tx.serialize());
+}
+const json = (x: unknown) => JSON.stringify(x, (_, v) => (typeof v === "bigint" ? `${v}` : v));
+
+test("wallet's buy: Solflare's two Lighthouse assertions after the buy (the real bytes): accepted, the wallet's bytes, the guards read", () => {
+  const built = builtBuy();
+  const guards = solflareGuards({ minLamports: 6_297_083n, minTokens: 259_031_006_482n });
+  assert.deepEqual([...guards[0].data], REAL_GUARD_A, "the real AssertAccountInfoMulti bytes");
+  assert.deepEqual([...guards[1].data], realGuardB(USER.publicKey), "the real AssertTokenAccountMulti bytes");
+  assert.equal(guards[0].data.length, 26);
+  assert.equal(guards[1].data.length, 64);
+  for (const budget of [
+    [computeUnitLimitIx(200_000), computeUnitPriceIx(5_000n)],
+    [computeUnitLimitIx(200_000), computeUnitPriceIx(100_000n)],
+  ]) {
+    const returned = rebuilt(built, budget, { extra: guards });
+    const v = verdictOf(built, returned);
+    assert.ok(v.accepted && v.changed, json(v));
+    assert.equal(toHex(v.tx.serialize()), toHex(returned.serialize()), "the wallet's bytes, exactly");
+    assert.equal(v.guards.length, 2);
+    assert.deepEqual(
+      v.guards.map((g) => ({ name: g.name, accounts: g.accounts, decoded: g.decoded, minTokens: g.minTokens, minLamports: g.minLamports })),
+      [
+        { name: "AssertAccountInfoMulti", accounts: [USER.publicKey.toBase58()], decoded: true, minTokens: undefined, minLamports: 6_297_083n },
+        { name: "AssertTokenAccountMulti", accounts: [USER_ATA.toBase58()], decoded: true, minTokens: 259_031_006_482n, minLamports: undefined },
+      ],
+    );
+    assert.deepEqual(v.guards.map((g) => g.index), [4, 5], "after the buy and the tip");
+  }
+  // One guard, four guards, and a shape this module cannot read (it can only make the transaction fail): accepted.
+  const unreadable = guardIx([15, 5, 0, 1, 2, 3], undefined);
+  const clock = guardIx([15, 0], undefined);
+  for (const extra of [[guards[1]], [...guards, clock, clock], [unreadable]]) {
+    const v = verdictOf(built, rebuilt(built, [computeUnitLimitIx(200_000), computeUnitPriceIx(5_000n)], { extra }));
+    assert.ok(v.accepted && v.changed, json(v));
+    assert.equal(v.guards.length, extra.length);
+  }
+  // A byte-identical wallet: no guards.
+  const builtMessage = Uint8Array.from(built.serializeMessage());
+  built.partialSign(USER);
+  const same = checkWalletSignedBuy({ builtMessage, returned: built, user: USER.publicKey });
+  assert.ok(same.accepted && !same.changed);
+});
+
+test("wallet's buy: guards refused unless they are Lighthouse assertions after ours, reading only accounts the buy has", () => {
+  const built = builtBuy();
+  const limit = computeUnitLimitIx(200_000);
+  const price = computeUnitPriceIx(5_000n);
+  const [a, b] = solflareGuards({ minTokens: 1n });
+  const ours = built.instructions.filter((i) => !isCb(i));
+  const [buyIx, tipIx] = ours;
+  const otherProgram = new TransactionInstruction({ programId: Keypair.generate().publicKey, keys: [], data: Buffer.from([2]) });
+  const cases: [string, Transaction, RegExp][] = [
+    ["a guard inserted before the buy", walletTx(built, [limit, price, a, buyIx, tipIx]), /wallet guard: instruction 2 \(Lighthouse AssertAccountInfoMulti\) comes before or between/],
+    ["a guard between the buy and the tip", walletTx(built, [limit, price, buyIx, b, tipIx]), /wallet guard: instruction 3 \(Lighthouse AssertTokenAccountMulti\) comes before or between/],
+    ["a MemoryWrite", rebuilt(built, [limit, price], { extra: [a, guardIx([0, 0, 0, 0], USER.publicKey)] }), /wallet guard: instruction 5: MemoryWrite \(0\) is not an assertion/],
+    ["a MemoryClose", rebuilt(built, [limit, price], { extra: [guardIx([1, 0], USER.publicKey)] }), /wallet guard: instruction 4: MemoryClose \(1\) is not an assertion/],
+    ["no data", rebuilt(built, [limit, price], { extra: [guardIx([], USER.publicKey)] }), /wallet guard: instruction 4: it has no data/],
+    ["an unknown discriminator", rebuilt(built, [limit, price], { extra: [guardIx([18, 0], USER.publicKey)] }), /wallet guard: instruction 4: discriminator 18 is not a Lighthouse instruction/],
+    ["another program appended", rebuilt(built, [limit, price], { extra: [otherProgram] }), new RegExp(`3 instructions besides ComputeBudget where 2 were built: returned \\[.*${otherProgram.programId.toBase58()}\\]`)],
+    ["another program with the guards", rebuilt(built, [limit, price], { extra: [a, b, otherProgram] }), /5 instructions besides ComputeBudget where 2 were built/],
+    ["a guard reading a new account", rebuilt(built, [limit, price], { extra: [guardIx(REAL_GUARD_A, Keypair.generate().publicKey)] }), /wallet guard: instruction 4 \(Lighthouse AssertAccountInfoMulti\) reads \S+, an account the built transaction does not have/],
+    ["a guard making an account writable", rebuilt(built, [limit, price], { extra: [guardIx(REAL_GUARD_A, COMPUTE_BUDGET_PROGRAM_ID, { isWritable: true })] }), /wallet guard: the writable accounts differ from the built ones: added \[ComputeBudget111111111111111111111111111111\]/],
+    ["five guards", rebuilt(built, [limit, price], { extra: [a, b, guardIx([15, 0]), guardIx([15, 0]), guardIx([15, 0])] }), /wallet guard: 5 Lighthouse instructions; at most 4 are accepted/],
+    [
+      "a guard and a changed buy",
+      rebuilt(built, [limit, price], { extra: [a, b], map: (i) => (isIx(i, DIRECT_IX.buyDirect) ? new TransactionInstruction({ programId: i.programId, keys: i.keys, data: Buffer.from(i.data.map((x, n) => (n === 9 ? x ^ 1 : x))) }) : i) }),
+      new RegExp(`instruction 2 \\(program ${RUNG_PROGRAM_ID.toBase58()}\\): its data differ`),
+    ],
+    ["a guard and a fee above the cap", rebuilt(built, [limit, computeUnitPriceIx(1_000_000n)], { extra: [a, b] }), /above the cap of 100000/],
+  ];
+  for (const [what, returned, reason] of cases) {
+    const v = verdictOf(built, returned);
+    assert.ok(!v.accepted, `${what}: accepted`);
+    assert.match(v.reason, reason, what);
+  }
+});
+
+test("a wallet that appends its Lighthouse guards: every submission carries its bytes, the log and the result carry the guards and their floors, and it fills", async () => {
+  const w = new World({ price: afterRecordFrom(200, 200), dropFirst: 2 });
+  let returned: Transaction | undefined;
+  const posted: string[] = [];
+  const jito = bundleTransport({
+    url: "https://block-engine.example",
+    fetch: async (_url, init) => {
+      posted.push(JSON.parse(init?.body ?? "{}").params[0]);
+      return { ok: true, status: 200, json: async () => ({ result: "x" }) };
+    },
+    sendRelayed: async () => "sig",
+  });
+  const inner = w.transport();
+  const transport: Transport = { name: "fake+jito", atomicPair: false, submitBuy: async (txs) => (await jito.submitBuy(txs), inner.submitBuy(txs)), submitRelayed: inner.submitRelayed };
+  const r = await runDirectBuy(params(w, { user: w.signer("lighthouse", 0, (t) => (returned = t)), transport }));
+  assert.equal(r.outcome, "filled", r.reason);
+  assert.equal(r.fill?.rungIndex, 1);
+  assert.ok(returned);
+  const wire = toHex(returned.serialize());
+  for (const s of w.buySubmissions) assert.equal(toHex(s.txs[0].serialize()), wire);
+  for (const p of posted) assert.equal(toHex(base64Decode(p)), wire, "the block engine gets the wallet's buy, guards included");
+  assert.equal(r.buySignature, sigOf(returned));
+  const floor = (venueTokens(up(200)) * 75n) / 100n;
+  assert.deepEqual(r.walletGuards && { count: r.walletGuards.count, minTokens: r.walletGuards.minTokens, minLamports: r.walletGuards.minLamports }, { count: 2, minTokens: floor, minLamports: 6_297_083n });
+  const changed = actions(r, "wallet-changed");
+  assert.equal(changed.length, 1, "the fee did not change: one line, for the guards");
+  assert.match(changed[0].reason, /the wallet added 2 guard instructions of its own \(Lighthouse AssertAccountInfoMulti, AssertTokenAccountMulti\) after the buy/);
+  assert.match(changed[0].reason, new RegExp(`at least ${floor} tokens \\(raw units\\)`));
+  assert.match(changed[0].reason, /at least 6297083 lamports/);
+  assert.equal(r.walletGuardFailed, undefined);
+});
+
+test("a wallet guard that fails on chain: landed and failed, and the log and the result say it was the wallet's own guard", async () => {
+  const w = new World({ dropFirst: 1, price: (s) => (s >= START + 1n ? up(50) : up(0)) });
+  const r = await runDirectBuy(params(w, { user: w.signer("lighthouse-tight") }));
+  assert.equal(r.outcome, "not-bought", r.reason);
+  assert.equal(r.walletGuardFailed, true);
+  assert.match(actions(r, "landed-failed")[0].reason, /failed: the wallet's own guard \(Lighthouse\) failed/);
+  assert.match(r.reason, /the wallet's own guard \(Lighthouse\) failed/);
+  // The same price with Solflare's 75% floor fills.
+  const w2 = new World({ dropFirst: 1, price: (s) => (s >= START + 1n ? up(50) : up(0)) });
+  const ok = await runDirectBuy(params(w2, { user: w2.signer("lighthouse") }));
+  assert.equal(ok.outcome, "filled", ok.reason);
 });
 
 test("wallet's buy: refused when the message lists an account no instruction uses, or no longer fits in 1232 bytes", () => {
@@ -809,8 +944,8 @@ test("a refused wallet transaction: the log and the reason say which rule failed
     ["alter", new RegExp(SystemProgram.programId.toBase58())],
     ["unsigned", /signature does not verify/],
     ["overprice", /200000 lamports.*above the cap of 100000/],
-    // Solflare's guard (seen on mainnet, 11 Dec 2026): two Lighthouse instructions appended; still refused.
-    ["lighthouse", new RegExp(`3 instructions besides ComputeBudget where 1 were built.*${LIGHTHOUSE.toBase58()}`)],
+    // A Lighthouse instruction that is not an assertion (MemoryWrite): refused.
+    ["lighthouse-memory", /wallet guard: instruction \d+: MemoryWrite \(0\) is not an assertion/],
   ];
   for (const [kind, why] of cases) {
     const w = new World({ price: () => up(50) });
@@ -1539,4 +1674,158 @@ test(`a read that keeps failing ends the run with that error after ${READ_RETRIE
   const w = new World({ oneRead: true, anyStatus: true, land: "never", readFails: (m, s) => (m === "getSignatureState" && s >= START + 3n ? new Error("HTTP 502") : null) });
   await assert.rejects(runDirectBuy(params(w, { minPassIntervalMs: 0, clock: { now: () => 0, sleep: async (ms) => void sleeps.push(ms) } })), /HTTP 502/);
   assert.equal(sleeps.filter((ms) => ms === PASS_LAG_WAIT_MS).length, READ_RETRIES);
+});
+
+// --- review, 11 Dec 2026: the read retry has a time budget and stops for a cancel or the order's last slots ---
+
+/** A clock that moves only when slept, or when a read costs time. */
+const tickClock = () => {
+  const c = { t: 0, now: () => c.t, sleep: async (ms: number) => void (c.t += ms) };
+  return c;
+};
+
+test(`a read under HTTP 429 gives up within READ_RETRY_BUDGET_MS (${READ_RETRY_BUDGET_MS} ms) of the injected clock, whatever one attempt costs`, async () => {
+  // 7,500 ms: web3.js's own 429 back-off (500 + 1000 + 2000 + 4000 ms); 0: that back-off turned off.
+  for (const cost of [7_500, 0]) {
+    const clock = tickClock();
+    const w = new World({ oneRead: true, anyStatus: true, land: "never" });
+    const base = w.chain();
+    let attempts = 0;
+    let firstAt: number | undefined;
+    const chain: Chain = {
+      ...base,
+      getSignatureState: async (sig) => {
+        if (w.slot < START + 3n) return base.getSignatureState!(sig);
+        firstAt ??= clock.t;
+        attempts++;
+        clock.t += cost;
+        throw new Error("429 Too Many Requests");
+      },
+    };
+    await assert.rejects(runDirectBuy(params(w, { chain, minPassIntervalMs: 0, clock })), /429/, String(cost));
+    const spent = clock.t - firstAt!;
+    assert.ok(spent <= Math.max(cost, READ_RETRY_BUDGET_MS), `${cost}: ${spent} ms`);
+    if (cost > READ_RETRY_BUDGET_MS) assert.equal(attempts, 1, "an attempt longer than the budget is not tried again");
+    else {
+      assert.ok(attempts >= 2 && attempts <= READ_RETRIES + 1, `${attempts} attempts`);
+      // At most one request per PASS_LAG_WAIT_MS for this read: under 5 per second.
+      assert.ok(attempts <= Math.floor(spent / PASS_LAG_WAIT_MS) + 1, `${attempts} attempts in ${spent} ms`);
+    }
+  }
+});
+
+test("a read being retried stops at the next try once Cancel is pressed", async () => {
+  const clock = tickClock();
+  const w = new World({ oneRead: true, anyStatus: true, land: "never" });
+  const base = w.chain();
+  let attempts = 0;
+  let afterCancel = 0;
+  const chain: Chain = {
+    ...base,
+    getSignatureState: async (sig) => {
+      if (w.slot < START + 3n) return base.getSignatureState!(sig);
+      attempts++;
+      if (w.cancel.aborted) afterCancel++;
+      if (attempts === 3) w.cancel.aborted = true;
+      throw new Error("429 Too Many Requests");
+    },
+  };
+  await assert.rejects(runDirectBuy(params(w, { chain, minPassIntervalMs: 0, clock })), /429/);
+  assert.equal(attempts, 3);
+  assert.equal(afterCancel, 0, "no read after the cancel");
+});
+
+test("the pause's status read is not retried into the order's last slots: the pause ends and the loop makes its last tries", async () => {
+  const clock = tickClock();
+  // A slot passes every PASS_SLOT_MS of the clock.
+  const w = new World({ oneRead: true, anyStatus: true, land: "never" });
+  const sleep = async (ms: number) => {
+    const before = Math.floor(clock.t / PASS_SLOT_MS);
+    clock.t += ms;
+    for (let i = before; i < Math.floor(clock.t / PASS_SLOT_MS); i++) w.step();
+  };
+  const inner = w.transport();
+  let submittedSinceRead = false;
+  const transport: Transport = { ...inner, submitBuy: async (txs) => ((submittedSinceRead = true), inner.submitBuy(txs)) };
+  const base = w.chain();
+  let validUntil = 0n;
+  // The pause's status read near the end fails: the first status read after a buy submission, and its retries (no
+  // price read in between). A pass's own status read (after its price read) does not.
+  let failing = false;
+  const chain: Chain = {
+    ...base,
+    readReserves: async (mint, venue) => ((failing = false), (submittedSinceRead = false), base.readReserves(mint, venue)),
+    getSignatureState: async (sig) => {
+      const probe = submittedSinceRead || failing;
+      submittedSinceRead = false;
+      if (validUntil !== 0n && probe && w.slot >= validUntil - PASS_PAUSE_STOP_SLOTS - 3n) {
+        failing = true;
+        throw new Error("429 Too Many Requests");
+      }
+      return base.getSignatureState!(sig);
+    },
+  };
+  let lastFail = 0n;
+  const r = await runDirectBuy(
+    params(w, {
+      chain,
+      transport,
+      clock: { now: clock.now, sleep },
+      onLog: (e) => {
+        if (e.action === "signed") validUntil = BigInt(/valid_until_slot (\d+)/.exec(e.reason)![1]);
+        if (/a chain read failed \(getSignatureState\)/.test(e.reason)) lastFail = w.slot;
+      },
+    }),
+  );
+  assert.ok(lastFail > 0n, "the pause's read failed and was retried");
+  assert.ok(lastFail <= validUntil - PASS_PAUSE_STOP_SLOTS, `retried at slot ${lastFail}, valid until ${validUntil}`);
+  assert.equal(r.outcome, "not-bought", r.reason);
+  assert.match(r.reason, /valid_until_slot/);
+  assert.ok(actions(r, "submit-buy").some((e) => e.slot >= validUntil - PASS_PAUSE_STOP_SLOTS), "the loop made its last tries");
+});
+
+test("before the wallet: a read that fails under 429 ends the run within the budget, without asking the wallet; one that recovers fills", async () => {
+  for (const [cost, failures, outcome] of [[7_500, 99, "error"], [0, 2, "filled"]] as const) {
+    const clock = tickClock();
+    const w = new World({ oneRead: true, anyStatus: true });
+    const base = w.chain();
+    let n = 0;
+    const chain: Chain = {
+      ...base,
+      getConfirmedHeight: async () => {
+        if (n++ < failures) {
+          clock.t += cost;
+          throw new Error("429 Too Many Requests");
+        }
+        return base.getConfirmedHeight!();
+      },
+    };
+    const r = await runDirectBuy(params(w, { chain, minPassIntervalMs: 0, clock })).catch((e: unknown) => e);
+    if (outcome === "error") {
+      assert.match(String(r), /429/);
+      assert.equal(w.signCalls, 0, "the wallet is not asked");
+      assert.ok(clock.t <= 7_500);
+    } else {
+      assert.equal((r as DirectRunResult).outcome, "filled");
+    }
+  }
+});
+
+test("a status read that needed more than one try: the price is read again before the next decision", async () => {
+  let failed = 0;
+  const w = new World({
+    oneRead: true,
+    anyStatus: true,
+    land: "never",
+    price: (s) => (s >= START + 3n ? up(80) : up(0)),
+    // The status read of the pass at START + 2 fails twice; each retry's wait lets a slot pass.
+    readFails: (m, s) => (m === "getSignatureState" && s >= START + 2n && failed < 2 ? (failed++, new Error("HTTP 500")) : null),
+  });
+  // A retry's wait lets a slot pass.
+  const clock = { now: () => 0, sleep: async (ms: number) => void (ms >= PASS_LAG_WAIT_MS && w.step()) };
+  const r = await runDirectBuy(params(w, { minPassIntervalMs: 0, clock, lifetimeSlots: 30n }));
+  const failedAt = r.log.findIndex((e) => /a chain read failed \(getSignatureState\)/.test(e.reason));
+  assert.ok(failedAt >= 0);
+  const next = r.log.slice(failedAt).find((e) => e.tokensNow !== undefined);
+  assert.equal(next?.tokensNow, venueTokens(up(80)), "decided on the price read after the retries, not the one before");
 });

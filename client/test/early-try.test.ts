@@ -147,7 +147,9 @@ test("the same bytes are sent again a few times, so the try arrives right after 
   const session = Keypair.generate();
   const { connection, sent } = fake(() => "ok");
   await early(connection, session, { resendMs: 5, resends: 3 });
-  await sleep(60);
+  // Wait for the re-sends themselves, not for a fixed time: under load three 5 ms timers can take longer than 60 ms.
+  for (let waited = 0; sent.length < 4 && waited < 3_000; waited += 10) await sleep(10);
+  await sleep(30);
   assert.equal(sent.length, 4);
   assert.equal(new Set(sent.map((s) => s.signature)).size, 1, "one transaction, not four");
 });

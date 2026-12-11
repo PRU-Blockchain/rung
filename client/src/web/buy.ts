@@ -24,6 +24,7 @@ import {
   runDirectBuy,
 } from "../directSender";
 import { type FetchLike, runtimeFetch } from "../jito";
+import { associatedTokenAddress } from "../pdas";
 import { type ServiceConfig, fetchConfig, httpRelayer } from "./api";
 import { type BuyInputs, type VenueChoice, checkMainnetInputs } from "./inputs";
 import { type Market, loadMarket, tokenAccountRentOf } from "./market";
@@ -77,7 +78,7 @@ export async function signOnlyWith(o: MarketRun & { relayerPublicKey?: PublicKey
     publicKey,
     {
       onSigned: (s) => {
-        report = signReport({ ...s, user: publicKey, maxPriorityFeeLamports: inputs.maxWalletPriorityFeeLamports });
+        report = signReport({ ...s, user: publicKey, maxPriorityFeeLamports: inputs.maxWalletPriorityFeeLamports, userTokenAccount: associatedTokenAddress(publicKey, mint, market.tokenProgram) });
         throw new SignOnlyStop();
       },
     },
@@ -143,7 +144,8 @@ export function buyWithMarket(o: MarketRun & RunHooks & { relayer: Relayer; tran
   const params: DirectRunParams = {
     user: walletSigner(provider, publicKey, {
       onAsk: () => o.onAsk?.(),
-      onSigned: (s) => o.onSigned?.(signReport({ ...s, user: publicKey, maxPriorityFeeLamports: inputs.maxWalletPriorityFeeLamports })),
+      onSigned: (s) =>
+        o.onSigned?.(signReport({ ...s, user: publicKey, maxPriorityFeeLamports: inputs.maxWalletPriorityFeeLamports, userTokenAccount: associatedTokenAddress(publicKey, o.mint, market.tokenProgram) })),
     }),
     relayer: o.relayer,
     chain: o.chain,
@@ -206,6 +208,8 @@ export type BuyState =
   | { state: "building" }
   | { state: "waiting-for-wallet" }
   | { state: "sending" }
+  /** The buy itself was handed to the network for the first time: from now on it may fill even if this run loses track of it. */
+  | { state: "submitted" }
   /** A higher level's set_level left the device (it is treated as open from then on). */
   | { state: "level-opened"; level: number }
   /**
@@ -223,8 +227,12 @@ export type BuyState =
   /** The chain shows the cancel (level 255), or `cancel()` came before the wallet was asked. */
   | { state: "cancelled"; reason: string; result?: DirectRunResult };
 
-/** Log actions that do not mean the buy is out. */
+/** Log actions that do not mean the buy loop runs. */
 const NOT_SENT = new Set<DirectLogEntry["action"]>(["signed", "wallet-changed", "refused", "not-bought", "cancel-requested", "cancel-sent", "cancelled"]);
+/** Log actions of a buy submission (an accepted one, or one the road refused): the signed buy may be out. */
+const SUBMITTED = new Set<DirectLogEntry["action"]>(["submit-buy", "submit-bundle", "transport-refused"]);
+/** A read tried again (`READ_RETRIES` in directSender.ts): says nothing about the buy. */
+const isReadRetry = (e: Pick<DirectLogEntry, "action" | "reason">) => e.action === "wait" && e.reason.startsWith("a chain read failed");
 
 export type BuyProgress ="trying" | "above-open" | "above-levels" | "above-cap" | "landing";
 
@@ -319,7 +327,9 @@ export function buy(params: BuyParams, callbacks: BuyCallbacks = {}): BuyHandle 
     } else if (inputs.amount > BigInt(config.maxAmountLamports)) {
       throw new Error(`this server buys at most ${config.maxAmountLamports} lamports; asked ${inputs.amount}`);
     }
-    const connection = params.connection ?? new Connection(`${base}/api/rpc`, "confirmed");
+    // No web3.js 429 back-off of its own (5 tries over about 7.5 s per read): the sender's read retry is the only one
+    // (READ_RETRY_BUDGET_MS in directSender.ts), so a read under 429 gives up in about 3.5 s.
+    const connection = params.connection ?? new Connection(`${base}/api/rpc`, { commitment: "confirmed", disableRetryOnRateLimit: true });
     const relayer = await httpRelayer(base, fetchFn);
     if (relayer.publicKey.toBase58() !== config.relayer) throw new Error("the backend's relayer changed between two answers; reload the page");
     const market = params.market ?? (await loadMarket(connection, mint, inputs.amount, inputs.venueFlag));
@@ -329,6 +339,8 @@ export function buy(params: BuyParams, callbacks: BuyCallbacks = {}): BuyHandle 
     const chain = params.chain ?? connectionChain(connection, { pool: market.pool });
     const transport = params.transport ?? (config.network === "mainnet" ? mainnetTransport(base, fetchFn) : devnetTransport(connection));
     let sending = false;
+    let signed = false;
+    let submitted = false;
     let released = 0;
     let now: BuyProgress | null = null;
     return buyWithMarket({
@@ -353,15 +365,23 @@ export function buy(params: BuyParams, callbacks: BuyCallbacks = {}): BuyHandle 
       },
       onLog: (e) => {
         callbacks.onLog?.(e);
-        // "sending" once the loop runs: not on the signature alone (a wallet that returned too late, or a cancel
-        // pressed while the wallet was open, ends with nothing sent).
-        if (!sending && !NOT_SENT.has(e.action)) {
+        if (e.action === "signed") signed = true;
+        // "sending" once the loop runs after the signature: not on the signature alone (a wallet that returned too
+        // late, or a cancel pressed while the wallet was open, ends with nothing sent), never before it, and never on
+        // a read tried again (review, 11 Dec 2026: one before the wallet opened made the card skip the wallet step).
+        if (signed && !sending && !NOT_SENT.has(e.action) && !isReadRetry(e)) {
           sending = true;
           state({ state: "sending" });
+        }
+        if (signed && !submitted && SUBMITTED.has(e.action)) {
+          submitted = true;
+          state({ state: "submitted" });
         }
         if (e.released > released) {
           for (let level = released + 1; level <= e.released; level++) state({ state: "level-opened", level });
           released = e.released;
+          // The price line said where the price stood against the level before; the next one says it anew.
+          now = null;
         }
         if (e.action === "no-record") state({ state: "no-raise" });
         const p = progressOf(e);

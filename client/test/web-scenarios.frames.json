@@ -293,7 +293,7 @@
   "+0 building | Building the buy… [waiting / waiting / waiting]",
   "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
   "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting]",
-  "+43 filled | Bought on level 1. [filled / not used / not used]",
+  "+44 filled | Bought on level 1. [filled / not used / not used]",
   "receipt | Filled on: level 1 (up to 1%)",
   "receipt | Tokens received: 3,529,136.21",
   "receipt | Against the price you saw: the same price",
@@ -404,11 +404,67 @@
   "+0 not-bought | Your wallet returned a different transaction, so nothing was sent and nothing was paid. [not used / not used / not used] <If you switched accounts in your wallet, reconnect it and press Buy again.> <Reason: the wallet's transaction is refused (the message is the one built but the user's signature does not verify); nothing was sent>",
   "end | refused"
  ],
- "23 the wallet adds its Lighthouse guard (Solflare, young curves)": [
+ "23 the wallet adds its Lighthouse guard (Solflare, young curves): accepted, fills on level 1": [
   "+0 building | Building the buy… [waiting / waiting / waiting]",
   "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
-  "+0 not-bought | Your wallet added its own safety checks to the transaction. Nothing was sent and nothing was paid. [not used / not used / not used] <Rung does not accept a changed transaction yet. Try another wallet, for example Phantom, or a token your wallet does not flag.>",
+  "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting] <Your wallet added its own safety checks: it cancels the buy if your balance of this token would end below 2,646,852.15.>",
+  "+1 filled | Bought on level 1. [filled / not used / not used] <Your wallet added its own safety checks: it cancels the buy if your balance of this token would end below 2,646,852.15.>",
+  "receipt | Filled on: level 1 (up to 1%)",
+  "receipt | Tokens received: 3,529,136.21",
+  "receipt | Against the price you saw: the same price",
+  "receipt | Spent on the token: 0.1 SOL",
+  "receipt | Transaction: explorer link",
+  "end | filled"
+ ],
+ "23b the wallet's guard, the price needs level 2, its token floor still holds: fills on level 2": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
+  "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting] <Your wallet added its own safety checks: it cancels the buy if your balance of this token would end below 2,646,852.15. That is tighter than your max slippage.>",
+  "+3 level-opened:1 | Trying level 2… [tried / open / waiting] <Level 2 requested: once the network shows it, the buy may fill up to 3% above the reference.> <Your wallet added its own safety checks: it cancels the buy if your balance of this token would end below 2,646,852.15. That is tighter than your max slippage.>",
+  "+5 filled | Bought on level 2. [tried / filled / not used] <Your wallet added its own safety checks: it cancels the buy if your balance of this token would end below 2,646,852.15. That is tighter than your max slippage.>",
+  "receipt | Filled on: level 2 (up to 3%)",
+  "receipt | Tokens received: 3,460,162.86",
+  "receipt | Against the price you saw: 1.99% above",
+  "receipt | Spent on the token: 0.1 SOL",
+  "receipt | Transaction: explorer link",
+  "end | filled"
+ ],
+ "23c the wallet's guard is tighter than the fill: the buy lands and fails on its check": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
+  "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting] <Your wallet added its own safety checks: it cancels the buy if your balance of this token would end below 3,525,607.07. That is tighter than your max slippage.>",
+  "+1 not-bought | Not bought. [tried / not used / not used] <Your wallet added its own safety checks: it cancels the buy if your balance of this token would end below 3,525,607.07. That is tighter than your max slippage.> <Your wallet's own safety check cancelled the buy: fewer tokens would have arrived than it requires. The network fee was paid; nothing else.> <You can buy again at the current price.> <Reason: the buy landed and failed: the wallet's own guard (Lighthouse) failed: Lighthouse: error (6001)>",
+  "end | not-bought"
+ ],
+ "23d the wallet adds a Lighthouse instruction that is not a check: refused, nothing sent": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
+  "+0 not-bought | Your wallet added its own safety checks to the transaction. Nothing was sent and nothing was paid. [not used / not used / not used] <Rung accepts a wallet's own safety checks only when they just check the result, and these did more. Try another wallet, for example Phantom.>",
   "end | refused"
+ ],
+ "24a one failed read before the wallet opens: the wallet step, then Sent after the first submission": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+1 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
+  "+1 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting]",
+  "+2 filled | Bought on level 1. [filled / not used / not used]",
+  "receipt | Filled on: level 1 (up to 1%)",
+  "receipt | Tokens received: 3,529,136.21",
+  "receipt | Against the price you saw: the same price",
+  "receipt | Spent on the token: 0.1 SOL",
+  "receipt | Transaction: explorer link",
+  "end | filled"
+ ],
+ "24b reads fail for good before anything is signed: could not start, nothing was sent": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+16 not-bought | The buy could not start. Nothing was sent. [not used / not used / not used] <Nothing was paid.> <Try again in a moment. If it keeps failing, reload the page.> <Reason: 429 Too Many Requests>",
+  "end | error: 429 Too Many Requests"
+ ],
+ "24c cancel pressed while the wallet is open, then the reads fail for good: nothing was sent": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
+  "+0 cancel pressed | Cancelling. Reject the request in your wallet: the buy will not be sent even if you approve it. [waiting / waiting / waiting]",
+  "+16 not-bought | The buy could not start. Nothing was sent. [not used / not used / not used] <Nothing was paid.> <Try again in a moment. If it keeps failing, reload the page.> <Reason: HTTP 502 Bad Gateway>",
+  "end | error: HTTP 502 Bad Gateway"
  ],
  "22 a second buy of the same token": [
   "+1 building | Building the buy… [waiting / waiting / waiting]",
