@@ -1,6 +1,6 @@
 # Technical reference
 
-Fees, wallets, the security table, addresses, the toolchain and the tests. How an order works is in the [README](../README.md#architecture).
+Fees, wallets, the security table, addresses, the toolchain and the tests. How a buy works: [the direct buy](#the-direct-buy-one-signature-nothing-deposited).
 
 ## Fees
 
