@@ -25,7 +25,8 @@ export interface ReplayAnswer {
   approximateReasons: string[];
   result: ReplayResult | null;
   reason?: string;
-  data: { source: string; rowsReceived: number; sinceUnix: number };
+  /** windowSeconds: the window read (900, 3600, 86400), null when it was not read whole; absent from an older server (900). */
+  data: { source: string; rowsReceived: number; sinceUnix: number; windowSeconds?: number | null };
 }
 
 /** pump.fun mints are created with 6 decimals. */
@@ -52,6 +53,12 @@ export function parseMint(text: string): Parsed<string> {
   return mint ? { kind: "ok", value: mint } : { kind: "error", message: APP.tokenInvalid };
 }
 
+/** The token field's message: shown as soon as the text is not empty and holds no token address. */
+export function mintFieldError(text: string): string | null {
+  const m = parseMint(text);
+  return m.kind === "error" ? m.message : null;
+}
+
 // --- numbers typed by the user ---------------------------------------------------------------------
 
 /** "0,01" and "0.01" alike. */
@@ -70,6 +77,26 @@ export function parseAmount(text: string, maxLamports?: bigint): Parsed<bigint> 
   if (maxLamports !== undefined && lamports > maxLamports) return { kind: "error", message: APP.buy.amountMax(solText(maxLamports)) };
   return { kind: "ok", value: lamports };
 }
+
+/** The amount field's starting text: the remembered amount, else 0.01 SOL (a real value, so a pasted token alone asks for the ladder). */
+export function initialAmountText(remembered: string | undefined): string {
+  return remembered !== undefined && remembered.trim() !== "" ? remembered : "0.01";
+}
+
+/**
+ * The buy page's remembered inputs (localStorage): the amount only. A max slippage is never kept, so every visit starts on
+ * the suggested one; a value an earlier version stored is ignored.
+ */
+export function readBuyStore(raw: string | null): { amount?: string } {
+  try {
+    const v = JSON.parse(raw ?? "{}") as { amount?: unknown } | null;
+    return typeof v?.amount === "string" ? { amount: v.amount } : {};
+  } catch {
+    return {};
+  }
+}
+
+export const buyStoreText = (amountText: string) => JSON.stringify({ amount: amountText });
 
 /** A percent with at most two decimals, above 0 and at most 100 -> basis points. */
 export function parseCapPercent(text: string): Parsed<number> {
@@ -254,9 +281,13 @@ export function splitWarnings(warnings: readonly string[]): { strong: string[]; 
   return { strong, calm };
 }
 
-/** "120 trades used; the newest is 40 s old." */
-export function dataLine(d: Pick<LadderResult["data"], "tradesUsed" | "newestTradeAgeSeconds">): string {
-  return APP.buy.dataLine(d.tradesUsed, d.newestTradeAgeSeconds === null ? null : ageText(d.newestTradeAgeSeconds));
+/**
+ * "120 trades used; the newest is 40 s old." Given the ladder's kind: when the pooled pump.fun table was mixed in, its
+ * sentence follows, so a ladder from a few trades does not read as measured from those trades alone.
+ */
+export function dataLine(d: Pick<LadderResult["data"], "tradesUsed" | "newestTradeAgeSeconds">, kind?: string): string {
+  const line = APP.buy.dataLine(d.tradesUsed, d.newestTradeAgeSeconds === null ? null : ageText(d.newestTradeAgeSeconds));
+  return kind === "measured+prior" ? `${line} ${kindSentence(kind)}` : line;
 }
 
 /** Height of each level's bar, 0..1 of the tallest drawn value (the cap, or the top level if higher). */
@@ -432,6 +463,29 @@ export function receipt(i: ReceiptInput): Receipt {
 }
 
 // --- the replay -------------------------------------------------------------------------------------
+
+/** The window the replay read, in words ("the last hour"); null when it was not read whole. An older server: 15 minutes. */
+function windowWords(seconds: number | null | undefined): string | null {
+  const s = seconds === undefined ? 900 : seconds;
+  if (s === null) return null;
+  const R = APP.replay;
+  return s === 3600 ? R.windowHour : s < 3600 ? R.windowMinutes(Math.round(s / 60)) : R.windowHours(Math.round(s / 3600));
+}
+
+/** "Trades since 13:00 UTC (the last hour); 1 row read." */
+export function replayDataText(d: ReplayAnswer["data"]): string {
+  return APP.replay.dataAge(utcMinute(d.sinceUnix), windowWords(d.windowSeconds), d.rowsReceived);
+}
+
+export const replaySummaryText = (buys: number) => APP.replay.summary(buys);
+
+/** No buy to show (no SOL-quoted trades, or none of them a buy that could be replayed): the plain empty state. */
+export const isReplayEmpty = (a: Pick<ReplayAnswer, "result">) => !a.result || a.result.rungAuto.buys === 0;
+
+/** "No buys in the last 24 hours." */
+export function replayEmptyText(d: ReplayAnswer["data"]): string {
+  return APP.replay.noBuys(windowWords(d.windowSeconds), utcMinute(d.sinceUnix));
+}
 
 export function filledText(t: Pick<ReplayResult["rungAuto"], "fills" | "buys" | "fillRate">): string {
   return APP.replay.filledOf(t.fills, t.buys, rateText(t.fillRate));

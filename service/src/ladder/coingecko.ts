@@ -21,6 +21,9 @@
 //   maxPagesPerFetch    2  -> at most 600 rows per refresh; the rule needs the latest ~130 buys.
 //   lateArrivalSeconds 180 -> each refresh re-asks the last 180 s, because rows reach the list up to ~181 s late;
 //                             duplicates are dropped by swap id.
+// The replay's wider windows (`wider: true`) are the one exception to the per-venue interval: a window the cache does not
+// reach back to may be read at once, one page, and only while the cache holds less than a page; the per-minute cap,
+// the total budget and the 429 cool-down apply to it as to every call.
 // The cache and the counters live in the service's `state` (keys `cg:*`). With the in-memory state every serverless
 // instance has its own; a shared store makes them one (README.md, "What persists").
 
@@ -218,7 +221,7 @@ export function makeCoinGeckoTrades(options: CoinGeckoTradesOptions = {}): CoinG
   const readEntry = async (address: string) => (await state.get<Entry>(K.venue(address))) ?? emptyEntry();
   const writeEntry = (address: string, e: Entry) => state.set(K.venue(address), e, o.keepSeconds * 1000);
 
-  async function refresh(address: string, e: Entry, sinceUnix: number): Promise<Entry> {
+  async function refresh(address: string, e: Entry, sinceUnix: number, maxPages: number): Promise<Entry> {
     const t = now();
     const toUnix = Math.floor(t / 1000);
     const incremental = e.rows.length > 0 && e.coveredSince !== null && e.coveredSince <= sinceUnix;
@@ -232,7 +235,7 @@ export function makeCoinGeckoTrades(options: CoinGeckoTradesOptions = {}): CoinG
       got.push(...r.data);
       cursor = r.next;
       pages++;
-    } while (cursor && pages < o.maxPagesPerFetch);
+    } while (cursor && pages < maxPages);
     const truncated = cursor !== null;
     let oldestGot = Infinity;
     for (const d of got) oldestGot = Math.min(oldestGot, tsOf(d));
@@ -250,8 +253,8 @@ export function makeCoinGeckoTrades(options: CoinGeckoTradesOptions = {}): CoinG
     for (const d of got) rows.set(rowKey(d), d);
     let newestTs = e.newestTs;
     for (const d of got) newestTs = newestTs === null ? tsOf(d) : Math.max(newestTs, tsOf(d));
-    // prune old rows
-    const keepFrom = toUnix - o.keepSeconds;
+    // prune old rows (a wider window asked for older ones: those are kept until the next refresh)
+    const keepFrom = Math.min(toUnix - o.keepSeconds, sinceUnix);
     for (const [k, d] of rows) if (tsOf(d) < keepFrom) rows.delete(k);
     const next: Entry = { rows: [...rows.values()], coveredSince: Math.max(coveredSince ?? keepFrom, keepFrom), newestTs, lastFetchMs: t };
     await writeEntry(address, next);
@@ -265,26 +268,34 @@ export function makeCoinGeckoTrades(options: CoinGeckoTradesOptions = {}): CoinG
     if (!Number.isFinite(sinceUnix)) throw new CoinGeckoError("sinceUnix must be a number");
     // One venue at a time in this process: concurrent requests wait for the refresh in progress and then find the
     // cache fresh, so they share one call.
+    // The rows of an entry from sinceUnix, and from when they are complete (told to the caller when it asks).
+    const answer = (e: Entry) => {
+      opt?.onCovered?.(Math.max(sinceUnix, e.coveredSince ?? sinceUnix));
+      return rowsSince(e, sinceUnix);
+    };
     return exclusive(state, K.venue(address), async () => {
       const t = now();
       const e = await readEntry(address);
+      // A wider window than the cache holds is worth one more page only while the cache holds less than a page: a page
+      // of the wider window is its newest rows, so it could not reach further back than the cache already does.
+      const widen = opt?.wider === true && !(e.coveredSince !== null && e.coveredSince <= sinceUnix);
       const fresh = e.lastFetchMs > 0 && t - e.lastFetchMs < o.minIntervalSeconds * 1000;
-      if (fresh) {
+      if ((fresh && !widen) || (widen && e.rows.length >= o.perPage)) {
         await state.incr(K.hits);
-        return rowsSince(e, sinceUnix);
+        return answer(e);
       }
       const why = await blocked(t);
       if (why && e.rows.length > 0) {
         await state.incr(K.held);
-        return rowsSince(e, sinceUnix);
+        return answer(e);
       }
       try {
-        return rowsSince(await refresh(address, e, sinceUnix), sinceUnix);
+        return answer(await refresh(address, e, sinceUnix, widen ? 1 : o.maxPagesPerFetch));
       } catch (err) {
         if (err instanceof CoinGeckoError) {
           if (e.rows.length > 0 && err.status !== 401 && err.status !== 403) {
             await state.incr(K.held);
-            return rowsSince(e, sinceUnix);
+            return answer(e);
           }
           throw err;
         }

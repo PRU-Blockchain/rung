@@ -47,6 +47,15 @@ import {
   tipRanges,
   tokensText,
   vsSeenText,
+  dataLine,
+  initialAmountText,
+  mintFieldError,
+  readBuyStore,
+  buyStoreText,
+  replayDataText,
+  replayEmptyText,
+  replaySummaryText,
+  isReplayEmpty,
 } from "./app-logic.ts";
 
 const MINT = "9BB6NFEcjBCtnNLFko2FqVQBq8HHM13kCyYcdQbgpump";
@@ -372,7 +381,63 @@ test("test levels from the address bar: local development only, whole basis poin
   assert.deepEqual(l.rungsBps, [50, 66, 136], "the answer itself is not changed");
 });
 
-test("a slow approval is named: the wallet came back with too little of the buy's lifetime left", () => {
+test("replay: the window actually read, singular and plural, an empty state instead of 0 buys", () => {
+  const at = Date.UTC(2026, 11, 11, 13, 0) / 1000; // 13:00 UTC
+  const data = (windowSeconds: number | null | undefined, rowsReceived: number) => ({ source: "CoinGecko onchain API", sinceUnix: at, rowsReceived, windowSeconds });
+  assert.equal(replayDataText(data(900, 2)), "Trades since 13:00 UTC (the last 15 minutes); 2 rows read.");
+  assert.equal(replayDataText(data(3600, 1)), "Trades since 13:00 UTC (the last hour); 1 row read.");
+  assert.equal(replayDataText(data(86400, 148)), "Trades since 13:00 UTC (the last 24 hours); 148 rows read.");
+  assert.equal(replayDataText(data(null, 600)), "Trades since 13:00 UTC; 600 rows read.", "a window not read whole: no window named");
+  assert.equal(replayDataText(data(undefined, 3)), "Trades since 13:00 UTC (the last 15 minutes); 3 rows read.", "an older server: 15 minutes");
+  assert.equal(replaySummaryText(1), "This token's last 1 real buy, re-checked under two rules");
+  assert.equal(replaySummaryText(50), "This token's last 50 real buys, re-checked under two rules");
+  assert.equal(replayEmptyText(data(86400, 0)), "No buys in the last 24 hours.");
+  assert.equal(replayEmptyText(data(3600, 0)), "No buys in the last hour.");
+  assert.equal(replayEmptyText(data(null, 0)), "No buys since 13:00 UTC.");
+  const answer = (buys: number | null) => ({ result: buys === null ? null : { rungAuto: { buys } } }) as never;
+  assert.equal(isReplayEmpty(answer(null)), true);
+  assert.equal(isReplayEmpty(answer(0)), true);
+  assert.equal(isReplayEmpty(answer(1)), false);
+});
+
+test("amount: 0.01 SOL is the starting value, so a pasted token alone asks for the ladder", () => {
+  assert.equal(initialAmountText(undefined), "0.01");
+  assert.equal(initialAmountText(""), "0.01");
+  assert.equal(initialAmountText("  "), "0.01");
+  assert.equal(initialAmountText("0.05"), "0.05", "a remembered amount still comes back");
+  assert.deepEqual(parseAmount(initialAmountText(undefined), 100_000_000n), { kind: "ok", value: 10_000_000n });
+  // a server maximum below 0.01: the usual check says so
+  const low = parseAmount(initialAmountText(undefined), 5_000_000n);
+  assert.equal(low.kind === "error" && low.message, APP.buy.amountMax("0.005 SOL"));
+  assert.equal(APP.buy.amountMax("0.1 SOL"), "Up to 0.1 SOL per buy on this site.");
+});
+
+test("remembered inputs: the amount only; a max slippage typed earlier never comes back", () => {
+  assert.deepEqual(readBuyStore('{"amount":"0.05","cap":"0.01"}'), { amount: "0.05" });
+  assert.deepEqual(readBuyStore('{"cap":"0.01"}'), {});
+  assert.deepEqual(readBuyStore(null), {});
+  assert.deepEqual(readBuyStore("not json"), {});
+  assert.deepEqual(readBuyStore('{"amount":5}'), {});
+  assert.deepEqual(JSON.parse(buyStoreText("0.05")), { amount: "0.05" });
+});
+
+test("token field: a message as soon as the text is not a token address", () => {
+  assert.equal(mintFieldError("not-a-token"), APP.tokenInvalid);
+  assert.equal(mintFieldError(MINT.slice(0, 20)), APP.tokenInvalid);
+  assert.equal(mintFieldError(""), null);
+  assert.equal(mintFieldError("   "), null);
+  assert.equal(mintFieldError(MINT), null);
+  assert.equal(mintFieldError(`https://pump.fun/coin/${MINT}`), null);
+});
+
+test("ladder line: 1 trade, 2 trades; the pooled table's sentence beside it when it was mixed in", () => {
+  assert.equal(dataLine({ tradesUsed: 1, newestTradeAgeSeconds: 40 }), "1 trade used; the newest is 40 s old.");
+  assert.equal(dataLine({ tradesUsed: 2, newestTradeAgeSeconds: null }), "2 trades used.");
+  assert.equal(dataLine({ tradesUsed: 1, newestTradeAgeSeconds: null }, "measured+prior"), `1 trade used. ${APP.buy.kind["measured+prior"]}`);
+  assert.equal(dataLine({ tradesUsed: 120, newestTradeAgeSeconds: 40 }, "measured"), "120 trades used; the newest is 40 s old.");
+});
+
+test("a slow approval is named:the wallet came back with too little of the buy's lifetime left", () => {
   // signed at 1000, valid until 1147 (about 30 s); the wallet returned at 1144: nothing can land in three slots
   assert.equal(slowApproval({ signSlot: 1000n, walletReturnedSlot: 1144n, validUntilSlot: 1147n }), true);
   assert.equal(slowApproval({ signSlot: 1000n, walletReturnedSlot: 1150n, validUntilSlot: 1147n }), true, "past the last valid slot");

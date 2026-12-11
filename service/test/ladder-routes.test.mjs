@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 
 import { PublicKey } from "@rung/client";
 import { CURVE_K, reconstruct } from "../src/ladder/reconstruct.ts";
+import { defaultLimits } from "../src/index.ts";
 import { DEVNET_GENESIS_HASH } from "../src/rpc.ts";
 import { curveAccounts, fakePoolFeeConfig, fakeRpc, fixture, poolAccounts, poolKOf, tsOf } from "./ladder/helpers.ts";
 import { getFrom, reply, testEnv } from "./helpers/env.mjs";
@@ -145,6 +146,10 @@ test("GET /api/replay: a pool is replayed with the chain's constant product; buy
   assert.ok(r.body.result.rungAuto.buys > 0 && r.body.result.rungAuto.buys <= 50);
   assert.equal(r.body.result.buys.length, r.body.result.rungAuto.buys);
   assert.equal(r.body.data.source, "CoinGecko onchain API");
+  // 50 buys inside the first window: no wider window is read. The page cap cut it, so it says from when the rows are whole.
+  assert.equal(w.seen.cg.length, 2);
+  assert.equal(r.body.data.windowSeconds, null);
+  assert.ok(r.body.data.sinceUnix > p.newest + 5 - 900 && r.body.data.sinceUnix <= p.newest);
   const few = await json(await getFrom(env, `/api/replay?mint=${p.v.mint}&buys=5`));
   assert.equal(few.body.result.rungAuto.buys, 5);
   assert.deepEqual(few.body.result.buys, r.body.result.buys.slice(-5), "the latest buys, from the cache (no new CoinGecko call)");
@@ -171,7 +176,50 @@ test("GET /api/replay: a curve uses the protocol constant; without a key the his
   assert.equal(ok.status, 200, ok.text);
   assert.match(ok.body.k.source, /protocol constant/);
   assert.equal(ok.body.result.method, "closed form, protocol k");
+  assert.equal(ok.body.data.windowSeconds, 900);
+  assert.equal(ok.body.data.sinceUnix, Math.floor(c.newest + 5) - 900);
   const r = await json(await getFrom(envOf(world({ ...c, rows: c.v.rows }), c.newest + 5), `/api/replay?mint=${c.v.mint}`));
   assert.equal(r.status, 503);
   assert.match(r.body.error, /trade history is unavailable \(CoinGecko onchain API\)/);
+});
+
+test("GET /api/replay: a quiet token's window widens 15 min -> 1 h -> 24 h until 50 buys are found, and says which window", async () => {
+  const c = olderCurve();
+  const replayAt = async (nowUnix, extra = {}) => {
+    const w = world({ ...c, rows: c.v.rows });
+    const r = await json(await getFrom(envOf(w, nowUnix, { coingeckoApiKey: CG_KEY, ...extra }), `/api/replay?mint=${c.v.mint}`));
+    assert.equal(r.status, 200, r.text);
+    return { ...r.body, cgCalls: w.seen.cg.length, now: Math.floor(nowUnix) };
+  };
+  // a few buys in the last 15 minutes (fewer than 50): the last hour is read
+  const some = await replayAt(c.newest + 840);
+  assert.equal(some.data.windowSeconds, 3600);
+  assert.equal(some.data.sinceUnix, some.now - 3600);
+  assert.equal(some.data.rowsReceived, c.v.rows.length);
+  assert.equal(some.result.rungAuto.buys, 50);
+  assert.equal(some.cgCalls, 2);
+  // nothing in the last 15 minutes, everything within the hour
+  const hour = await replayAt(c.newest + 1200);
+  assert.equal(hour.data.windowSeconds, 3600);
+  assert.equal(hour.result.rungAuto.buys, 50);
+  assert.equal(hour.cgCalls, 2);
+  // nothing in the last hour: the last 24 hours (rows older than the cache's 30 minutes included)
+  const day = await replayAt(c.newest + 7200);
+  assert.equal(day.data.windowSeconds, 86400);
+  assert.equal(day.data.sinceUnix, day.now - 86400);
+  assert.equal(day.result.rungAuto.buys, 50);
+  assert.equal(day.cgCalls, 3);
+  // nothing in 24 hours: no result, and the reason names the window
+  const none = await replayAt(c.newest + 25 * 3600);
+  assert.equal(none.result, null);
+  assert.equal(none.data.windowSeconds, 86400);
+  assert.equal(none.data.rowsReceived, 0);
+  assert.match(none.reason, /in the last 24 hours/);
+  assert.equal(none.cgCalls, 3);
+  // the budget holds: with 2 calls a minute the 24-hour window is not read, and the answer says the hour was used
+  const held = await replayAt(c.newest + 7200, { limits: { coingecko: { ...defaultLimits().coingecko, maxCallsPerMinute: 2 } } });
+  assert.equal(held.cgCalls, 2);
+  assert.equal(held.result, null);
+  assert.equal(held.data.windowSeconds, 3600);
+  assert.match(held.reason, /in the last 1 hour|in the last hour/);
 });
