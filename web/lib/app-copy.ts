@@ -114,6 +114,9 @@ export const APP = {
       amountShort: "Amount",
       connectWallet: "Connect wallet",
       chooseWallet: "Choose a wallet",
+      // A phone browser with no wallet in it: the chooser opens this page in the wallet app's own browser.
+      openIn: (wallet: string) => `Open in ${wallet}`,
+      opensInWallet: "Opens this page inside your wallet app.",
       close: "Close",
       connected: "Connected",
       buying: "Buying…",

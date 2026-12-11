@@ -81,6 +81,8 @@ export interface BuyCardProps {
   available: WalletName[] | null;
   onConnect: (name: WalletName) => void;
   onDisconnect: () => void;
+  /** A phone browser with no wallet in it: each wallet's link that opens this page in its app (lib/mobile-wallet.ts). */
+  walletLinks?: Record<WalletName, string> | null;
   /** Looks for wallets again at the moment of the click (extensions can inject late). */
   detectWallets: () => WalletName[];
   onDetected: (found: WalletName[]) => void;
@@ -204,6 +206,9 @@ export function BuyCard(p: BuyCardProps) {
     el.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
   }, [demoStep, demoRun]);
   const noWallet = !p.wallet && p.available !== null && p.available.length === 0;
+  // On a phone with no wallet in the browser, "Connect wallet" stays first and opens the page in the wallet app.
+  const phoneLinks = noWallet ? (p.walletLinks ?? null) : null;
+  const demoFirst = noWallet && !phoneLinks;
 
   // "Try the demo": its status is brought into view as it changes, the same way.
   const trial = p.tryDemo ?? null;
@@ -224,7 +229,7 @@ export function BuyCard(p: BuyCardProps) {
     const found = p.detectWallets();
     p.onDetected(found);
     if (found.length === 1) p.onConnect(found[0]);
-    else if (found.length > 1) {
+    else if (found.length > 1 || p.walletLinks) {
       setChoices(found);
       setChooser(true);
     }
@@ -398,7 +403,7 @@ export function BuyCard(p: BuyCardProps) {
           <button type="button" className="btn primary big" disabled aria-describedby="buy-hint">
             {B.buyButton}
           </button>
-        ) : !p.wallet && noWallet ? (
+        ) : !p.wallet && demoFirst ? (
           // no wallet in the browser: the two wallet-less ways, side by side; each one acts on its own tap
           <div className="cta-pair">
             <button type="button" className="btn primary big two-line" onClick={p.onDemo} aria-describedby="buy-hint">
@@ -440,6 +445,7 @@ export function BuyCard(p: BuyCardProps) {
         {!p.wallet && chooser && (
           <WalletChooser
             names={choices}
+            links={choices.length === 0 ? phoneLinks : null}
             icons={icons}
             busy={p.walletBusy}
             onPick={(n) => {
@@ -481,7 +487,7 @@ export function BuyCard(p: BuyCardProps) {
           <p id="buy-hint" className="cta-hint">
             {p.buyNote ?? T.hint}
           </p>
-        ) : noWallet ? (
+        ) : demoFirst ? (
           <p id="buy-hint" className="cta-hint">
             {D.install}{" "}
             <a href={D.phantomUrl} rel="noopener noreferrer" target="_blank">
@@ -920,6 +926,8 @@ function TrialStatus(p: {
 /** The wallet choice when two wallets are installed: a small dialog over the card, above the button. */
 function WalletChooser(p: {
   names: WalletName[];
+  /** A phone with no wallet in the browser: "Open in …" rows, each one a wallet's link to this page. */
+  links?: Record<WalletName, string> | null;
   icons: WalletIcons;
   busy: WalletName | null;
   onPick: (n: WalletName) => void;
@@ -938,16 +946,16 @@ function WalletChooser(p: {
   });
   // Focus moves into the chooser once, when it opens.
   useEffect(() => {
-    if (autoFocus) box.current?.querySelector<HTMLButtonElement>(".wallet-opt")?.focus();
+    if (autoFocus) box.current?.querySelector<HTMLElement>(".wallet-opt")?.focus();
   }, [autoFocus]);
   useEffect(() => {
     const onClose = (refocus: boolean) => closeRef.current(refocus);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose(true);
       if (e.key === "Tab" && box.current) {
-        const items = [...box.current.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+        const items = [...box.current.querySelectorAll<HTMLElement>("button:not(:disabled), a[href]")];
         if (items.length === 0) return;
-        const i = items.indexOf(document.activeElement as HTMLButtonElement);
+        const i = items.indexOf(document.activeElement as HTMLElement);
         const next = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : i === items.length - 1 ? 0 : i + 1;
         e.preventDefault();
         items[next].focus();
@@ -981,6 +989,14 @@ function WalletChooser(p: {
           {p.busy === n ? B.connecting : WALLET_LABEL[n]}
         </button>
       ))}
+      {p.links &&
+        (["phantom", "solflare"] as const).map((n) => (
+          <a key={n} className="wallet-opt" href={p.links?.[n]} rel="noopener">
+            <WalletIcon name={n} src={p.icons[n]} size={30} />
+            {C.openIn(WALLET_LABEL[n])}
+          </a>
+        ))}
+      {p.links && <p className="wallet-pop-note">{C.opensInWallet}</p>}
       {(p.onDemo || p.onTry) && (
         <div className="wallet-opt-pair" role="group" aria-labelledby="wallet-pair-h">
           <p id="wallet-pair-h" className="pair-label">
