@@ -1088,14 +1088,14 @@ function steadyChain(
  * more times and within `READ_RETRY_BUDGET_MS` of `clock`, stopping at the next try once `cancel` is pressed. For the
  * reads before a run (the market, the rent, the token balance). Past them the read's error is thrown.
  */
-export async function readWithRetry<T>(read: () => Promise<T>, o: { clock?: PassClock; cancel?: { readonly aborted: boolean } } = {}): Promise<T> {
+export async function readWithRetry<T>(read: () => Promise<T>, o: { clock?: PassClock; cancel?: { readonly aborted: boolean }; limitMs?: number } = {}): Promise<T> {
   const clock = o.clock ?? defaultClock();
   const startedAt = clock.now();
   const cancelledAtStart = Boolean(o.cancel?.aborted);
   const stop = () => !cancelledAtStart && Boolean(o.cancel?.aborted);
   for (let attempt = 1; ; attempt++) {
     try {
-      return await bounded(read, { clock, limitMs: attemptLimit(clock.now() - startedAt), what: "a read before the buy", stop });
+      return await bounded(read, { clock, limitMs: o.limitMs ?? attemptLimit(clock.now() - startedAt), what: "a read before the buy", stop });
     } catch (e) {
       if (e instanceof CallStopped || attempt > READ_RETRIES || clock.now() - startedAt + PASS_LAG_WAIT_MS > READ_RETRY_BUDGET_MS || stop()) throw e;
       await clock.sleep(PASS_LAG_WAIT_MS);
@@ -1127,6 +1127,11 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
   const slotEstimate = () => logSlot + BigInt(Math.floor(Math.max(0, clock.now() - logSlotAt) / PASS_SLOT_MS));
   /** The order's last slots, where the loop makes its last tries without a pause. */
   const inLastSlots = () => retryUntil !== undefined && slotEstimate() >= retryUntil - PASS_PAUSE_STOP_SLOTS;
+  /**
+   * A Cancel pressed while a read hangs leaves that read (the next pass starts with the cancel). Off once the run only
+   * reports (a landing's details, the last looks after expiry): those reads go on, a cancel changes nothing there.
+   */
+  let cancelStops = true;
   /** Failed reads tried again so far (a status read that needed more than one try is followed by a fresh price read). */
   const readTries = { count: 0 };
   const chain = steadyChain(p.chain, clock, {
@@ -1136,7 +1141,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     tries: readTries,
     // A Cancel pressed while the read is being retried: stop at the next try. The pause's status read also stops
     // once the order's last slots begin (the pause then ends, and the loop makes its last tries).
-    stop: (cancelledAtStart) => (!cancelledAtStart && Boolean(p.cancel?.aborted)) || (probing && inLastSlots()),
+    stop: (cancelledAtStart) => (cancelStops && !cancelledAtStart && Boolean(p.cancel?.aborted)) || (probing && inLastSlots()),
   });
 
   // (a) the one-time key, to the caller before anything else.
@@ -1367,6 +1372,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
 
   // Ends a run on a landing.
   const landed = async (status: LandedStatus, slot: bigint): Promise<DirectRunResult> => {
+    cancelStops = false;
     flushRefusal(true);
     if (status.err) {
       const failure = classifyFailure(status.err, (await chain.getTransactionLogs(buySignature)) ?? []);
@@ -1440,6 +1446,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
    * for `settleSlots` slots, then makes one last status check; only that decides "not bought".
    */
   const settle = async (slot: bigint, why: string): Promise<DirectRunResult> => {
+    cancelStops = false;
     flushRefusal(false);
     note({ slot, action: "expired", reason: why });
     const settleSlots = p.settleSlots ?? DEFAULT_SETTLE_SLOTS;
@@ -2076,9 +2083,12 @@ export function connectionChain(connection: Connection, options: { pool?: PoolAc
       return { blockhash: b.blockhash, lastValidBlockHeight: BigInt(b.lastValidBlockHeight) };
     },
     waitForSlotAfter: async (after) => {
-      for (;;) {
+      // At most about READ_ATTEMPT_TIMEOUT_MS of polls: a wait the sender has left (its time limit) does not poll on.
+      const polls = Math.max(1, Math.ceil(READ_ATTEMPT_TIMEOUT_MS / Math.max(pollMs, 100)));
+      for (let i = 0; ; i++) {
         const s = BigInt(await connection.getSlot("processed"));
         if (s > after) return s;
+        if (i + 1 >= polls) throw new Error(`the slot did not move past slot ${after} in ${polls} reads`);
         await sleep(pollMs);
       }
     },

@@ -105,6 +105,8 @@ interface Scenario {
   /** The chain and the road as the buy sees them (a read or a send that hangs); `press` presses Cancel. */
   chain?: (c: Chain, w: World, press: () => void) => Chain;
   transport?: (t: Transport, w: World) => Transport;
+  /** The backend as the page reaches it (an /api call that hangs). */
+  fetch?: (f: ReturnType<typeof backend>) => ReturnType<typeof backend>;
   /** The clock's timer moves its time on (`timedClock` in fake-world.ts): a call that never answers reaches its limit. */
   timed?: boolean;
 }
@@ -208,7 +210,7 @@ async function drive(s: Scenario): Promise<Run> {
       rungsBps: rungs,
       capBps: s.capBps ?? 5_000,
       config: CONFIG,
-      fetch: backend(w),
+      fetch: s.fetch ? s.fetch(backend(w)) : backend(w),
       chain: s.chain ? s.chain(w.chain(), w, press) : w.chain(),
       transport: s.transport ? s.transport(w.transport(), w) : w.transport(),
       ...(s.marketFails ? { loadMarket: failing(s.marketFails, MARKET) } : { market: MARKET }),
@@ -433,6 +435,11 @@ const SCENARIOS: Record<string, Scenario> = {
     cancelWhen: (s) => s === 1_006n,
     chain: (c, w) => ({ ...c, readReference: (k) => (w.slot >= 1_006n ? never() : c.readReference(k)) }),
   },
+  // Review, 12 Dec 2026: the backend's relayer key, read before the wallet, never answers.
+  "26f the backend's /api/relayer never answers: could not start, nothing was sent": {
+    timed: true,
+    fetch: (f) => (url, init) => (url.endsWith("/api/relayer") ? never() : f(url, init)),
+  },
   "23e mainnet's road: the wallet's check would fail, the bundle is dropped until the buy expires": {
     wallet: "lighthouse-tight",
     world: { bundleOnly: true, dropFirst: 1, price: (s) => (s >= 1_001n ? up(50) : up(0)) },
@@ -590,4 +597,34 @@ test("12 Dec: reads and sends that never answer end plainly; the record is asked
   const refused = await drive(SCENARIOS["11f record refused by the co-sign rules (HTTP 400): not asked again, higher levels cannot open"]);
   assert.equal(refused.w.cosigned.filter((tx) => isIx(tx.instructions[0], DIRECT_IX.recordReference)).length, 1);
   assert.ok(refused.frames.some((f) => head(f.text) === S.aboveOpenNoRaise(1, "1%")), "the card says higher levels cannot open");
+});
+
+test("review 12 Dec: a market read that takes 3 s in all (several calls, a cold proxy) is not cut by one read's limit", async () => {
+  const w = new World({ oneRead: true, anyStatus: true, pair: false });
+  const clock = sceneClock(w, true);
+  const market = { venue: "Curve" as const, tokenProgram: TOKEN_PROGRAM_ID, buybackRecipient: BUYBACK, seen: { expectedTokens: EXPECTED, quoteReserve: SEEN_Q, baseReserve: SEEN_B } };
+  const h = buy(
+    {
+      baseUrl: "http://rung.test",
+      wallet: { provider: w.signer(), publicKey: USER.publicKey },
+      mint: MINT,
+      amountLamports: AMOUNT,
+      rungsBps: RUNGS,
+      capBps: 5_000,
+      config: CONFIG,
+      fetch: backend(w),
+      chain: w.chain(),
+      transport: w.transport(),
+      loadMarket: async () => {
+        for (let i = 0; i < 3; i++) await clock.timer!(1_000);
+        return market;
+      },
+      tokenAccountRent: 2_039_280n,
+      tokenBalanceBefore: 0n,
+      clock,
+    },
+    {},
+  );
+  const r = await h.result;
+  assert.equal(r.outcome, "filled");
 });

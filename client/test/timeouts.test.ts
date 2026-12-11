@@ -274,3 +274,57 @@ test("the site's relayer: HTTP 429, 408 and 5xx are failures of the road (asked 
     assert.equal(e instanceof Refusal, refusal, `HTTP ${status}`);
   }
 });
+
+// --- review, 12 Dec 2026 ------------------------------------------------------------------------------
+
+test("review: Cancel pressed while the fill's details are read (the buy landed): still reported as filled", async () => {
+  const w = jito();
+  const base = w.chain();
+  let logsCalls = 0;
+  let waits = 0;
+  const chain: Chain = {
+    ...base,
+    getTransactionLogs: async (s) => (++logsCalls === 1 ? null : base.getTransactionLogs(s)),
+    waitForSlotAfter: (s) => {
+      if (logsCalls >= 1 && waits++ === 0) {
+        w.cancel.aborted = true;
+        return never();
+      }
+      return base.waitForSlotAfter(s);
+    },
+  };
+  const r = await settles(runDirectBuy(params(w, { chain, clock: timedClock() })));
+  assert.equal(r.value?.outcome, "filled", String(r.error ?? r.value?.reason));
+});
+
+test("review: Cancel pressed while the last looks after expiry hang: ends as not bought, not as an error", async () => {
+  const w = jito({ land: "never" });
+  const base = w.chain();
+  let expired = false;
+  let waits = 0;
+  const chain: Chain = {
+    ...base,
+    waitForSlotAfter: (s) => {
+      if (expired && waits++ === 0) {
+        w.cancel.aborted = true;
+        return never();
+      }
+      return base.waitForSlotAfter(s);
+    },
+  };
+  const onLog = (e: DirectLogEntry) => void (e.action === "expired" && (expired = true));
+  const r = await settles(runDirectBuy(params(w, { chain, clock: timedClock(), onLog })));
+  assert.equal(r.value?.outcome, "not-bought", String(r.error ?? r.value?.reason));
+});
+
+test("review: connectionChain's wait for the next slot stops polling on its own when the slot does not move", async () => {
+  const { connectionChain } = await import("../src/index");
+  let calls = 0;
+  const connection = { getSlot: async () => (calls++, 5) } as never;
+  const c = connectionChain(connection, { pollMs: 0 });
+  await assert.rejects(c.waitForSlotAfter(5n), /did not move past slot 5/);
+  const after = calls;
+  await new Promise((r) => setTimeout(r, 20));
+  assert.equal(calls, after, "no poller left behind");
+  assert.ok(after <= Math.ceil(READ_ATTEMPT_TIMEOUT_MS / 100) + 1, `${after} polls`);
+});

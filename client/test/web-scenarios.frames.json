@@ -597,6 +597,11 @@
   "+7 not-bought | The connection to the Solana network dropped while your buy was out. [tried / not used / not used] <Your signed buy may still fill until it expires, about 30 seconds after you approved. Check your wallet's activity before you buy again.> <Reason: readReference did not answer within 500 ms>",
   "end | error: readReference did not answer within 500 ms"
  ],
+ "26f the backend's /api/relayer never answers: could not start, nothing was sent": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+1 not-bought | The buy could not start. Nothing was sent. [not used / not used / not used] <Nothing was paid.> <Try again in a moment. If it keeps failing, reload the page.> <Reason: a read before the buy did not answer within 500 ms>",
+  "end | error: a read before the buy did not answer within 500 ms"
+ ],
  "23e mainnet's road: the wallet's check would fail, the bundle is dropped until the buy expires": [
   "+0 building | Building the buy… [waiting / waiting / waiting]",
   "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
