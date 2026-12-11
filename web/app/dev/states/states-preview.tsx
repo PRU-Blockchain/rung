@@ -9,6 +9,7 @@ import { atLeastTokens } from "@/lib/min-tokens";
 
 import { BuyCard, type BuyCardProps, type LadderState } from "../../buy/buy-card";
 import { ReplayResultView } from "../../replay/replay-app";
+import StairsBackdrop from "../../stairs-backdrop";
 
 const noop = () => undefined;
 const MINT = "Samp1eMint111111111111111111111111111pump";
@@ -97,7 +98,10 @@ const base: BuyCardProps = {
   walletMsg: null,
   available: ["phantom", "solflare"],
   onConnect: noop,
+  noAutoFocus: true,
   onDisconnect: noop,
+  detectWallets: () => ["phantom", "solflare"],
+  onDetected: noop,
   hasInputs: true,
   ladder: ok(LADDER),
   onRefresh: noop,
@@ -120,8 +124,16 @@ const running = (live: Live): Partial<BuyCardProps> => ({ live, liveRungs: RUNGS
 
 const STATES: { name: string; props: Partial<BuyCardProps> }[] = [
   {
-    name: "Empty, no wallet (wallet choice open)",
+    name: "Empty, two wallets installed, choice open",
     props: { mintText: "", amountText: "", wallet: null, hasInputs: false, ladder: { status: "idle" }, canBuy: false, buyNote: APP.buy.connectFirst, preview: { chooserOpen: true } },
+  },
+  {
+    name: "Empty, one wallet installed (one tap connects it)",
+    props: { mintText: "", amountText: "", wallet: null, available: ["phantom"], detectWallets: () => ["phantom"], hasInputs: false, ladder: { status: "idle" }, canBuy: false, buyNote: APP.buy.connectFirst },
+  },
+  {
+    name: "Empty, no wallet installed",
+    props: { mintText: "", amountText: "", wallet: null, available: [], detectWallets: () => [], hasInputs: false, ladder: { status: "idle" }, canBuy: false, buyNote: APP.buy.connectFirst },
   },
   { name: "Reading the ladder", props: { ladder: { status: "loading", key: "sample" }, canBuy: false, buyNote: APP.buy.needLadder } },
   { name: "Ladder ready", props: {} },
@@ -171,6 +183,15 @@ const REPLAY: ReplayAnswer = {
 export default function StatesPreview() {
   return (
     <>
+    <section className="stage state-stage" aria-labelledby="state-stage">
+      <StairsBackdrop />
+      <h2 id="state-stage">
+        <span className="sample-tag">{APP.preview.sample}</span> Ladder ready, on the home page background
+      </h2>
+      <div className="stage-card">
+        <BuyCard {...base} />
+      </div>
+    </section>
     <div className="states">
       {STATES.map((s, i) => (
         <section key={s.name} className="state" aria-labelledby={`state-${i}`}>

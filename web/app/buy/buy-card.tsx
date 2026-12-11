@@ -3,7 +3,7 @@
 // The buy card, drawn from what it is given: no fetch, no wallet call, no timer. app/buy/buy-app.tsx
 // holds the state and the buy; app/dev/states draws every state from a fixed example.
 
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import type { ServiceConfig } from "@rung/client/web";
 
@@ -69,6 +69,9 @@ export interface BuyCardProps {
   available: WalletName[] | null;
   onConnect: (name: WalletName) => void;
   onDisconnect: () => void;
+  /** Looks for wallets again at the moment of the click (extensions can inject late). */
+  detectWallets: () => WalletName[];
+  onDetected: (found: WalletName[]) => void;
 
   /** Token and amount are both valid (a ladder is asked for, or would be). */
   hasInputs: boolean;
@@ -106,6 +109,8 @@ export interface BuyCardProps {
   onBuy: () => void;
   onCancel: () => void;
 
+  /** app/dev/states: no field takes the focus by itself. */
+  noAutoFocus?: boolean;
   /** app/dev/states only: open the parts that otherwise open on a tap. */
   preview?: { capOpen?: boolean; chooserOpen?: boolean; advancedOpen?: boolean };
 }
@@ -125,10 +130,21 @@ export function BuyCard(p: BuyCardProps) {
   const shownCapBps = data && s.status === "ok" ? data.capBps : (userBps ?? p.cap.suggestedBps);
   const showCapRow = p.hasInputs || p.cap.own;
 
+  // One wallet in the browser: its own connect request opens at once. Two: a small chooser over the card.
+  const [choices, setChoices] = useState<WalletName[]>(p.preview?.chooserOpen ? (p.available ?? []) : []);
+  const connectRef = useRef<HTMLButtonElement>(null);
   const connect = () => {
-    const found = p.available ?? [];
+    const found = p.detectWallets();
+    p.onDetected(found);
     if (found.length === 1) p.onConnect(found[0]);
-    else setChooser((o) => !o);
+    else if (found.length > 1) {
+      setChoices(found);
+      setChooser(true);
+    }
+  };
+  const closeChooser = (refocus: boolean) => {
+    setChooser(false);
+    if (refocus) connectRef.current?.focus();
   };
 
   return (
@@ -179,7 +195,7 @@ export function BuyCard(p: BuyCardProps) {
         <label htmlFor="mint" className="box-label">
           {C.tokenShort}
         </label>
-        <MintInput id="mint" value={p.mintText} onChange={p.onMintText} onBlur={p.onMintBlur} invalid={Boolean(p.mintError)} disabled={running} />
+        <MintInput id="mint" value={p.mintText} onChange={p.onMintText} onBlur={p.onMintBlur} invalid={Boolean(p.mintError)} disabled={running} autoFocusDesktop={!p.preview && !p.noAutoFocus} />
         <p id="mint-help" className={p.mintError ? "field-error" : "sr-only"} role={p.mintError ? "alert" : undefined}>
           {p.mintError ?? APP.tokenHelp}
         </p>
@@ -223,18 +239,22 @@ export function BuyCard(p: BuyCardProps) {
             {running ? C.buying : done ? C.buyAgain : B.buyButton}
           </button>
         ) : (
-          <button type="button" className="btn primary big" onClick={connect} disabled={p.walletBusy !== null} aria-expanded={chooser} aria-controls="wallet-choice" aria-describedby="buy-hint">
+          <button ref={connectRef} type="button" className="btn primary big" onClick={connect} disabled={p.walletBusy !== null} aria-haspopup="dialog" aria-expanded={chooser} aria-controls={chooser ? "wallet-choice" : undefined} aria-describedby="buy-hint">
             {p.walletBusy ? B.connecting : C.connectWallet}
           </button>
         )}
         {!p.wallet && chooser && (
-          <div id="wallet-choice" className="wallet-choice" role="group" aria-label={C.chooseWallet}>
-            {(["phantom", "solflare"] as const).map((n) => (
-              <button key={n} type="button" className="btn" onClick={() => p.onConnect(n)} disabled={p.walletBusy !== null}>
-                {p.walletBusy === n ? B.connecting : WALLET_LABEL[n]}
-              </button>
-            ))}
-          </div>
+          <WalletChooser
+            names={choices}
+            busy={p.walletBusy}
+            onPick={(n) => {
+              p.onConnect(n);
+              closeChooser(false);
+            }}
+            onClose={closeChooser}
+            anchor={connectRef}
+            autoFocus={!p.preview?.chooserOpen}
+          />
         )}
         {!p.wallet && p.available !== null && p.available.length === 0 && <p className="field-help">{B.noWallet}</p>}
         {p.walletMsg && (
@@ -538,6 +558,72 @@ function LiveStatus(p: {
         <summary>{B.logHeading}</summary>
         <div className="fold-body">{p.logs.length === 0 ? <p className="field-help">{B.logEmpty}</p> : <pre className="log">{p.logs.join("\n")}</pre>}</div>
       </details>
+    </div>
+  );
+}
+
+/** The wallet choice when two wallets are installed: a small dialog over the card, above the button. */
+function WalletChooser(p: {
+  names: WalletName[];
+  busy: WalletName | null;
+  onPick: (n: WalletName) => void;
+  onClose: (refocus: boolean) => void;
+  anchor: RefObject<HTMLButtonElement | null>;
+  autoFocus: boolean;
+}) {
+  const box = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(p.onClose);
+  const { anchor, autoFocus } = p;
+  useEffect(() => {
+    closeRef.current = p.onClose;
+  });
+  // Focus moves into the chooser once, when it opens.
+  useEffect(() => {
+    if (autoFocus) box.current?.querySelector<HTMLButtonElement>(".wallet-opt")?.focus();
+  }, [autoFocus]);
+  useEffect(() => {
+    const onClose = (refocus: boolean) => closeRef.current(refocus);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose(true);
+      if (e.key === "Tab" && box.current) {
+        const items = [...box.current.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+        if (items.length === 0) return;
+        const i = items.indexOf(document.activeElement as HTMLButtonElement);
+        const next = e.shiftKey ? (i <= 0 ? items.length - 1 : i - 1) : i === items.length - 1 ? 0 : i + 1;
+        e.preventDefault();
+        items[next].focus();
+      }
+    };
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (box.current?.contains(t) || anchor.current?.contains(t)) return;
+      onClose(false);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("pointerdown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("pointerdown", onDown);
+    };
+  }, [anchor]);
+  return (
+    <div id="wallet-choice" ref={box} className="wallet-pop" role="dialog" aria-modal="false" aria-labelledby="wallet-choice-h">
+      <div className="wallet-pop-head">
+        <p id="wallet-choice-h">{C.chooseWallet}</p>
+        <button type="button" className="icon-btn small" aria-label={C.close} onClick={() => p.onClose(true)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M6 6l12 12M18 6 6 18" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+          </svg>
+        </button>
+      </div>
+      {p.names.map((n) => (
+        <button key={n} type="button" className="wallet-opt" onClick={() => p.onPick(n)} disabled={p.busy !== null}>
+          <span className="wallet-mark" aria-hidden="true">
+            {WALLET_LABEL[n].slice(0, 1)}
+          </span>
+          {p.busy === n ? B.connecting : WALLET_LABEL[n]}
+        </button>
+      ))}
     </div>
   );
 }

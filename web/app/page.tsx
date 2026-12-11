@@ -10,6 +10,7 @@ import { STATUS, explorerAddress, explorerTx } from "@/lib/status";
 import { AppFoot, AppNav } from "./app-shell";
 import BuyApp from "./buy/buy-app";
 import HowItWorks from "./how-it-works";
+import StairsBackdrop from "./stairs-backdrop";
 
 // The home page is the buy card (Dec 11, 2026): the card first, then how it works in three drawings,
 // the numbers, the way to Replay and the source, and the counter for whoever wants to check.
@@ -47,6 +48,7 @@ export default function Home() {
       <AppNav current="buy" />
       <main id="top">
         <section className="stage">
+          <StairsBackdrop />
           <div className="wrap">
             <h1 className="stage-claim">{APP.headline}</h1>
             <div className="stage-card">
