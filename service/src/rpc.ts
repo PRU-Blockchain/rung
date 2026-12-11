@@ -112,8 +112,12 @@ export function makeForwarder(url: string | URL, fetchFn: FetchFn = fetch, label
   };
 }
 
+/** The RPC was busy or unreachable (HTTP 429 or 5xx): worth asking again, and says nothing about its network. */
+export class RpcBusyError extends Error {}
+
 export async function genesisHashVia(forward: Forwarder): Promise<string> {
   const r = await forward(JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getGenesisHash" }));
+  if (r.status === 429 || r.status >= 500) throw new RpcBusyError(`the RPC answered HTTP ${r.status} to getGenesisHash`);
   if (r.status !== 200) throw new Error(`the RPC answered HTTP ${r.status} to getGenesisHash`);
   let answer: { result?: unknown };
   try {

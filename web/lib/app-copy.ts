@@ -1,15 +1,18 @@
 // Every text of the two app pages (/buy and /replay), in one file, as lib/copy.ts does for the
-// home page. Plain and short. The headline, its fine print and the lead are the team's exact
-// words (Dec 10, 2026); every other line adds no number or comparison of its own.
+// home page. Plain and short. The headline, the line under it, the proof line and the note on
+// 'room' are the README's words (Dec 11, 2026); every other line adds no number or comparison of its own.
 // Pure (no imports): lib/app-logic.ts and its node tests read it too.
 
 export const APP = {
   // --- shared -------------------------------------------------------------------
   name: "Rung Auto",
-  headline: "Close to GMGN's Auto fill rate, with at least 3 times less room for sandwich bots.",
+  headline: "Stop guessing slippage.",
+  subline: "Three slippage levels measured from each token's own trades. One signature, nothing deposited.",
   lead: "Buy a pump.fun token with one signature, straight from your wallet. Three rising slippage levels measured from the token's own recent trades.",
-  fineprint:
-    "Replayed on 125,609 real pump.fun buys across three windows, 20–22 Nov 2026. 'Room' is an upper limit: the most a bot could have taken, not money actually taken.",
+  proof: "Replayed on 125,609 real pump.fun buys: the fill rate of GMGN's Auto (99.02% against 99.04%), with about 6 times less room for sandwich bots.",
+  roomNote: "'Room' is an upper limit: the most a bot could have taken, not money actually taken.",
+  // app/not-found.tsx
+  notFound: { title: "This page does not exist.", buy: "Buy", replay: "Replay" },
   nav: { home: "Home", buy: "Buy", replay: "Replay", github: "GitHub", label: "Pages" },
   // app/dev/states: every state of the buy card on one page (local development only).
   preview: {

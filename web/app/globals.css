@@ -74,12 +74,12 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
 .stage .wrap { padding-block: 8px 40px; display: flex; flex-direction: column; align-items: center; }
 .stage-claim {
   margin: 0 0 16px; max-width: 34ch; text-align: center; font-family: var(--f-display); font-stretch: 112%; font-weight: 780;
-  font-size: clamp(22px, 2.1vw, 30px); line-height: 1.08; letter-spacing: -0.022em; text-wrap: balance;
+  font-size: clamp(28px, 2.7vw, 40px); line-height: 1.08; letter-spacing: -0.022em; text-wrap: balance;
 }
 @media (max-height: 760px) and (min-width: 641px) {
   .nav .wrap { padding-block: 8px; }
   .stage .wrap { padding-top: 2px; }
-  .stage-claim { font-size: 23px; max-width: 44ch; margin-bottom: 12px; }
+  .stage-claim { font-size: 31px; max-width: 44ch; margin-bottom: 12px; }
 }
 
 /* Behind the first screen: stairs on both sides, rising toward the card, with a green light that climbs them;
@@ -106,7 +106,6 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
 .stairs .back .edge { stroke: color-mix(in oklab, var(--fg) 10%, transparent); stroke-width: 1.1; }
 /* the green light that climbs the main flight, one step after another */
 .stairs .glint { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; opacity: 0; filter: drop-shadow(0 0 6px var(--accent)) drop-shadow(0 0 18px color-mix(in oklab, var(--accent) 70%, transparent)); }
-.stairs.faint { --clear: 940px; opacity: 0.5; }
 @media (prefers-reduced-motion: no-preference) {
   .stairs .step { animation: stair-in 1.4s var(--ease-out) calc(0.25s + var(--i) * 0.08s) both; }
   .stairs .glint { animation: stair-glint calc(var(--n) * 0.75s) ease-out calc(2.2s + var(--s) * 0.75s) infinite; }
@@ -171,6 +170,7 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
 .stage-media.is-svg .stage-veil, .stage-media.is-failed .stage-veil { display: none; }
 @media (max-width: 900px) { .stage-sides { display: none; } }
 .stage-card { width: 100%; max-width: 468px; }
+.stage-sub { margin: -6px 0 16px; max-width: 780px; text-align: center; font-size: 15.5px; line-height: 1.45; color: #B3BBC3; text-wrap: balance; }
 .stage-fine { margin: 18px 0 0; max-width: 62ch; text-align: center; font-size: 12.5px; line-height: 1.5; color: var(--muted); text-wrap: balance; }
 @media (prefers-reduced-motion: no-preference) {
   .stage-card { animation: card-in 0.55s var(--ease-out) both; }
@@ -303,6 +303,23 @@ summary::-webkit-details-marker { display: none; }
 .foot p { margin: 0; overflow-wrap: anywhere; }
 .foot a { color: var(--muted); }
 .foot a:hover { color: var(--fg); }
+/* the Android app and its video: an earlier version, kept last and quiet */
+.foot .foot-old { margin-top: 6px; font-size: 12.5px; opacity: 0.7; }
+/* a source under each number of the strip */
+.strip-src { align-self: flex-start; font-size: 12.5px; color: var(--muted); text-underline-offset: 3px; }
+.strip-src:hover { color: var(--fg); }
+/* /replay: the home video's still frame, faint, at both sides, under the page */
+.replay-sides { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden;
+  -webkit-mask-image: linear-gradient(180deg, transparent 0, #000 40px, #000 55%, transparent 90%);
+  mask-image: linear-gradient(180deg, transparent 0, #000 40px, #000 55%, transparent 90%); }
+.replay-side {
+  position: absolute; top: 0; left: 0; width: calc(50% - 400px); height: 860px; object-fit: cover; object-position: 50% 28%;
+  opacity: 0.38; filter: brightness(0.82) contrast(1.1);
+  -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 30%, #000 70%, transparent 100%);
+  mask-image: linear-gradient(90deg, transparent 0, #000 30%, #000 70%, transparent 100%);
+}
+.replay-side.mirror { left: auto; right: 0; transform: scaleX(-1); }
+@media (max-width: 1180px) { .replay-sides { display: none; } }
 
 @media (max-width: 900px) {
   .how-steps { grid-template-columns: minmax(0, 1fr); gap: 26px; max-width: 460px; }
@@ -313,7 +330,8 @@ summary::-webkit-details-marker { display: none; }
   .nav-links { gap: 0; font-size: 14px; }
   .nav-links a { padding: 6px 9px; }
   .stage .wrap { padding-block: 4px 32px; }
-  .stage-claim { font-size: 19px; margin-bottom: 12px; max-width: 30ch; }
+  .stage-claim { font-size: 24px; margin-bottom: 10px; max-width: 30ch; }
+  .stage-sub { font-size: 14px; margin: -4px 0 12px; }
   section.block .wrap { padding-block: 40px; }
   .strip { grid-template-columns: minmax(0, 1fr); }
   .strip li { padding: 16px 0; }

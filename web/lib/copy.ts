@@ -206,7 +206,7 @@ export const COPY = {
   explorerAll: "All transactions on Solana Explorer",
 
   // --- The home page since Dec 11, 2026: the buy card first, then three steps, the numbers and the
-  // links. Pieces of lines already on the site (APP.lead, APP.buy.ladderIntro, APP.fineprint, the band
+  // links. Pieces of lines already on the site (APP.lead, APP.buy.ladderIntro, APP.proof, the band
   // above); no new number or claim.
   home: {
     howHeading: "How it works",
@@ -217,6 +217,10 @@ export const COPY = {
     ],
     proofLabel: "In numbers",
     replayed: { big: "125,609", text: "real pump.fun buys replayed", small: "three windows, 20–22 Nov 2026" },
+    // where each number of the strip is measured: the README section, and docs/NUMBERS.md for the band's two
+    sourceLabel: "source",
+    sourceReplay: "https://github.com/PRU-Blockchain/rung#measured-on-125609-real-buys",
+    sourceNumbers: "https://github.com/PRU-Blockchain/rung/blob/main/docs/NUMBERS.md",
     replayLink: "Replay a token",
     replayText: "Re-check its latest real buys under two rules. No wallet needed.",
     githubLink: "Source on GitHub",

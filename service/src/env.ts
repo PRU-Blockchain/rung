@@ -48,6 +48,8 @@ export interface ServiceEnv {
   allowedOrigins?: string[];
   /** Milliseconds since the epoch. */
   now: () => number;
+  /** Waits this many milliseconds (tests pass their own); a timer when absent. */
+  sleep?: (ms: number) => Promise<void>;
   fetch: (input: string, init?: RequestInit) => Promise<Response>;
   state: ServiceState;
   log: (line: string) => void;
