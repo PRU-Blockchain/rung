@@ -3,9 +3,9 @@ import type { Metadata } from "next";
 import { APP } from "@/lib/app-copy";
 
 import { AppFoot, AppNav } from "../app-shell";
-import "../tool.css";
 import BuyApp from "./buy-app";
 
+// The buy card on its own (the README and posts link to rungbot.xyz/buy); the home page shows the same card.
 export const metadata: Metadata = {
   title: APP.buy.metaTitle,
   description: APP.lead,
@@ -16,10 +16,16 @@ export default function BuyPage() {
   return (
     <>
       <AppNav current="buy" />
-      <main className="tool">
-        <div className="wrap">
-          <BuyApp />
-        </div>
+      <main>
+        <section className="stage">
+          <div className="wrap">
+            <h1 className="stage-claim">{APP.headline}</h1>
+            <div className="stage-card">
+              <BuyApp />
+            </div>
+            <p className="stage-fine">{APP.fineprint}</p>
+          </div>
+        </section>
       </main>
       <AppFoot />
     </>
