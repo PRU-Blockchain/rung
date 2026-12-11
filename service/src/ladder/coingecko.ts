@@ -138,11 +138,24 @@ const ACTIVE_KEEP_MS = 60_000;
 const idAddress = (rel: any) => String(rel?.data?.id ?? "").replace(/^solana_/, "");
 const plainText = (v: unknown) => (typeof v === "string" && v.trim() !== "" && v.length <= 64 ? v.trim() : undefined);
 
-/** The busiest venue Rung can buy on in one megafilter page (see `activeToken`), or null. */
+/** A venue is steady when its price moved at most this much in the last 5 and 15 minutes and it holds this much liquidity. */
+export const STEADY = { m5Pct: 5, m15Pct: 15, reserveUsd: 50_000 };
+function isSteady(a: any): boolean {
+  const pct = (v: unknown) => (v === undefined || v === null || v === "" ? NaN : Math.abs(Number(v)));
+  const m5 = pct(a?.price_change_percentage?.m5);
+  const m15 = pct(a?.price_change_percentage?.m15);
+  return m5 <= STEADY.m5Pct && m15 <= STEADY.m15Pct && Number(a?.reserve_in_usd) >= STEADY.reserveUsd;
+}
+
+/**
+ * The venue to suggest from one megafilter page (see `activeToken`), or null: of the venues Rung can buy on, the
+ * busiest steady one (`STEADY`: a token going vertical is a poor first token to try, since its buys often do not fill);
+ * when none is steady, the busiest.
+ */
 export function pickActive(body: any): ActiveToken | null {
   const pools: any[] = Array.isArray(body?.data) ? body.data : [];
   const included: any[] = Array.isArray(body?.included) ? body.included : [];
-  let best: { mint: string; tx: number; pool: any } | null = null;
+  let best: { mint: string; tx: number; pool: any; steady: boolean } | null = null;
   for (const p of pools) {
     const dex = p?.relationships?.dex?.data?.id;
     if (dex !== "pump-fun" && dex !== "pumpswap") continue;
@@ -151,7 +164,8 @@ export function pickActive(body: any): ActiveToken | null {
     if (dex === "pump-fun" && p.attributes?.launchpad_details?.completed === true) continue;
     const m5 = p.attributes?.transactions?.m5 ?? {};
     const tx = (Number(m5.buys) || 0) + (Number(m5.sells) || 0);
-    if (!best || tx > best.tx) best = { mint, tx, pool: p };
+    const steady = isSteady(p.attributes);
+    if (!best || (steady && !best.steady) || (steady === best.steady && tx > best.tx)) best = { mint, tx, pool: p, steady };
   }
   if (!best) return null;
   const mint = best.mint;
@@ -268,8 +282,8 @@ export function makeCoinGeckoTrades(options: CoinGeckoTradesOptions = {}): CoinG
    * One token trading right now on a venue Rung buys on, or null (no key, a limit, a failed call, no candidate). Never
    * throws. One megafilter call (page 1: pump.fun curves and PumpSwap pools with at least 5 transactions in the last 5
    * minutes, CoinGecko's 5-minute trending order); of those, a SOL-quoted venue `resolveVenue` would pick (an open curve,
-   * or a pool with the token as base and wrapped SOL as quote) of a pump.fun mint, the one with the most transactions in the
-   * last 5 minutes. The answer, also "none", is kept in the state for 60 s.
+   * or a pool with the token as base and wrapped SOL as quote) of a pump.fun mint: the steady one (`STEADY`) with the most
+   * transactions in the last 5 minutes, or the busiest when none is steady. The answer, also "none", is kept in the state for 60 s.
    */
   async function activeToken(): Promise<ActiveToken | null> {
     try {

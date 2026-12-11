@@ -12,7 +12,7 @@ Why it matters: [Bitquery counted](https://bitquery.io/investigations/solana-san
 - **About 6 times less room for sandwich bots:** about 1,240 SOL against 7,704 SOL for GMGN's Auto (16%); at least 3 times less in every test window, whichever window the rule was fitted on (10–29%). "Room" is the most a sandwich bot could have taken: an upper limit, not money taken. "GMGN's Auto" is the slippage GMGN's buy panel sets from its market-cap table, used in one try.
 - **Fill rate level with GMGN's Auto:** 99.02% against 99.04% (99.024 and 99.037 before rounding). When approving in the wallet takes about 4.3 seconds (20 slots) the price moves meanwhile, and Rung Auto fills more: 98.40% against 97.78%.
 - **It held on fresh data:** the rules were fitted on November. On a fresh 8 Dec window rebuilt from CoinGecko data, Rung Auto filled 0.28 percentage points more buys than GMGN's Auto, with 21% of its room (November: 16%).
-- **Live on Solana mainnet:** the same flow has made twelve buys on six tokens, signed in Phantom and in Solflare, and two cancels. **Attacked with seven strategies** against the real pump.fun and PumpSwap programs: a large buy hit by a classic sandwich overpaid 0.99% with the ladder and 10–13% with a flat 30%.
+- **Live on Solana mainnet:** the same flow has made thirteen buys on six tokens, signed in Phantom and in Solflare, and two cancels. **Attacked with seven strategies** against the real pump.fun and PumpSwap programs: a large buy hit by a classic sandwich overpaid 0.99% with the ladder and 10–13% with a flat 30%.
 
 | | Fill rate: approved at once / after about 4.3 s in the wallet | Room for sandwich bots in SOL: approved at once / after about 4.3 s (share of GMGN's) | Built |
 |---|---|---|---|
@@ -63,7 +63,7 @@ Rung placed 2nd overall at the Dev3pack Global Hackathon (Nov 27–29, 2026), ou
 | CoinGecko onchain endpoint | What it feeds | Code |
 |---|---|---|
 | `/networks/solana/pools/{address}/trades/range` (pool trades by range) | **In the product, on every ladder:** the token's latest trades (up to 600 per refresh; the rule weighs the latest buys, up to 100 per level) set the three levels on the buy card and on the replay page. In the measurements: the trade lists of the November windows and of the 8 Dec window | [`coingecko.ts`](service/src/ladder/coingecko.ts); [`collect.mjs`](measure/coingecko/collect.mjs), [`live-window.mjs`](measure/coingecko/live-window.mjs) |
-| `/pools/megafilter` (networks=solana, dexes=pump-fun,pumpswap) | **In the product:** when a token has not traded in the last hour, the replay page suggests a pump.fun token that is trading now: the busiest one on CoinGecko's 5-minute trending page (one call, kept 60 s). The site's demo starts with the same token. In the measurements: finding the curves and pools that trade during a window; picking active pools for the delay measurement | [`coingecko.ts`](service/src/ladder/coingecko.ts); [`live-window.mjs`](measure/coingecko/live-window.mjs), [`live-lag.mjs`](measure/coingecko/live-lag.mjs) |
+| `/pools/megafilter` (networks=solana, dexes=pump-fun,pumpswap) | **In the product:** when a token has not traded in the last hour, the replay page suggests a pump.fun token that is trading now: the busiest steady one on CoinGecko's 5-minute trending page (price within 5% over 5 minutes, at least $50,000 of liquidity; one call, kept 60 s). The site's demo starts with the same token. In the measurements: finding the curves and pools that trade during a window; picking active pools for the delay measurement | [`coingecko.ts`](service/src/ladder/coingecko.ts); [`live-window.mjs`](measure/coingecko/live-window.mjs), [`live-lag.mjs`](measure/coingecko/live-lag.mjs) |
 | `/networks/solana/new_pools` (new pools) | Pools created during the window | [`live-window.mjs`](measure/coingecko/live-window.mjs) |
 | `/networks/solana/pools/{address}/trades` (recent pool trades) | The delay measurement: the list ran a median 11 s behind the chain in a 30-minute run | [`live-lag.mjs`](measure/coingecko/live-lag.mjs) |
 | `/networks/solana/pools/multi/{addresses}` (pool details) | Pool attributes (creation time, composition and others) of the window's venues | [`collect.mjs`](measure/coingecko/collect.mjs), [`live-window.mjs`](measure/coingecko/live-window.mjs) |
@@ -153,7 +153,7 @@ Across the twelve cells we compared, the two replays are at most 0.13 percentage
 2. **See a level raised on mainnet.** On 10 Dec 2026 the reference record was written at slot 479,714,393, the device raised the level, and the buy filled at the second level (3%) at slot 479,714,443: [transaction](https://explorer.solana.com/tx/662MWR9mfoaDks2dxWUL1acUYHyombVweY2FUiAsHVu4z1vAwW8idYF97txC7v67SMyoqZewgooQrZ6ZXQS7rVfU).
 3. **Buy with 0.01 SOL.** Open [rungbot.xyz](https://rungbot.xyz), paste a token, connect a wallet and approve in your wallet within about 30 seconds. Free during the hackathon.
 
-**Mainnet buys with the new flow: twelve buys on six tokens, all 0.01 SOL, and two cancels**
+**Mainnet buys with the new flow: thirteen buys on six tokens, all 0.01 SOL, and two cancels**
 
 | What | Wallet | Result | Transaction |
 |---|---|---|---|
@@ -168,6 +168,7 @@ Across the twelve cells we compared, the two replays are at most 0.13 percentage
 | 11 Dec 2026, from the live site: the same `NV2RYH…` token, max slippage Auto 15% | Solflare | Filled at the first level (0.5%): record at slot 480,274,254, filled 11 slots later (slot 480,274,265) | [transaction](https://explorer.solana.com/tx/4q3MvoKnoBDCFoPA5ZDnSpsstiPiKTyHtdEDqTsXkAj2cBJCrWXHk5KDGEJHYnMd2ptUejVd5Zgne15J42Na5Jqp) |
 | 11 Dec 2026, from the live site: the same token again | Solflare | The buy landed in the same slot as its reference record (slot 480,274,388). A record is not usable in its own slot, so the program applied the first level (0.5%) to the price signed; filled with 158.40 tokens against 158.29 quoted | [transaction](https://explorer.solana.com/tx/mbeTtvurgga7amWbnaTWg9vtPiEyjTodYPVjpFrmCFjHr195R7ip2pUhYdzL5kENWjDwCSwmbfKW8fjoytGgxVA) |
 | 11 Dec 2026, from the live site: PumpSwap pool token `CSocnz…` (the receipt shown above) | Solflare | Filled at the first level (0.5%) with exactly the quoted tokens: record at slot 480,279,288, filled 4 slots later (slot 480,279,292) | [transaction](https://explorer.solana.com/tx/49JpNwMJfzxZQSBncAmz98JWWFxnRrRGEQ6qFuZA7vbxawK4u6xntLw893C68hBAxhHYWcvLiNhbSd7aJAVKL375) |
+| 11 Dec 2026, from a local build of the site with the buy loop that reads less and paces its turns: the same `NV2RYH…` token | Solflare | Filled at the first level (0.5%) one slot after its reference record: record at slot 480,312,996, filled at slot 480,312,997, with 146.01 tokens against 145.98 quoted | [transaction](https://explorer.solana.com/tx/pFsYaDP5xybhxEkuUYZagGsafnb9uacxK4eVm4hRLGcfcs76prvXiM2HDMEjTCcWN1dDoPA5yRuSXVkbwqukpJN) |
 | 11 Dec 2026, from the live site, the same `NV2RYH…` token, max slippage set by hand to 0.01%: cancelled before the wallet approved | Phantom (browser extension) | The relayer wrote the reference record directly at level 255 (cancelled), slot 480,257,931; no buy left the wallet | [transaction](https://explorer.solana.com/tx/48rygXMCnrD8GEozdtESZ1qs5EJD1T6mUBfwDuq4zCQFTv6EKtAruXrHB5zqSFB49vJ2Yh3nmiy9purRNjCq8dus) |
 | 11 Dec 2026, from the live site, the same token and max slippage: cancelled while the buy was waiting | Phantom (browser extension) | Reference record at slot 480,259,207, level set to 255 at slot 480,259,234 (27 slots later); no buy left the wallet | [transaction](https://explorer.solana.com/tx/4XRkvGYTPerHaQf5hhcDYGgV7XyhQaBCse7oGxeuRG9z4iU44Qu8B2rFPosCDGqEJGSFQeLfRyFQcMhFGjkhs28Y) |
 
@@ -220,8 +221,8 @@ RUNG_RELAYER_EPHEMERAL=1          # a throwaway relayer: ladders and replays wor
 
 ```bash
 cargo build-sbf --arch v3 --tools-version v1.58 && cargo +stable test -p rung   # 310 Rust tests of the program (LiteSVM), 7 of them attack tests
-(cd client && npm ci && npm test)       # 317 client tests
-(cd service && npm ci && npm test)      # 226 service tests
+(cd client && npm ci && npm test)       # 333 client tests
+(cd service && npm ci && npm test)      # 228 service tests
 (cd web && npm ci && npm test)          # 56 web tests
 ```
 

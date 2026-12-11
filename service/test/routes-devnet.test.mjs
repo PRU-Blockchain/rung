@@ -6,7 +6,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { Keypair, SystemProgram, Transaction, base64Decode, base64Encode, buildRecordTransaction } from "@rung/client";
-import { DEVNET_GENESIS_HASH, checkRpcRequest, checkRpcUrl, genesisHashVia, makeForwarder } from "../src/rpc.ts";
+import { DEVNET_GENESIS_HASH, MAINNET_RPC_METHODS, checkRpcRequest, checkRpcUrl, genesisHashVia, makeForwarder } from "../src/rpc.ts";
 import { BASE, getFrom, postTo, reply, testEnv } from "./helpers/env.mjs";
 
 const relayer = Keypair.generate();
@@ -38,6 +38,14 @@ test("checkRpcRequest allows the sender's methods, single and batch, and refuses
   assert.match(checkRpcRequest({ jsonrpc: "2.0", id: 1, method: "getProgramAccounts" }).reason, /not forwarded/);
   assert.equal(checkRpcRequest([]).ok, false);
   assert.equal(checkRpcRequest({ method: "getSlot" }).ok, false);
+});
+
+test("checkRpcRequest: getEpochInfo (read-only; the buy loop's block-height bound) passes on devnet and mainnet; sends stay off mainnet", () => {
+  const epoch = { jsonrpc: "2.0", id: 1, method: "getEpochInfo", params: [{ commitment: "confirmed" }] };
+  assert.equal(checkRpcRequest(epoch).ok, true);
+  assert.equal(checkRpcRequest(epoch, MAINNET_RPC_METHODS).ok, true);
+  assert.equal(checkRpcRequest([epoch, { jsonrpc: "2.0", id: 2, method: "getSignatureStatuses", params: [[]] }], MAINNET_RPC_METHODS).ok, true);
+  assert.match(checkRpcRequest({ jsonrpc: "2.0", id: 1, method: "sendTransaction", params: [] }, MAINNET_RPC_METHODS).reason, /not forwarded/);
 });
 
 test("host and origin checks", async () => {

@@ -409,6 +409,12 @@ export function paidLine(l: Live): string {
   return l.landedFailed ? APP.buy.landedFailed : APP.buy.nothingPaid;
 }
 
+/** Under "Not bought.": why, in words, when the buy ran out without filling (not for a refusal, an error or a landed failure). */
+export function notBoughtWhy(l: Live, rungsBps: readonly number[]): string | null {
+  if (l.phase !== "not-bought" || l.refused || l.error || l.landedFailed) return null;
+  return l.open >= 3 && rungsBps.length >= 3 ? APP.buy.notBoughtAllLevels(pctText(rungsBps[2])) : APP.buy.notBoughtExpired;
+}
+
 // --- the receipt -----------------------------------------------------------------------------------
 
 export interface ReceiptInput {

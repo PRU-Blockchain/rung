@@ -24,6 +24,7 @@ import {
   isRunning,
   kindSentence,
   levelOpenedLine,
+  notBoughtWhy,
   paidLine,
   pctText,
   rungSourceText,
@@ -833,6 +834,7 @@ function LiveStatus(p: {
       {(live.phase === "not-bought" || live.phase === "cancelled") && (
         <div className="receipt">
           {!live.refused && <p className="paid-line">{paidLine(live)}</p>}
+          {notBoughtWhy(live, rungsBps) && <p className="tool-note">{notBoughtWhy(live, rungsBps)}</p>}
           {live.slowApproval && (
             <p className="tool-note" role="status">
               {B.slowApproval}

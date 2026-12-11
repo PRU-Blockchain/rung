@@ -182,7 +182,7 @@ With no buy in the last hour the answer is still 200, with an empty result:
 ### POST /api/rpc
 
 A JSON-RPC 2.0 request or a batch of up to 20, forwarded to the RPC if every method is one of:
-`getGenesisHash, getSlot, getBlockHeight, getLatestBlockhash, getAccountInfo,
+`getGenesisHash, getSlot, getBlockHeight, getEpochInfo, getLatestBlockhash, getAccountInfo,
 getMultipleAccounts, getBalance, getMinimumBalanceForRentExemption, getSignatureStatuses,
 getTransaction, simulateTransaction`, plus `sendTransaction` on devnet only (the devnet buy is
 simulated, then sent, through this proxy). On mainnet nothing is sent through it: the buy, the
