@@ -3,11 +3,15 @@
 // The buy card, drawn from what it is given: no fetch, no wallet call, no timer. app/buy/buy-app.tsx
 // holds the state and the buy; app/dev/states draws every state from a fixed example.
 
+import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 
 import type { ServiceConfig } from "@rung/client/web";
 
+import { amountPresets, isPresetPicked } from "@/lib/amount-presets";
 import { APP } from "@/lib/app-copy";
+import { DEMO_BUY, type DemoStep } from "@/lib/demo-buy";
+import { DEMO_AT_LEAST } from "@/lib/demo-play";
 import {
   type ApiFailure,
   type LadderResult,
@@ -42,6 +46,7 @@ import { type WalletIcons, WalletIcon, standardWalletIcons } from "./wallet-icon
 
 const B = APP.buy;
 const C = APP.buy.card;
+const D = APP.buy.demo;
 
 export type LadderState =
   | { status: "idle" }
@@ -110,6 +115,16 @@ export interface BuyCardProps {
   onBuy: () => void;
   onCancel: () => void;
 
+  /**
+   * "Watch a real buy" playing on the card (app/buy/buy-app.tsx): the step of the replay, `ended` once the receipt shows,
+   * `run` counts the plays (each one draws the steps again). The live fields above then carry the replay's frame.
+   */
+  demo?: { step: DemoStep; ended: boolean; run: number } | null;
+  /** Starts the replay (or plays it again). */
+  onDemo?: () => void;
+  /** Connect pressed while the replay shows: back to the normal card. */
+  onDemoStop?: () => void;
+
   /** app/dev/states: no field takes the focus by itself. */
   noAutoFocus?: boolean;
   /** app/dev/states only: open the parts that otherwise open on a tap. */
@@ -156,7 +171,28 @@ export function BuyCard(p: BuyCardProps) {
     return () => clearTimeout(t);
   }, [flash, keepFlash]);
 
+  // The amount's quick picks show while the amount field (or a pick) has the focus.
+  const [quickOpen, setQuickOpen] = useState(false);
+  const presets = amountPresets(p.maxAmountLamports);
+
+  // The replay: its status (under the button) is brought into view as it changes, with no smooth scroll when motion is reduced.
+  const demo = p.demo ?? null;
+  const demoStep = demo?.step;
+  const demoRun = demo?.run;
+  const cardRef = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (demoStep === undefined || demoStep === "ladder") return;
+    const el = cardRef.current?.querySelector<HTMLElement>(".status");
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (r.top >= 0 && r.bottom <= window.innerHeight) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+  }, [demoStep, demoRun]);
+  const noWallet = !p.wallet && p.available !== null && p.available.length === 0;
+
   const connect = () => {
+    p.onDemoStop?.();
     setIcons(standardWalletIcons());
     const found = p.detectWallets();
     p.onDetected(found);
@@ -172,10 +208,17 @@ export function BuyCard(p: BuyCardProps) {
   };
 
   return (
-    <section className="swap" aria-labelledby="buy-h">
+    <section ref={cardRef} className={`swap${demo ? " is-demo" : ""}`} aria-labelledby="buy-h">
       <div className="swap-head">
         <h2 id="buy-h">{B.buyButton}</h2>
-        <NetworkTag network={p.network} />
+        {demo ? (
+          <span className="pill demo-tag">
+            <PlayIcon />
+            {D.tag}
+          </span>
+        ) : (
+          <NetworkTag network={p.network} />
+        )}
         {p.wallet && (
           <div className={`wallet-chip${flash ? " fresh" : ""}`}>
             <WalletIcon name={p.wallet.name} src={icons[p.wallet.name]} size={18} />
@@ -197,6 +240,7 @@ export function BuyCard(p: BuyCardProps) {
           aria-expanded={advanced}
           aria-controls="buy-advanced"
           onClick={() => setAdvanced((o) => !o)}
+          disabled={Boolean(demo)}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true">
             <path d="M4 7h10M18 7h2M4 17h4M12 17h8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
@@ -207,7 +251,7 @@ export function BuyCard(p: BuyCardProps) {
       </div>
 
 
-      {advanced && (
+      {advanced && !demo && (
         <div id="buy-advanced" className="swap-adv">
           <p className="adv-title">{B.advanced}</p>
           {!mainnet && <p className="field-help">{B.tipsDevnet}</p>}
@@ -228,39 +272,82 @@ export function BuyCard(p: BuyCardProps) {
         </p>
       </div>
 
-      <div className={`swap-box${p.amountError ? " bad" : ""}`}>
-        <label htmlFor="amount" className="box-label">
-          {C.amountShort}
-        </label>
-        <div className="amount-row">
-          <input
-            id="amount"
-            className="amount-input"
-            inputMode="decimal"
-            autoComplete="off"
-            value={p.amountText}
-            onChange={(e) => p.onAmountText(e.target.value)}
-            onBlur={p.onAmountBlur}
-            aria-invalid={Boolean(p.amountError)}
-            aria-describedby="amount-help"
-            disabled={running}
-          />
-          <span className="sol-badge">
-            <svg viewBox="0 0 20 20" aria-hidden="true">
-              <path d="M5.5 4h12l-3 3h-12zM2.5 8.5h12l3 3h-12zM5.5 13h12l-3 3h-12z" fill="currentColor" />
-            </svg>
-            SOL
-          </span>
+      <div
+        className="amount-wrap"
+        onFocus={() => setQuickOpen(true)}
+        onBlur={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setQuickOpen(false);
+        }}
+      >
+        <div className={`swap-box${p.amountError ? " bad" : ""}`}>
+          <label htmlFor="amount" className="box-label">
+            {C.amountShort}
+          </label>
+          <div className="amount-row">
+            <input
+              id="amount"
+              className="amount-input"
+              inputMode="decimal"
+              autoComplete="off"
+              value={p.amountText}
+              onChange={(e) => p.onAmountText(e.target.value)}
+              onBlur={p.onAmountBlur}
+              onKeyDown={(e) => {
+                if (e.key === "Escape") setQuickOpen(false);
+              }}
+              aria-invalid={Boolean(p.amountError)}
+              aria-describedby="amount-help"
+              disabled={running}
+            />
+            <span className="sol-badge">
+              <svg viewBox="0 0 20 20" aria-hidden="true">
+                <path d="M5.5 4h12l-3 3h-12zM2.5 8.5h12l3 3h-12zM5.5 13h12l-3 3h-12z" fill="currentColor" />
+              </svg>
+              SOL
+            </span>
+          </div>
+          <p id="amount-help" className={p.amountError ? "field-error" : "field-help"} role={p.amountError ? "alert" : undefined}>
+            {p.amountError ?? B.amountMax(solText(p.maxAmountLamports))}
+          </p>
         </div>
-        <p id="amount-help" className={p.amountError ? "field-error" : "field-help"} role={p.amountError ? "alert" : undefined}>
-          {p.amountError ?? B.amountMax(solText(p.maxAmountLamports))}
-        </p>
+        {/* Over the gap under the field (the card keeps its height); a tap keeps the cursor in the field. */}
+        {quickOpen && !running && presets.length > 0 && (
+          <div className="amount-quick" role="group" aria-label={C.quickAmounts}>
+            {presets.map((v) => (
+              <button
+                key={v}
+                type="button"
+                className="quick"
+                aria-pressed={isPresetPicked(p.amountText, v)}
+                aria-label={C.quickAmount(v)}
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => p.onAmountText(v)}
+              >
+                {v}
+              </button>
+            ))}
+          </div>
+        )}
       </div>
 
       <LadderPanel {...p} data={data} notes={notes} capOpen={capOpen} setCapOpen={setCapOpen} shownCapBps={shownCapBps} showCapRow={showCapRow} />
 
       <div className="swap-cta">
-        {p.wallet ? (
+        {demo && !demo.ended ? (
+          // the replay's own button: what the buyer's card showed, nothing to press
+          <button type="button" className="btn primary big" disabled>
+            {p.live.phase === "idle" ? B.buyButton : C.buying}
+          </button>
+        ) : demo && noWallet ? (
+          <Link className="btn primary big" href="/replay">
+            {D.tryReplay}
+          </Link>
+        ) : !p.wallet && noWallet ? (
+          <button type="button" className="btn primary big two-line" onClick={p.onDemo} aria-describedby="buy-hint">
+            <span>{D.watch}</span>
+            <small>{D.noWalletNeeded}</small>
+          </button>
+        ) : p.wallet ? (
           <button type="button" className={`btn primary big${flash ? " just-connected" : ""}`} onClick={p.onBuy} disabled={!p.canBuy || flash !== null} aria-describedby="buy-hint">
             {flash ? (
               <>
@@ -283,7 +370,7 @@ export function BuyCard(p: BuyCardProps) {
           </button>
         )}
         <p className="sr-only" role="status" aria-live="polite">
-          {flash ? `${C.connected} · ${WALLET_LABEL[flash]}` : ""}
+          {flash ? `${C.connected} · ${WALLET_LABEL[flash]}` : demo?.step === "ladder" ? D.started : ""}
         </p>
         {!p.wallet && chooser && (
           <WalletChooser
@@ -294,25 +381,68 @@ export function BuyCard(p: BuyCardProps) {
               p.onConnect(n);
               closeChooser(false);
             }}
+            onDemo={
+              p.onDemo &&
+              (() => {
+                closeChooser(false);
+                p.onDemo?.();
+              })
+            }
             onClose={closeChooser}
             anchor={connectRef}
             autoFocus={!p.preview?.chooserOpen}
           />
         )}
-        {!p.wallet && p.available !== null && p.available.length === 0 && <p className="field-help">{B.noWallet}</p>}
         {p.walletMsg && (
           <p className="field-help" role="alert">
             {p.walletMsg}
           </p>
         )}
         {p.wallet && !mainnet && <p className="field-help">{B.walletNetworkHint("devnet")}</p>}
-        <p id="buy-hint" className="cta-hint">
-          {p.wallet && p.buyNote ? p.buyNote : C.approveSoon}
-        </p>
+        {demo ? (
+          demo.ended && (
+            <button type="button" className="link-btn cta-link" onClick={p.onDemo}>
+              {D.playAgain}
+            </button>
+          )
+        ) : noWallet ? (
+          <p id="buy-hint" className="cta-hint">
+            {D.install}{" "}
+            <a href={D.phantomUrl} rel="noopener noreferrer" target="_blank">
+              {WALLET_LABEL.phantom}
+            </a>{" "}
+            {D.installOr}{" "}
+            <a href={D.solflareUrl} rel="noopener noreferrer" target="_blank">
+              {WALLET_LABEL.solflare}
+            </a>
+            .
+          </p>
+        ) : (
+          <>
+            <p id="buy-hint" className="cta-hint">
+              {p.wallet && p.buyNote ? p.buyNote : C.approveSoon}
+            </p>
+            {!p.wallet && p.onDemo && (
+              <button type="button" className="link-btn cta-link" onClick={p.onDemo}>
+                {D.noWalletLink}
+              </button>
+            )}
+          </>
+        )}
       </div>
 
       {p.live.phase !== "idle" && p.liveRungs && (
-        <LiveStatus live={p.live} rungsBps={p.liveRungs} walletLine={p.walletLine} receiptData={p.receipt} network={p.network} cancelAsked={p.cancelAsked} onCancel={p.onCancel} logs={p.logs} />
+        <LiveStatus
+          live={p.live}
+          rungsBps={p.liveRungs}
+          walletLine={p.walletLine}
+          receiptData={p.receipt}
+          network={p.network}
+          cancelAsked={p.cancelAsked}
+          onCancel={p.onCancel}
+          logs={p.logs}
+          replay={Boolean(demo)}
+        />
       )}
 
       <div className="swap-foot">
@@ -347,6 +477,7 @@ function LadderPanel(
     showCapRow: boolean;
   },
 ) {
+  if (p.demo) return <DemoLadder live={p.live} run={p.demo.run} />;
   const s = p.ladder;
   const data = p.data;
   const running = isRunning(p.live);
@@ -521,6 +652,32 @@ function LadderPanel(
   );
 }
 
+/**
+ * The replay's ladder: the real buy's three levels and max slippage, and its "at least" line. What the transaction does
+ * not carry (the trades the levels came from, their age, Auto or Custom) is left out, not filled in.
+ */
+function DemoLadder({ live, run }: { live: Live; run: number }) {
+  const states = live.phase !== "idle" ? stepStates(live) : null;
+  return (
+    <div className="ladder">
+      <LadderSteps mode="ready" rungsBps={DEMO_BUY.rungsBps} capBps={DEMO_BUY.capBps} states={states} drawKey={`demo-${run}`} />
+      <p className="at-least">{C.atLeast(tokensText(DEMO_AT_LEAST, DEMO_BUY.decimals))}</p>
+      <div className="cap-row">
+        <span>{B.capLabel}</span>
+        <b className="num">{pctText(DEMO_BUY.capBps)}</b>
+      </div>
+    </div>
+  );
+}
+
+function PlayIcon() {
+  return (
+    <svg className="play-ic" viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M5 3.5v9l7.5-4.5z" fill="currentColor" />
+    </svg>
+  );
+}
+
 // --- live status and receipt ------------------------------------------------------------------------
 
 function LiveStatus(p: {
@@ -532,6 +689,8 @@ function LiveStatus(p: {
   cancelAsked: boolean;
   onCancel: () => void;
   logs: string[];
+  /** A replay of a real buy: the wallet step is the buyer's, and there is nothing to cancel. */
+  replay?: boolean;
 }) {
   const { live, rungsBps, receiptData } = p;
   const done = isDone(live);
@@ -542,13 +701,14 @@ function LiveStatus(p: {
       <h3 className="sr-only">{done ? B.receiptHeading : B.statusHeading}</h3>
       <p className="status-line" role="status" aria-live="polite">
         <span className="status-dot" aria-hidden="true" />
-        {statusText(live, rungsBps)}
+        {p.replay && live.phase === "wallet" ? D.wallet : statusText(live, rungsBps)}
       </p>
-      {live.phase === "wallet" && <p className="field-help">{B.walletHint}</p>}
+      {live.phase === "wallet" && !p.replay && <p className="field-help">{B.walletHint}</p>}
+      {p.replay && receiptData && <p className="field-help">{D.receiptNote}</p>}
       {opened && <p className="field-help">{opened}</p>}
       {p.walletLine && <p className="field-help">{p.walletLine}</p>}
 
-      {running && (
+      {running && !p.replay && (
         <div className="cancel-row">
           <button type="button" className="btn small" onClick={p.onCancel} disabled={p.cancelAsked} aria-describedby="cancel-note">
             {B.cancel}
@@ -611,6 +771,8 @@ function WalletChooser(p: {
   icons: WalletIcons;
   busy: WalletName | null;
   onPick: (n: WalletName) => void;
+  /** The third row: the replay of a real buy, no wallet. */
+  onDemo?: () => void;
   onClose: (refocus: boolean) => void;
   anchor: RefObject<HTMLButtonElement | null>;
   autoFocus: boolean;
@@ -666,6 +828,14 @@ function WalletChooser(p: {
           {p.busy === n ? B.connecting : WALLET_LABEL[n]}
         </button>
       ))}
+      {p.onDemo && (
+        <button type="button" className="wallet-opt demo-opt" onClick={p.onDemo} disabled={p.busy !== null}>
+          <span className="wallet-mark" aria-hidden="true">
+            <PlayIcon />
+          </span>
+          {D.chooserRow}
+        </button>
+      )}
     </div>
   );
 }

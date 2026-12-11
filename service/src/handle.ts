@@ -44,10 +44,11 @@ export const REPLAY_DEFAULT_BUYS = 50;
 export const REPLAY_MAX_BUYS = 200;
 /**
  * How far back the replay asks CoinGecko for trades (seconds): the last 15 minutes, then, while fewer buys than asked were
- * found, the last hour and the last 24 hours (one page each, at most two calls more; ladder/coingecko.ts `wider`).
+ * found, the last hour (one page, at most one call more; ladder/coingecko.ts `wider`). Never further: a token with no buy
+ * in the last hour gets an empty result and, when one can be found, a token that trades now (`suggestion`).
  */
-export const REPLAY_WINDOWS_SECONDS = [900, 3600, 86_400] as const;
-const windowWords = (s: number) => (s < 3600 ? `${s / 60} minutes` : s === 3600 ? "1 hour" : `${s / 3600} hours`);
+export const REPLAY_WINDOWS_SECONDS = [900, 3600] as const;
+const windowWords = (s: number) => (s < 3600 ? `${s / 60} minutes` : s === 3600 ? "hour" : `${s / 3600} hours`);
 
 class HttpError extends Error {
   constructor(
@@ -227,9 +228,11 @@ export function closeRecordsNow(env: ServiceEnv, how = "manual") {
 export function ladderDepsOf(env: ServiceEnv): LadderDeps {
   const forward = forwarderOf(env);
   const chain = makeChainReader((method, params) => rpcCall(forward, method, params), { now: env.now });
-  const cg = makeCoinGeckoTrades({ apiKey: env.coingeckoApiKey, state: env.state, fetch: env.fetch as typeof fetch, now: env.now, ...env.limits.coingecko });
-  return { readMarket: chain.readMarket, fetchTrades: cg.fetchTrades, now: env.now, prior: PRIORS[env.ladderPrior] };
+  return { readMarket: chain.readMarket, fetchTrades: coingeckoOf(env).fetchTrades, now: env.now, prior: PRIORS[env.ladderPrior] };
 }
+
+/** The CoinGecko adapter over this env: its key, its state (cache and budget), its fetch and clock. */
+const coingeckoOf = (env: ServiceEnv) => makeCoinGeckoTrades({ apiKey: env.coingeckoApiKey, state: env.state, fetch: env.fetch as typeof fetch, now: env.now, ...env.limits.coingecko });
 
 // --- routes ----------------------------------------------------------------------------------------
 
@@ -438,11 +441,16 @@ async function replayRoute(env: ServiceEnv, url: URL): Promise<Response> {
   if (isMayhemPool && result?.method.endsWith("fee model")) reasons.push("mayhem pool: PumpSwap's fee model is not valid there, prices are approximate");
   if (result?.method.startsWith("token tracking")) reasons.push("mayhem curve: the agent's trades break constant product, prices were tracked from token amounts");
   if (result?.method.startsWith("average-price")) reasons.push("no usable pair of rows: prices are the trades' average prices");
+  const found = result?.rungAuto.buys ?? 0;
+  // No buy to replay: one token that trades now, from CoinGecko (kept 60 s in the state). Its failure leaves it out.
+  const suggestion = found === 0 ? await coingeckoOf(env).activeToken().catch(() => null) : null;
   return jsonOf(200, {
     mint,
     venue: market.venue,
     venueAddress: market.venueAddress,
     requestedBuys: buys,
+    buys: found,
+    ...(suggestion && suggestion.mint !== mint ? { suggestion } : {}),
     k: { source: kSource, value: k ?? null },
     approximate: reasons.length > 0 || Boolean(result?.approximate),
     approximateReasons: reasons,

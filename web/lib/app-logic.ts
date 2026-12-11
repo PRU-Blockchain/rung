@@ -24,8 +24,12 @@ export interface ReplayAnswer {
   approximate: boolean;
   approximateReasons: string[];
   result: ReplayResult | null;
+  /** Buys replayed (0: none in the window read); absent from an older server. */
+  buys?: number;
+  /** With no buy to replay: one token that trades now on a venue Rung supports, when the server could find one. */
+  suggestion?: { mint: string; symbol?: string; name?: string };
   reason?: string;
-  /** windowSeconds: the window read (900, 3600, 86400), null when it was not read whole; absent from an older server (900). */
+  /** windowSeconds: the window read (900, 3600), null when it was not read whole; absent from an older server (900). */
   data: { source: string; rowsReceived: number; sinceUnix: number; windowSeconds?: number | null };
 }
 
@@ -485,6 +489,22 @@ export const isReplayEmpty = (a: Pick<ReplayAnswer, "result">) => !a.result || a
 /** "No buys in the last 24 hours." */
 export function replayEmptyText(d: ReplayAnswer["data"]): string {
   return APP.replay.noBuys(windowWords(d.windowSeconds), utcMinute(d.sinceUnix));
+}
+
+/** "Live…pump": a mint shortened for a button. */
+export const shortMint = (mint: string) => (mint.length > 10 ? `${mint.slice(0, 4)}…${mint.slice(-4)}` : mint);
+
+/**
+ * The empty replay's notice: no buy in the last hour, and the token the server suggests (one that trades now) as a button
+ * label, its symbol or a short mint. Null suggestion: the notice alone.
+ */
+export function replayEmptyNotice(a: Pick<ReplayAnswer, "data" | "suggestion">): { text: string; suggestion: { mint: string; label: string } | null } {
+  const R = APP.replay;
+  const s = a.suggestion && BASE58_ADDRESS.test(a.suggestion.mint) ? a.suggestion : null;
+  const symbol = s?.symbol?.trim();
+  const suggestion = s ? { mint: s.mint, label: symbol ? symbol : shortMint(s.mint) } : null;
+  if (a.data.windowSeconds === 3600) return { text: `${R.noBuysHour} ${suggestion ? R.tryLive : R.tryLiveNone}`, suggestion };
+  return { text: suggestion ? `${replayEmptyText(a.data)} ${R.tryLive}` : replayEmptyText(a.data), suggestion };
 }
 
 export function filledText(t: Pick<ReplayResult["rungAuto"], "fills" | "buys" | "fillRate">): string {

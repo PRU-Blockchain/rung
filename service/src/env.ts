@@ -89,7 +89,7 @@ function positiveInt(text: string | undefined, fallback: number, name: string): 
  *   NETWORK                    devnet (default) or mainnet
  *   RPC_URL                    devnet: default the public devnet RPC; mainnet: required, https, not local
  *   COINGECKO_API_KEY          optional; without it /api/ladder answers without history ("history-unavailable")
- *   MAX_AMOUNT_LAMPORTS        default 100000000 (0.1 SOL), at most 1 SOL
+ *   MAX_AMOUNT_LAMPORTS        default 10000000000 (10 SOL), at most 10 SOL
  *   RELAYER_TIP_MAX_LAMPORTS   default 5000 (1000..100000)
  *   JITO_REGION                all (default) or frankfurt | amsterdam | london | dublin
  *   COSIGN_RATE / RELAY_RATE / CLOSE_RATE   "max/seconds" pairs, e.g. 6/60,60/3600 (defaults as listed in README.md)

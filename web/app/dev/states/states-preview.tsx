@@ -84,7 +84,7 @@ const RECEIPT = receipt({
 const base: BuyCardProps = {
   network: "mainnet",
   buyEnabled: true,
-  maxAmountLamports: 100_000_000n,
+  maxAmountLamports: 10_000_000_000n,
   mintText: MINT,
   onMintText: noop,
   onMintBlur: noop,

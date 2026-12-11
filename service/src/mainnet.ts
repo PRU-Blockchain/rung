@@ -1,7 +1,7 @@
 // Mainnet's rules, and the shared ones for closing records. Pure apart from the Jito forwarder,
 // which gets `fetch` and the state injected.
 //
-//  - caps: the amount (MAX_AMOUNT_LAMPORTS, default 0.1 SOL) and the Jito tip (1,000..100,000 lamports).
+//  - caps: the amount (MAX_AMOUNT_LAMPORTS, default 10 SOL) and the Jito tip (1,000..100,000 lamports).
 //  - rate limits: sliding windows (co-signs: 6 per minute and 60 per hour), kept in the state.
 //  - the Jito route: four JSON-RPC methods only, each to its block-engine path on the configured
 //    region(s) only, one request per second per region (Jito's limit without an API key), and a
@@ -47,10 +47,10 @@ import { type ServiceState, exclusive, memoryState } from "./state.ts";
 
 export { RELAYER_TIP_DEFAULT_LAMPORTS, RELAYER_TIP_PAGE_MAX_LAMPORTS, TIP_HARD_MAX_LAMPORTS, TIP_MIN_LAMPORTS, checkAmountLamports, parseRelayerTip, parseTip };
 
-/** 0.1 SOL: the most one buy may spend unless MAX_AMOUNT_LAMPORTS says otherwise. */
-export const DEFAULT_MAX_AMOUNT_LAMPORTS = 100_000_000n;
-/** MAX_AMOUNT_LAMPORTS may not go above 1 SOL. */
-const MAX_AMOUNT_CEILING = 1_000_000_000n;
+/** 10 SOL: the most one buy may spend unless MAX_AMOUNT_LAMPORTS says otherwise (the owner's decision, 11 Dec 2026). */
+export const DEFAULT_MAX_AMOUNT_LAMPORTS = 10_000_000_000n;
+/** MAX_AMOUNT_LAMPORTS may not go above 10 SOL. */
+const MAX_AMOUNT_CEILING = 10_000_000_000n;
 /** Co-signs for the whole backend (one state). */
 export const COSIGN_LIMITS = [
   { windowMs: 60_000, max: 6 },

@@ -231,6 +231,28 @@ export function encodeDirectBuyArgs(a: DirectBuyArgs): Uint8Array {
   );
 }
 
+/**
+ * The arguments inside a `buy_direct` instruction's data (discriminator included), the inverse of `encodeDirectBuyArgs`;
+ * null when the data is not `buy_direct`. Used to read a landed buy back from the chain.
+ */
+export function decodeBuyDirectData(data: Uint8Array): DirectBuyArgs | null {
+  if (!startsWith(data, DIRECT_IX.buyDirect)) return null;
+  const rd = new Reader(data, 8);
+  return {
+    venue: enumName(VENUES, rd.u8(), "Venue"),
+    amount: rd.u64(),
+    expectedTokensSeen: rd.u64(),
+    seenQuoteReserve: rd.u64(),
+    seenBaseReserve: rd.u64(),
+    capBps: rd.u16(),
+    rungsBps: [rd.u16(), rd.u16(), rd.u16()],
+    signSlot: rd.u64(),
+    validUntilSlot: rd.u64(),
+    refKey: rd.pubkey(),
+    feeBps: rd.u16(),
+  };
+}
+
 // --- buy_direct -----------------------------------------------------------------------------------
 
 export interface DirectBuyParams {

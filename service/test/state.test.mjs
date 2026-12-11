@@ -120,7 +120,7 @@ test("serviceEnvFromVars: defaults, a prefix, and errors that never quote the RP
   const d = serviceEnvFromVars({}, deps);
   assert.equal(d.network, "devnet");
   assert.equal(d.rpcUrl, "https://api.devnet.solana.com/");
-  assert.equal(d.limits.maxAmountLamports, 100_000_000n);
+  assert.equal(d.limits.maxAmountLamports, 10_000_000_000n);
   assert.equal(d.coingeckoApiKey, undefined);
   // The default prior is the table built from CoinGecko trade rows; the three built from decoded blocks stay selectable.
   assert.equal(d.ladderPrior, "CG1");

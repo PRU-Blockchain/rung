@@ -1,6 +1,6 @@
 // Mainnet mode's rules (src/mainnet.ts, src/rpc.ts, the rate limiter of src/state.ts). Keys in memory, no network.
 // Ported from the direct-screen prototype. Changes: the rate limiter keeps its hits in the service's state and is
-// async; the default amount cap is 0.1 SOL (the prototype's 0.01 SOL was for testing); the prototype's fixed
+// async; the default amount cap is 10 SOL (the owner's decision of 11 Dec 2026; the prototype's 0.01 SOL was for testing); the prototype's fixed
 // mainnet port (5181) is gone (server.mjs takes PORT, default 5190).
 import { test } from "node:test";
 import assert from "node:assert/strict";
@@ -91,15 +91,17 @@ test("checkMainnetRpcUrl: required, https, not this machine (a fork), not devnet
 
 // --- amount and tip caps ---------------------------------------------------------------------------
 
-test("maxAmountFrom: default 0.1 SOL, whole lamports, bounded", () => {
-  assert.equal(DEFAULT_MAX_AMOUNT_LAMPORTS, 100_000_000n);
-  assert.equal(maxAmountFrom(undefined), 100_000_000n);
-  assert.equal(maxAmountFrom(""), 100_000_000n);
+test("maxAmountFrom: default 10 SOL, whole lamports, bounded at 10 SOL", () => {
+  assert.equal(DEFAULT_MAX_AMOUNT_LAMPORTS, 10_000_000_000n);
+  assert.equal(maxAmountFrom(undefined), 10_000_000_000n);
+  assert.equal(maxAmountFrom(""), 10_000_000_000n);
+  assert.equal(maxAmountFrom("10000000000"), 10_000_000_000n, "the ceiling itself");
+  assert.equal(maxAmountFrom("100000000"), 100_000_000n, "a lower cap (0.1 SOL) is one variable away");
   assert.equal(maxAmountFrom("10000000"), 10_000_000n, "the prototype's 0.01 SOL is still one variable away");
   assert.equal(maxAmountFrom("5000000"), 5_000_000n);
   assert.throws(() => maxAmountFrom("0"), /MAX_AMOUNT_LAMPORTS/);
   assert.throws(() => maxAmountFrom("0.01"), /MAX_AMOUNT_LAMPORTS/);
-  assert.throws(() => maxAmountFrom("1000000001"), /MAX_AMOUNT_LAMPORTS/);
+  assert.throws(() => maxAmountFrom("10000000001"), /MAX_AMOUNT_LAMPORTS/);
 });
 
 test("checkAmountLamports refuses more than the cap", () => {

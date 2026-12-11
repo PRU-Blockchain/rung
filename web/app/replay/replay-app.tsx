@@ -23,7 +23,7 @@ import {
   parseMint,
   pctText,
   replayDataText,
-  replayEmptyText,
+  replayEmptyNotice,
   replaySummaryText,
   solFloatText,
   tableCell,
@@ -79,6 +79,12 @@ function Replay({ fromUrl }: { fromUrl: string }) {
     }
   };
 
+  // One click on a suggested token: the address goes into the field and the page replays it (the URL starts it over).
+  const tryToken = (mint: string) => {
+    setText(mint);
+    router.replace(`${pathname}?mint=${encodeURIComponent(mint)}`, { scroll: false });
+  };
+
   const copyLink = async () => {
     try {
       await navigator.clipboard.writeText(window.location.href);
@@ -118,7 +124,7 @@ function Replay({ fromUrl }: { fromUrl: string }) {
           }}
         />
       )}
-      {view.status === "ok" && <ReplayResultView data={view.data} copied={copied} onCopy={copyLink} />}
+      {view.status === "ok" && <ReplayResultView data={view.data} copied={copied} onCopy={copyLink} onTry={tryToken} />}
     </>
   );
 }
@@ -167,7 +173,7 @@ function RuleCard({ name, t, maxSol, lead }: { name: string; t: ReplayResult["ru
   );
 }
 
-export function ReplayResultView({ data, copied, onCopy }: { data: ReplayAnswer; copied: boolean; onCopy: () => void }) {
+export function ReplayResultView({ data, copied, onCopy, onTry }: { data: ReplayAnswer; copied: boolean; onCopy: () => void; onTry?: (mint: string) => void }) {
   const r = data.result;
   const meta = (
     <p className="meta-row">
@@ -184,9 +190,26 @@ export function ReplayResultView({ data, copied, onCopy }: { data: ReplayAnswer;
   );
 
   if (!r || isReplayEmpty(data)) {
+    // without a way to start a replay (the states preview), no button: the notice alone
+    const notice = replayEmptyNotice(onTry ? data : { ...data, suggestion: undefined });
+    const live = notice.suggestion;
     return (
       <section className="result" aria-label={R.heading}>
-        <p className="tool-note">{replayEmptyText(data.data)}</p>
+        <div className="empty-note">
+          <svg className="empty-ic" viewBox="0 0 20 20" aria-hidden="true">
+            <circle cx="10" cy="10" r="7.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
+            <path d="M10 9v5M10 6.2v.1" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" />
+          </svg>
+          <p>{notice.text}</p>
+          {live && (
+            <button type="button" className="btn small try-live" onClick={() => onTry?.(live.mint)} aria-label={R.tryLiveLabel(live.label)} title={live.mint}>
+              {live.label}
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M5 12h13M13 6l6 6-6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          )}
+        </div>
         {meta}
       </section>
     );

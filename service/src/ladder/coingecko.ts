@@ -24,6 +24,9 @@
 // The replay's wider windows (`wider: true`) are the one exception to the per-venue interval: a window the cache does not
 // reach back to may be read at once, one page, and only while the cache holds less than a page; the per-minute cap,
 // the total budget and the 429 cool-down apply to it as to every call.
+// `activeToken` (the replay's suggestion when a token had no buy in the last hour) makes one call to
+// GET {base}/pools/megafilter (https://docs.coingecko.com/reference/pools-megafilter) under the same key, budget and
+// cool-down, and keeps its answer 60 s, so many empty replays cost one call.
 // The cache and the counters live in the service's `state` (keys `cg:*`). With the in-memory state every serverless
 // instance has its own; a shared store makes them one (README.md, "What persists").
 
@@ -117,9 +120,50 @@ const K = {
   statuses: "cg:statuses",
   status: (s: string | number) => `cg:status:${s}`,
   venue: (a: string) => `cg:venue:${a}`,
+  active: "cg:activeToken",
 };
 
+/** A token trading now on a venue Rung supports (the replay's suggestion when a token had no buys). */
+export interface ActiveToken {
+  mint: string;
+  symbol?: string;
+  name?: string;
+}
+
+const WSOL = "So11111111111111111111111111111111111111112";
+/** pools megafilter (https://docs.coingecko.com/reference/pools-megafilter), the call shape of measure/coingecko/live-lag.mjs. */
+const ACTIVE_PATH = "/pools/megafilter?networks=solana&dexes=pump-fun,pumpswap&tx_count_min=5&tx_count_duration=5m&sort=m5_trending&include=base_token&page=1";
+const ACTIVE_KEEP_MS = 60_000;
+
+const idAddress = (rel: any) => String(rel?.data?.id ?? "").replace(/^solana_/, "");
+const plainText = (v: unknown) => (typeof v === "string" && v.trim() !== "" && v.length <= 64 ? v.trim() : undefined);
+
+/** The busiest venue Rung can buy on in one megafilter page (see `activeToken`), or null. */
+export function pickActive(body: any): ActiveToken | null {
+  const pools: any[] = Array.isArray(body?.data) ? body.data : [];
+  const included: any[] = Array.isArray(body?.included) ? body.included : [];
+  let best: { mint: string; tx: number; pool: any } | null = null;
+  for (const p of pools) {
+    const dex = p?.relationships?.dex?.data?.id;
+    if (dex !== "pump-fun" && dex !== "pumpswap") continue;
+    const mint = idAddress(p.relationships.base_token);
+    if (idAddress(p.relationships.quote_token) !== WSOL || !BASE58.test(mint) || !mint.endsWith("pump")) continue;
+    if (dex === "pump-fun" && p.attributes?.launchpad_details?.completed === true) continue;
+    const m5 = p.attributes?.transactions?.m5 ?? {};
+    const tx = (Number(m5.buys) || 0) + (Number(m5.sells) || 0);
+    if (!best || tx > best.tx) best = { mint, tx, pool: p };
+  }
+  if (!best) return null;
+  const mint = best.mint;
+  const t = included.find((x) => x?.type === "token" && (x.attributes?.address === mint || idAddress({ data: x }) === mint))?.attributes;
+  const symbol = plainText(t?.symbol) ?? plainText(/^(.+?) \/ SOL\b/.exec(String(best.pool.attributes?.name ?? ""))?.[1]);
+  const name = plainText(t?.name);
+  return { mint, ...(symbol ? { symbol } : {}), ...(name ? { name } : {}) };
+}
+
 export interface CoinGeckoTrades {
+  /** One token trading now on a venue Rung supports, or null; never throws (see the function's comment). */
+  activeToken(): Promise<ActiveToken | null>;
   fetchTrades(venueAddress: string, opt: FetchTradesOptions): Promise<CgTradeRow[]>;
   stats(): Promise<CoinGeckoStats>;
   /** Number of HTTP calls made so far through this adapter object. */
@@ -168,6 +212,14 @@ export function makeCoinGeckoTrades(options: CoinGeckoTradesOptions = {}): CoinG
   };
 
   async function call(path: string): Promise<{ data: CgTradeRow[]; next: string | null }> {
+    const body = await callJson(path);
+    const data = Array.isArray(body?.data) ? (body.data as CgTradeRow[]) : [];
+    await state.incr(K.rows, data.length);
+    return { data, next: body?.meta?.next_cursor || null };
+  }
+
+  /** One GET under the key, the budget and the 429 cool-down; the parsed JSON body of an HTTP 200. */
+  async function callJson(path: string): Promise<any> {
     const key = keyOrThrow();
     const t = now();
     await exclusive(state, "cg:budget", async () => {
@@ -205,15 +257,40 @@ export function makeCoinGeckoTrades(options: CoinGeckoTradesOptions = {}): CoinG
       throw new CoinGeckoError("HTTP 429 from CoinGecko (rate limit)", 429);
     }
     if (res.status !== 200) throw new CoinGeckoError(`HTTP ${res.status} from CoinGecko: ${text.slice(0, 200)}`, res.status);
-    let body: { data?: unknown; meta?: { next_cursor?: string | null } };
     try {
-      body = JSON.parse(text);
+      return JSON.parse(text);
     } catch {
       throw new CoinGeckoError("CoinGecko answered with something that is not JSON", res.status);
     }
-    const data = Array.isArray(body?.data) ? (body.data as CgTradeRow[]) : [];
-    await state.incr(K.rows, data.length);
-    return { data, next: body?.meta?.next_cursor || null };
+  }
+
+  /**
+   * One token trading right now on a venue Rung buys on, or null (no key, a limit, a failed call, no candidate). Never
+   * throws. One megafilter call (page 1: pump.fun curves and PumpSwap pools with at least 5 transactions in the last 5
+   * minutes, CoinGecko's 5-minute trending order); of those, a SOL-quoted venue `resolveVenue` would pick (an open curve,
+   * or a pool with the token as base and wrapped SOL as quote) of a pump.fun mint, the one with the most transactions in the
+   * last 5 minutes. The answer, also "none", is kept in the state for 60 s.
+   */
+  async function activeToken(): Promise<ActiveToken | null> {
+    try {
+      const kept = await state.get<{ token: ActiveToken | null }>(K.active);
+      if (kept) return kept.token;
+      if (keyNow().length < 8) return null;
+      return await exclusive(state, K.active, async () => {
+        const again = await state.get<{ token: ActiveToken | null }>(K.active);
+        if (again) return again.token;
+        let token: ActiveToken | null = null;
+        try {
+          token = pickActive(await callJson(ACTIVE_PATH));
+        } catch {
+          token = null;
+        }
+        await state.set(K.active, { token }, ACTIVE_KEEP_MS);
+        return token;
+      });
+    } catch {
+      return null;
+    }
   }
 
   const rowsSince = (e: Entry, sinceUnix: number) => e.rows.filter((d) => tsOf(d) >= sinceUnix);
@@ -305,6 +382,7 @@ export function makeCoinGeckoTrades(options: CoinGeckoTradesOptions = {}): CoinG
   }
 
   return {
+    activeToken,
     fetchTrades,
     async stats() {
       const calls = (await state.get<number>(K.calls)) ?? 0;

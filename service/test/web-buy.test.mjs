@@ -189,8 +189,8 @@ test("buy(): cancel() before the wallet is asked stops with nothing signed; canc
 
 test("buy(): refusals before anything is signed: amount above the server's cap, mainnet without Jito tip accounts", async () => {
   const states = [];
-  const tooMuch = buy(params(world(), { amountLamports: 100_000_001n }), { onState: (s) => states.push(s) });
-  await assert.rejects(tooMuch.result, /at most 100000000 lamports/);
+  const tooMuch = buy(params(world(), { amountLamports: 10_000_000_001n }), { onState: (s) => states.push(s) });
+  await assert.rejects(tooMuch.result, /at most 10000000000 lamports/);
   assert.equal(states.at(-1).state, "not-bought");
   assert.equal(states.at(-1).error, true);
   const config = { ...(await (await fetchFn(`${BASE}/api/config`)).json()), network: "mainnet", tipAccounts: [], buyEnabled: false };

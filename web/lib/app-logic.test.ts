@@ -54,6 +54,8 @@ import {
   buyStoreText,
   replayDataText,
   replayEmptyText,
+  replayEmptyNotice,
+  shortMint,
   replaySummaryText,
   isReplayEmpty,
 } from "./app-logic.ts";
@@ -87,6 +89,10 @@ test("amount: SOL to lamports, comma, limits", () => {
   const over = parseAmount("0.2", 100_000_000n);
   assert.equal(over.kind === "error" && over.message, APP.buy.amountMax("0.1 SOL"));
   assert.deepEqual(parseAmount("0.1", 100_000_000n), { kind: "ok", value: 100_000_000n });
+  // the site's limit since 11 Dec 2026: 10 SOL per buy
+  assert.deepEqual(parseAmount("10", 10_000_000_000n), { kind: "ok", value: 10_000_000_000n });
+  const overTen = parseAmount("10.000000001", 10_000_000_000n);
+  assert.equal(overTen.kind === "error" && overTen.message, "Up to 10 SOL per buy on this site.");
 });
 
 test("cap: percent to bps, at most 100", () => {
@@ -400,6 +406,25 @@ test("replay: the window actually read, singular and plural, an empty state inst
   assert.equal(isReplayEmpty(answer(null)), true);
   assert.equal(isReplayEmpty(answer(0)), true);
   assert.equal(isReplayEmpty(answer(1)), false);
+});
+
+test("replay with no buy in the last hour: one notice, and one button for a token that trades now (symbol, else a short mint)", () => {
+  const at = Date.UTC(2026, 11, 11, 13, 0) / 1000;
+  const LIVE = "LiveLiveccccddddeeeeffffgggghhhhiiiipump";
+  const hour = { source: "CoinGecko onchain API", sinceUnix: at, rowsReceived: 0, windowSeconds: 3600 };
+  assert.deepEqual(replayEmptyNotice({ data: hour, suggestion: { mint: LIVE, symbol: "LIVE", name: "Live Token" } }), {
+    text: "No buys of this token in the last hour. Try one that is trading now:",
+    suggestion: { mint: LIVE, label: "LIVE" },
+  });
+  assert.deepEqual(replayEmptyNotice({ data: hour, suggestion: { mint: LIVE } }).suggestion, { mint: LIVE, label: "Live…pump" });
+  assert.deepEqual(replayEmptyNotice({ data: hour, suggestion: { mint: LIVE, symbol: "  " } }).suggestion, { mint: LIVE, label: "Live…pump" });
+  assert.deepEqual(replayEmptyNotice({ data: hour }), { text: "No buys of this token in the last hour. Try a token that is trading now.", suggestion: null });
+  // a suggestion that is not a token address is not shown
+  assert.equal(replayEmptyNotice({ data: hour, suggestion: { mint: "nope", symbol: "X" } }).suggestion, null);
+  // an hour that could not be read whole (an older server, a held-back call): the window actually read is named
+  assert.deepEqual(replayEmptyNotice({ data: { ...hour, windowSeconds: 900 } }), { text: "No buys in the last 15 minutes.", suggestion: null });
+  assert.equal(replayEmptyNotice({ data: { ...hour, windowSeconds: 900 }, suggestion: { mint: LIVE, symbol: "LIVE" } }).text, "No buys in the last 15 minutes. Try one that is trading now:");
+  assert.equal(shortMint(LIVE), "Live…pump");
 });
 
 test("amount: 0.01 SOL is the starting value, so a pasted token alone asks for the ladder", () => {
