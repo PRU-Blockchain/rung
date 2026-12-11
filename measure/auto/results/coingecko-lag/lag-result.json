@@ -1,0 +1,169 @@
+{
+ "name": "L1",
+ "startedAt": "2026-12-08T11:10:42.992Z",
+ "measuredFrom": "2026-12-08T11:10:44.992Z",
+ "measuredTo": "2026-12-08T11:40:42.992Z",
+ "every": 10,
+ "graceS": 60,
+ "pools": [
+  "Q4bbgbn7KZ7jYa5YQ1BGo4UE7LzPF5KyUToJqEihsFq",
+  "D2gCa1pH9rzYmhhd7n9F6kinXyqjizphfgMvbjHtXNio",
+  "HQoYQ5JTthQv78JB6EZsD64EzqjQnK44vqXiUoN1cWLM",
+  "ENvGx8fwtoimw6LpfJdc9YwQ2sN8TxfytqFPx7BX87o6",
+  "2zxdJf35pxRRHWANdaV7qbi6xFpsw8cuN86oQzXFrKK8",
+  "EqPDoXhYAgtupSPYUXnGxWyiGNKH1ZiFCVqCDJvQjH9k",
+  "7cHQ9M2WHuWRkWL6T1XQgyikN7Y55fzgCE515j3U8Hq",
+  "F41i3N3qw2266asBVUAWcQ1Uk3ZvPSUBrd2mm8Dbg9Rh",
+  "9Z9Ao7uCY9wwZNeiQdL6hgPDR46ytURcRgGHGe3Bb4K",
+  "7vJUojJbgwuKXm41MYarBznfGKJV1qJiBMn3Dp2jRbBJ",
+  "DNbigxWkHfPoV3e2VXgdAFD1vNHu1tkhNB7qBxYAUFgc",
+  "NHPBcsPXtqVJ9bapm9U4meaKweX86uryxyaBM1qG3Yp",
+  "HAUVBmNthCFmG9SRXMvZ1GAXNpU955hkPdSAsC2cx4C8"
+ ],
+ "clock": {
+  "offsetServerMinusLocalS": -1.0204999446868896,
+  "firstDateHeader": {
+   "offsetS": -1.0204999446868896,
+   "plusMinusS": 0.7335,
+   "date": "Tue, 08 Dec 2026 11:10:23 GMT"
+  },
+  "refinedBounds": [
+   1.3350000381469727,
+   -3.8389999866485596
+  ],
+  "samples": 2433,
+  "note": "Date headers have 1 s resolution; the refined bounds use every REST response"
+ },
+ "slotClock": {
+  "slotSeconds": 0.2136392644117735,
+  "a": 1694401451.8336723,
+  "mx": 478973750.73182696,
+  "n": 36689,
+  "absResidualMedianS": 0.7883553504943848,
+  "absResidualP90S": 1.7299482822418213
+ },
+ "tradesCounted": 31983,
+ "delayS": {
+  "rest_firstSeen_vs_slotTime": {
+   "n": 31979,
+   "median": 11.120440006256104,
+   "p90": 36.09688420295718,
+   "p99": 82.81951381683352,
+   "max": 181.07040667533875,
+   "min": 0.4368460178375244
+  },
+  "ws_firstSeen_vs_slotTime": {
+   "n": 24484,
+   "median": 5.248900294303894,
+   "p90": 35.18533782958985,
+   "p99": 79.2344744157791,
+   "max": 181.56340670585632,
+   "min": -0.9172255992889404
+  },
+  "rest_vs_blockTimestamp": {
+   "n": 31979,
+   "median": 10.972500085830688,
+   "p90": 36.393500089645386,
+   "p99": 82.68602010726948,
+   "max": 181.60750007629395,
+   "min": 0.942500114440918
+  },
+  "ws_vs_blockTimestamp": {
+   "n": 24480,
+   "median": 4.600500106811523,
+   "p90": 35.0052001476288,
+   "p99": 79.22617996931075,
+   "max": 180.83350014686584,
+   "min": -0.4164998531341553
+  },
+  "rest_availableNoLaterThan_lowerBound": {
+   "n": 31979,
+   "median": 0.5518550872802734,
+   "p90": 25.563698911666883,
+   "p99": 72.06522626399997,
+   "max": 170.319406747818,
+   "min": 0
+  },
+  "rest_minus_ws_sameTrade": {
+   "n": 24480,
+   "median": 5.602,
+   "p90": 9.499,
+   "p99": 10.989679999999993,
+   "max": 14.246,
+   "min": -2.738
+  },
+  "ws_field_t_minus_slotTime": {
+   "n": 24484,
+   "median": -0.19471955299377441,
+   "p90": 1.3246574401855469,
+   "p99": 1.8818309307098389,
+   "max": 2.260028839111328,
+   "min": -2.569784641265869
+  },
+  "ws_receive_minus_field_t": {
+   "n": 24484,
+   "median": 5.100500106811523,
+   "p90": 35.54280002117158,
+   "p99": 79.80618002176284,
+   "max": 182.60050010681152,
+   "min": 0.08350014686584473
+  },
+  "rest_idLastField_minus_blockTimestamp": {
+   "n": 31979,
+   "median": 4,
+   "p90": 30,
+   "p99": 77,
+   "max": 180,
+   "min": 0
+  }
+ },
+ "coverage": {
+  "both": 24480,
+  "restOnly": 7499,
+  "wsOnly": 4,
+  "shareRestOnly": 0.23446831129037302,
+  "shareWsOnly": 0.0001250664415470719,
+  "wsFirstShareOfBoth": 0.9970179738562092,
+  "wsDuplicates": 0
+ },
+ "usage": {
+  "restCalls": 2433,
+  "restByStatus": {
+   "200": 2433
+  },
+  "restPolls": {
+   "polls": 2431,
+   "failed": 0,
+   "baselineRows": 3900,
+   "newRows": 32789,
+   "fullPages": 2431,
+   "gapRisk": 0
+  },
+  "ws": {
+   "messages": 25000,
+   "byKind": {
+    "code 3000": 1,
+    "welcome": 1,
+    "confirm_subscription": 1,
+    "code 2000": 13,
+    "trade": 24838,
+    "ping": 146
+   },
+   "trades": 24838,
+   "connects": 1,
+   "closes": [
+    {
+     "at": "2026-12-08T11:34:57.802Z",
+     "code": 1005,
+     "reason": ""
+    }
+   ],
+   "errors": 0,
+   "subscribedAt": null,
+   "gaps": [],
+   "stopped": "--max-ws-messages 25000 reached"
+  },
+  "creditsApprox": 4933,
+  "creditsNote": "REST 1/call; WS 0.1 per message received (pings included if CoinGecko counts them; not documented)"
+ }
+}

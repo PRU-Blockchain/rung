@@ -1,0 +1,54 @@
+# Feed-delay runs: olcu-verify-fresh.mjs with LAG_SLOTS = 0, 25, 50, 165 (the ladder sees only trades up to that many slots
+# before the reference; price and outcome from the chain). Scope: real-user buys (.noAgent). Max slippage: flat 50% (cap50).
+# Rule: AutoM75m15 = measured ladder, percentiles 0.85/0.95/0.995, no prior, last rung x 1.5. McapTab = GMGN's market-cap table, one try.
+# Excerpt: the lines below are copied unchanged from the 12 output files (4 delays x 3 windows), selected with:
+#   grep -E '^W D +(0|20) PAID' | grep '.noAgent' | grep -E 'capseen +McapTab|cap50 +AutoM75m15'
+# Each line is prefixed with 'lag <LAG_SLOTS> | '. 25 / 50 / 165 slots = 5.3 / 10.7 / 35.3 s at 770/3599 s per slot.
+lag 0 | W1 D  0 PAID capseen  McapTab.noAgent n 27211 share% 86.27 solShare% 96.65 fill 99.03 filledSolShare% 98.46 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 0.820 driftSOL 58.2 ownRungSOL 1600
+lag 0 | W1 D  0 PAID cap50    AutoM75m15.noAgent n 27211 share% 86.27 solShare% 96.65 fill 99.12 filledSolShare% 99.13 thirdTry% 1.41 dFill 0.09 solRatio 0.318 paidOverSeen% 1.063 driftSOL 75.9 ownRungSOL 509
+lag 0 | W1 D 20 PAID capseen  McapTab.noAgent n 27211 share% 86.27 solShare% 96.65 fill 97.16 filledSolShare% 97.14 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 0.171 driftSOL 12.0 ownRungSOL 1524
+lag 0 | W1 D 20 PAID cap50    AutoM75m15.noAgent n 27211 share% 86.27 solShare% 96.65 fill 98.50 filledSolShare% 98.75 thirdTry% 1.27 dFill 1.34 solRatio 0.331 paidOverSeen% 0.801 driftSOL 57.0 ownRungSOL 504
+lag 0 | W2 D  0 PAID capseen  McapTab.noAgent n 59439 share% 89.97 solShare% 97.50 fill 99.13 filledSolShare% 97.73 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 0.087 driftSOL 15.0 ownRungSOL 4681
+lag 0 | W2 D  0 PAID cap50    AutoM75m15.noAgent n 59439 share% 89.97 solShare% 97.50 fill 98.97 filledSolShare% 98.38 thirdTry% 1.76 dFill -0.16 solRatio 0.147 paidOverSeen% 0.251 driftSOL 43.4 ownRungSOL 686
+lag 0 | W2 D 20 PAID capseen  McapTab.noAgent n 59439 share% 89.97 solShare% 97.50 fill 98.08 filledSolShare% 97.48 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% -0.961 driftSOL -164.7 ownRungSOL 4574
+lag 0 | W2 D 20 PAID cap50    AutoM75m15.noAgent n 59439 share% 89.97 solShare% 97.50 fill 98.49 filledSolShare% 98.35 thirdTry% 1.81 dFill 0.41 solRatio 0.143 paidOverSeen% -0.622 driftSOL -107.6 ownRungSOL 655
+lag 0 | W3 D  0 PAID capseen  McapTab.noAgent n 38959 share% 88.46 solShare% 93.77 fill 98.90 filledSolShare% 96.10 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 1.011 driftSOL 68.2 ownRungSOL 1424
+lag 0 | W3 D  0 PAID cap50    AutoM75m15.noAgent n 38959 share% 88.46 solShare% 93.77 fill 99.30 filledSolShare% 97.94 thirdTry% 1.31 dFill 0.40 solRatio 0.359 paidOverSeen% 1.682 driftSOL 115.7 ownRungSOL 511
+lag 0 | W3 D 20 PAID capseen  McapTab.noAgent n 38959 share% 88.46 solShare% 93.77 fill 97.75 filledSolShare% 94.91 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 0.135 driftSOL 9.0 ownRungSOL 1366
+lag 0 | W3 D 20 PAID cap50    AutoM75m15.noAgent n 38959 share% 88.46 solShare% 93.77 fill 98.73 filledSolShare% 97.35 thirdTry% 1.58 dFill 0.98 solRatio 0.367 paidOverSeen% 1.112 driftSOL 76.0 ownRungSOL 501
+lag 25 | W1 D  0 PAID capseen  McapTab.noAgent n 27211 share% 86.27 solShare% 96.65 fill 99.03 filledSolShare% 98.46 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 0.820 driftSOL 58.2 ownRungSOL 1600
+lag 25 | W1 D  0 PAID cap50    AutoM75m15.noAgent n 27211 share% 86.27 solShare% 96.65 fill 99.12 filledSolShare% 99.08 thirdTry% 1.30 dFill 0.08 solRatio 0.318 paidOverSeen% 1.065 driftSOL 76.0 ownRungSOL 509
+lag 25 | W1 D 20 PAID capseen  McapTab.noAgent n 27211 share% 86.27 solShare% 96.65 fill 97.16 filledSolShare% 97.14 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 0.171 driftSOL 12.0 ownRungSOL 1524
+lag 25 | W1 D 20 PAID cap50    AutoM75m15.noAgent n 27211 share% 86.27 solShare% 96.65 fill 98.53 filledSolShare% 98.74 thirdTry% 1.31 dFill 1.36 solRatio 0.329 paidOverSeen% 0.811 driftSOL 57.7 ownRungSOL 502
+lag 25 | W2 D  0 PAID capseen  McapTab.noAgent n 59439 share% 89.97 solShare% 97.50 fill 99.13 filledSolShare% 97.73 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 0.087 driftSOL 15.0 ownRungSOL 4681
+lag 25 | W2 D  0 PAID cap50    AutoM75m15.noAgent n 59439 share% 89.97 solShare% 97.50 fill 98.86 filledSolShare% 98.27 thirdTry% 1.75 dFill -0.27 solRatio 0.144 paidOverSeen% 0.250 driftSOL 43.2 ownRungSOL 676
+lag 25 | W2 D 20 PAID capseen  McapTab.noAgent n 59439 share% 89.97 solShare% 97.50 fill 98.08 filledSolShare% 97.48 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% -0.961 driftSOL -164.7 ownRungSOL 4574
+lag 25 | W2 D 20 PAID cap50    AutoM75m15.noAgent n 59439 share% 89.97 solShare% 97.50 fill 98.47 filledSolShare% 98.24 thirdTry% 1.90 dFill 0.39 solRatio 0.151 paidOverSeen% -0.631 driftSOL -109.0 ownRungSOL 690
+lag 25 | W3 D  0 PAID capseen  McapTab.noAgent n 38959 share% 88.46 solShare% 93.77 fill 98.90 filledSolShare% 96.10 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 1.011 driftSOL 68.2 ownRungSOL 1424
+lag 25 | W3 D  0 PAID cap50    AutoM75m15.noAgent n 38959 share% 88.46 solShare% 93.77 fill 99.27 filledSolShare% 97.96 thirdTry% 1.15 dFill 0.37 solRatio 0.361 paidOverSeen% 1.676 driftSOL 115.3 ownRungSOL 514
+lag 25 | W3 D 20 PAID capseen  McapTab.noAgent n 38959 share% 88.46 solShare% 93.77 fill 97.75 filledSolShare% 94.91 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 0.135 driftSOL 9.0 ownRungSOL 1366
+lag 25 | W3 D 20 PAID cap50    AutoM75m15.noAgent n 38959 share% 88.46 solShare% 93.77 fill 98.72 filledSolShare% 97.24 thirdTry% 1.40 dFill 0.97 solRatio 0.379 paidOverSeen% 1.089 driftSOL 74.3 ownRungSOL 518
+lag 50 | W1 D  0 PAID capseen  McapTab.noAgent n 27211 share% 86.27 solShare% 96.65 fill 99.03 filledSolShare% 98.46 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 0.820 driftSOL 58.2 ownRungSOL 1600
+lag 50 | W1 D  0 PAID cap50    AutoM75m15.noAgent n 27211 share% 86.27 solShare% 96.65 fill 99.05 filledSolShare% 99.03 thirdTry% 1.27 dFill 0.02 solRatio 0.320 paidOverSeen% 1.050 driftSOL 74.9 ownRungSOL 512
+lag 50 | W1 D 20 PAID capseen  McapTab.noAgent n 27211 share% 86.27 solShare% 96.65 fill 97.16 filledSolShare% 97.14 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 0.171 driftSOL 12.0 ownRungSOL 1524
+lag 50 | W1 D 20 PAID cap50    AutoM75m15.noAgent n 27211 share% 86.27 solShare% 96.65 fill 98.50 filledSolShare% 98.65 thirdTry% 1.31 dFill 1.34 solRatio 0.331 paidOverSeen% 0.807 driftSOL 57.3 ownRungSOL 504
+lag 50 | W2 D  0 PAID capseen  McapTab.noAgent n 59439 share% 89.97 solShare% 97.50 fill 99.13 filledSolShare% 97.73 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 0.087 driftSOL 15.0 ownRungSOL 4681
+lag 50 | W2 D  0 PAID cap50    AutoM75m15.noAgent n 59439 share% 89.97 solShare% 97.50 fill 98.77 filledSolShare% 98.08 thirdTry% 1.86 dFill -0.36 solRatio 0.144 paidOverSeen% 0.230 driftSOL 39.6 ownRungSOL 675
+lag 50 | W2 D 20 PAID capseen  McapTab.noAgent n 59439 share% 89.97 solShare% 97.50 fill 98.08 filledSolShare% 97.48 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% -0.961 driftSOL -164.7 ownRungSOL 4574
+lag 50 | W2 D 20 PAID cap50    AutoM75m15.noAgent n 59439 share% 89.97 solShare% 97.50 fill 98.40 filledSolShare% 98.10 thirdTry% 1.96 dFill 0.32 solRatio 0.153 paidOverSeen% -0.669 driftSOL -115.5 ownRungSOL 699
+lag 50 | W3 D  0 PAID capseen  McapTab.noAgent n 38959 share% 88.46 solShare% 93.77 fill 98.90 filledSolShare% 96.10 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 1.011 driftSOL 68.2 ownRungSOL 1424
+lag 50 | W3 D  0 PAID cap50    AutoM75m15.noAgent n 38959 share% 88.46 solShare% 93.77 fill 99.32 filledSolShare% 97.99 thirdTry% 1.31 dFill 0.42 solRatio 0.363 paidOverSeen% 1.677 driftSOL 115.4 ownRungSOL 517
+lag 50 | W3 D 20 PAID capseen  McapTab.noAgent n 38959 share% 88.46 solShare% 93.77 fill 97.75 filledSolShare% 94.91 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 0.135 driftSOL 9.0 ownRungSOL 1366
+lag 50 | W3 D 20 PAID cap50    AutoM75m15.noAgent n 38959 share% 88.46 solShare% 93.77 fill 98.73 filledSolShare% 97.23 thirdTry% 1.57 dFill 0.98 solRatio 0.380 paidOverSeen% 1.088 driftSOL 74.3 ownRungSOL 519
+lag 165 | W1 D  0 PAID capseen  McapTab.noAgent n 27211 share% 86.27 solShare% 96.65 fill 99.03 filledSolShare% 98.46 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 0.820 driftSOL 58.2 ownRungSOL 1600
+lag 165 | W1 D  0 PAID cap50    AutoM75m15.noAgent n 27211 share% 86.27 solShare% 96.65 fill 99.17 filledSolShare% 99.20 thirdTry% 1.25 dFill 0.13 solRatio 0.326 paidOverSeen% 1.079 driftSOL 77.1 ownRungSOL 522
+lag 165 | W1 D 20 PAID capseen  McapTab.noAgent n 27211 share% 86.27 solShare% 96.65 fill 97.16 filledSolShare% 97.14 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 0.171 driftSOL 12.0 ownRungSOL 1524
+lag 165 | W1 D 20 PAID cap50    AutoM75m15.noAgent n 27211 share% 86.27 solShare% 96.65 fill 98.48 filledSolShare% 98.66 thirdTry% 1.16 dFill 1.32 solRatio 0.337 paidOverSeen% 0.783 driftSOL 55.6 ownRungSOL 513
+lag 165 | W2 D  0 PAID capseen  McapTab.noAgent n 59439 share% 89.97 solShare% 97.50 fill 99.13 filledSolShare% 97.73 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 0.087 driftSOL 15.0 ownRungSOL 4681
+lag 165 | W2 D  0 PAID cap50    AutoM75m15.noAgent n 59439 share% 89.97 solShare% 97.50 fill 98.67 filledSolShare% 97.91 thirdTry% 1.79 dFill -0.46 solRatio 0.151 paidOverSeen% 0.172 driftSOL 29.6 ownRungSOL 706
+lag 165 | W2 D 20 PAID capseen  McapTab.noAgent n 59439 share% 89.97 solShare% 97.50 fill 98.08 filledSolShare% 97.48 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% -0.961 driftSOL -164.7 ownRungSOL 4574
+lag 165 | W2 D 20 PAID cap50    AutoM75m15.noAgent n 59439 share% 89.97 solShare% 97.50 fill 98.28 filledSolShare% 97.45 thirdTry% 1.84 dFill 0.20 solRatio 0.154 paidOverSeen% -0.684 driftSOL -117.2 ownRungSOL 704
+lag 165 | W3 D  0 PAID capseen  McapTab.noAgent n 38959 share% 88.46 solShare% 93.77 fill 98.90 filledSolShare% 96.10 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 1.011 driftSOL 68.2 ownRungSOL 1424
+lag 165 | W3 D  0 PAID cap50    AutoM75m15.noAgent n 38959 share% 88.46 solShare% 93.77 fill 99.31 filledSolShare% 97.99 thirdTry% 1.22 dFill 0.41 solRatio 0.372 paidOverSeen% 1.670 driftSOL 114.9 ownRungSOL 530
+lag 165 | W3 D 20 PAID capseen  McapTab.noAgent n 38959 share% 88.46 solShare% 93.77 fill 97.75 filledSolShare% 94.91 thirdTry% 0.00 dFill 0.00 solRatio 1.000 paidOverSeen% 0.135 driftSOL 9.0 ownRungSOL 1366
+lag 165 | W3 D 20 PAID cap50    AutoM75m15.noAgent n 38959 share% 88.46 solShare% 93.77 fill 98.66 filledSolShare% 97.26 thirdTry% 1.49 dFill 0.91 solRatio 0.390 paidOverSeen% 1.086 driftSOL 74.2 ownRungSOL 533

@@ -26,7 +26,6 @@ Your wallet signs one order; the SOL waits in a vault that only the program can 
 | Android app | [APK, release v0.1.0](https://github.com/PRU-Blockchain/rung/releases/tag/v0.1.0) (mainnet build) |
 | On mainnet so far | 23 orders, 20 bought, 3 not bought with the SOL returned, no double buy: [every order with its transactions](RUNS.md#all-23-mainnet-orders) |
 | Integrates | pump.fun bonding curves and PumpSwap pools (calls from the program), Mobile Wallet Adapter, Pyth, Jito bundles |
-| Team | [Buğra Yavaşcan](https://github.com/mryavascann) and [Marwa İpek](https://github.com/mrvipek259-ui), PRU Blockchain |
 | On X | [@rung_sol](https://x.com/rung_sol) |
 | Event and license | Dev3pack Global Hackathon, Nov 27–29, 2026: [2nd place overall](https://app.dev3pack.xyz/hackathon/projects), 2nd in Türkiye · [MIT](../LICENSE) |
 
