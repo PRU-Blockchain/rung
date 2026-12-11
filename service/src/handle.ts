@@ -42,8 +42,12 @@ const HEADERS = { "content-type": "application/json", "cache-control": "no-store
 /** Replay: how many of the latest buys, by default and at most. */
 export const REPLAY_DEFAULT_BUYS = 50;
 export const REPLAY_MAX_BUYS = 200;
-/** How far back the ladder and the replay ask CoinGecko for trades (seconds). */
-const HISTORY_SECONDS = 900;
+/**
+ * How far back the replay asks CoinGecko for trades (seconds): the last 15 minutes, then, while fewer buys than asked were
+ * found, the last hour and the last 24 hours (one page each, at most two calls more; ladder/coingecko.ts `wider`).
+ */
+export const REPLAY_WINDOWS_SECONDS = [900, 3600, 86_400] as const;
+const windowWords = (s: number) => (s < 3600 ? `${s / 60} minutes` : s === 3600 ? "1 hour" : `${s / 3600} hours`);
 
 class HttpError extends Error {
   constructor(
@@ -364,14 +368,6 @@ async function replayRoute(env: ServiceEnv, url: URL): Promise<Response> {
   } catch (e) {
     throw chainError(e, env);
   }
-  const fromUnix = Math.floor(env.now() / 1000) - HISTORY_SECONDS;
-  let rows;
-  try {
-    rows = await deps.fetchTrades(venue.venueAddress, { sinceUnix: fromUnix });
-  } catch (e) {
-    const why = e instanceof CoinGeckoError ? e.message : errText(e);
-    throw new HttpError(503, `the trade history is unavailable (CoinGecko onchain API): ${scrub(why, env)}`);
-  }
   const reasons: string[] = [];
   // Pools are replayed with the constant product the chain reports now: the pair estimate from the rows alone can be far
   // off on pools whose rows are all tiny trades. Curves use the protocol constant (exact on standard curves).
@@ -392,7 +388,27 @@ async function replayRoute(env: ServiceEnv, url: URL): Promise<Response> {
   // pools with k: PumpSwap's fee model, FeeConfig read with the pool's balances (reconstruct.ts)
   const poolFeeConfig = venue.venue === "pool" && k !== undefined ? venue.poolFeeConfig : undefined;
   const isMayhemPool = venue.venue === "pool" && venue.isMayhem === true;
-  const result = replayVenue(rows, { venue: market.venue, createdUnix, isMayhem: isMayhemPool }, { prior: deps.prior, lastBuys: buys, k, poolFeeConfig, perBuy: true });
+  // The last `buys` buys: the window widens step by step until that many are found. A window that could not be read
+  // whole (a limit held the call back, or one page did not reach its start) is the last one tried.
+  const nowUnix = Math.floor(env.now() / 1000);
+  let rows: Awaited<ReturnType<typeof deps.fetchTrades>> = [];
+  let result: ReturnType<typeof replayVenue> = null;
+  let used: { sinceUnix: number; windowSeconds: number | null } = { sinceUnix: nowUnix - REPLAY_WINDOWS_SECONDS[0], windowSeconds: REPLAY_WINDOWS_SECONDS[0] };
+  for (let i = 0; i < REPLAY_WINDOWS_SECONDS.length; i++) {
+    const seconds = REPLAY_WINDOWS_SECONDS[i];
+    const sinceUnix = nowUnix - seconds;
+    let covered = sinceUnix;
+    try {
+      rows = await deps.fetchTrades(venue.venueAddress, { sinceUnix, wider: i > 0, onCovered: (s) => (covered = s) });
+    } catch (e) {
+      if (i > 0) break; // the wider window could not be read: the narrower one stands
+      const why = e instanceof CoinGeckoError ? e.message : errText(e);
+      throw new HttpError(503, `the trade history is unavailable (CoinGecko onchain API): ${scrub(why, env)}`);
+    }
+    used = covered > sinceUnix ? { sinceUnix: covered, windowSeconds: null } : { sinceUnix, windowSeconds: seconds };
+    result = replayVenue(rows, { venue: market.venue, createdUnix, isMayhem: isMayhemPool }, { prior: deps.prior, lastBuys: buys, k, poolFeeConfig, perBuy: true });
+    if ((result?.rungAuto.buys ?? 0) >= buys || covered > sinceUnix) break;
+  }
   if (isMayhemPool && result?.method.endsWith("fee model")) reasons.push("mayhem pool: PumpSwap's fee model is not valid there, prices are approximate");
   if (result?.method.startsWith("token tracking")) reasons.push("mayhem curve: the agent's trades break constant product, prices were tracked from token amounts");
   if (result?.method.startsWith("average-price")) reasons.push("no usable pair of rows: prices are the trades' average prices");
@@ -405,8 +421,8 @@ async function replayRoute(env: ServiceEnv, url: URL): Promise<Response> {
     approximate: reasons.length > 0 || Boolean(result?.approximate),
     approximateReasons: reasons,
     result,
-    ...(result ? {} : { reason: `no SOL-quoted trades of this venue in the last ${HISTORY_SECONDS / 60} minutes` }),
-    data: { source: "CoinGecko onchain API", rowsReceived: rows.length, sinceUnix: fromUnix },
+    ...(result ? {} : { reason: `no SOL-quoted trades of this venue ${used.windowSeconds === null ? `since ${new Date(used.sinceUnix * 1000).toISOString()}` : `in the last ${windowWords(used.windowSeconds)}`}` }),
+    data: { source: "CoinGecko onchain API", rowsReceived: rows.length, sinceUnix: used.sinceUnix, windowSeconds: used.windowSeconds },
   });
 }
 

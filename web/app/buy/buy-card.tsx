@@ -238,7 +238,6 @@ export function BuyCard(p: BuyCardProps) {
             className="amount-input"
             inputMode="decimal"
             autoComplete="off"
-            placeholder="0.01"
             value={p.amountText}
             onChange={(e) => p.onAmountText(e.target.value)}
             onBlur={p.onAmountBlur}
@@ -466,7 +465,7 @@ function LadderPanel(
             </ul>
           )}
           <p className="data-line">
-            {dataLine(data.data)} <DataBy />
+            {dataLine(data.data, data.kind)} <DataBy />
           </p>
           <details className="fold slim">
             <summary>{C.measuredHeading}</summary>

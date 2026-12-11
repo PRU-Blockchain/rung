@@ -17,9 +17,13 @@ import {
   type Live,
   type Parsed,
   type Receipt,
+  buyStoreText,
   capFieldText,
   capRequest,
+  initialAmountText,
   isRunning,
+  mintFieldError,
+  readBuyStore,
   testRungsFrom,
   withTestRungs,
   nextLive,
@@ -42,7 +46,7 @@ import { BuyCard, type LadderState } from "./buy-card";
 import { LadderSteps } from "./ladder-steps";
 
 const B = APP.buy;
-// v2: the cap is kept only when the user chose it (else the page follows the suggested cap).
+// The amount only: a max slippage is never kept (lib/app-logic.ts readBuyStore), so every visit starts on Auto.
 const STORE = "rung-auto:buy:v2";
 
 type ConfigState = { status: "loading" } | { status: "ok"; data: ServiceConfig } | { status: "error"; failure: ApiFailure };
@@ -116,9 +120,9 @@ interface Snapshot {
   network: ServiceConfig["network"];
 }
 
-function readStore(): { amount?: string; cap?: string | null } {
+function readStore(): { amount?: string } {
   try {
-    return JSON.parse(window.localStorage.getItem(STORE) ?? "{}") as { amount?: string; cap?: string | null };
+    return readBuyStore(window.localStorage.getItem(STORE));
   } catch {
     return {};
   }
@@ -132,15 +136,16 @@ function BuyForm({ config }: { config: ServiceConfig }) {
 
   const [remembered] = useState(readStore);
   const [mintText, setMintText] = useState("");
-  const [amountText, setAmountText] = useState(remembered.amount ?? "");
-  // The cap follows the site's suggestion until the user types one (`capOwn`).
-  const [capText, setCapText] = useState(remembered.cap ?? "");
-  const [capOwn, setCapOwn] = useState(Boolean(remembered.cap));
+  const [amountText, setAmountText] = useState(() => initialAmountText(remembered.amount));
+  // The cap follows the site's suggestion until the user types one (`capOwn`); a page load always starts on the suggestion.
+  const [capText, setCapText] = useState("");
+  const [capOwn, setCapOwn] = useState(false);
   /** The suggested max slippage (bps) per token and amount, from the ladder answers' `suggestedCapBps`. */
   const [suggested, setSuggested] = useState<Record<string, number>>({});
   const [jitoText, setJitoText] = useState(config.defaultTipLamports);
   const [relayerText, setRelayerText] = useState(config.relayerTipDefaultLamports);
-  const [touched, setTouched] = useState({ mint: false, amount: false });
+  // A starting amount the server does not accept (its maximum below 0.01 SOL) shows its message at once.
+  const [touched, setTouched] = useState(() => ({ mint: false, amount: parseAmount(initialAmountText(remembered.amount), maxAmount).kind === "error" }));
 
   const [wallet, setWallet] = useState<Connected | null>(null);
   const [walletBusy, setWalletBusy] = useState<WalletName | null>(null);
@@ -183,14 +188,14 @@ function BuyForm({ config }: { config: ServiceConfig }) {
     };
   }, []);
 
-  // Remember the amount and the cap.
+  // Remember the amount (not the max slippage).
   useEffect(() => {
     try {
-      window.localStorage.setItem(STORE, JSON.stringify({ amount: amountText, cap: capOwn ? capText : null }));
+      window.localStorage.setItem(STORE, buyStoreText(amountText));
     } catch {
       /* storage off: nothing to remember */
     }
-  }, [amountText, capText, capOwn]);
+  }, [amountText]);
 
   // The wallet's own account switch and disconnect.
   useEffect(() => {
@@ -335,7 +340,7 @@ function BuyForm({ config }: { config: ServiceConfig }) {
   };
 
   const buyNote = !wallet ? B.connectFirst : mainnet && !config.buyEnabled ? B.buyDisabled : !ready ? B.needLadder : null;
-  const mintError = touched.mint && mint.kind === "error" ? mint.message : null;
+  const mintError = mintFieldError(mintText);
   const amountError = touched.amount && amount.kind === "error" ? amount.message : null;
 
   return (

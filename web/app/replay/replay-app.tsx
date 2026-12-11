@@ -18,11 +18,15 @@ import {
   explorerAddressUrl,
   explorerTxUrl,
   filledText,
+  isReplayEmpty,
+  mintFieldError,
   parseMint,
   pctText,
+  replayDataText,
+  replayEmptyText,
+  replaySummaryText,
   solFloatText,
   tableCell,
-  utcMinute,
   venueText,
 } from "@/lib/app-logic";
 
@@ -44,7 +48,6 @@ function Replay({ fromUrl }: { fromUrl: string }) {
   const router = useRouter();
   const pathname = usePathname();
   const [text, setText] = useState(fromUrl);
-  const [touched, setTouched] = useState(false);
   const [view, setView] = useState<View>(() => (parseMint(fromUrl).kind === "ok" ? { status: "loading" } : { status: "idle" }));
   const [run, setRun] = useState(0);
   const [copied, setCopied] = useState(false);
@@ -62,11 +65,11 @@ function Replay({ fromUrl }: { fromUrl: string }) {
   }, [mintFromUrl, run]);
 
   const typed = parseMint(text);
-  const error = touched && typed.kind === "error" ? typed.message : null;
+  // Also for an address that came in through ?mint=: a message as soon as the text is not a token address.
+  const error = mintFieldError(text);
 
   const submit = (e: FormEvent) => {
     e.preventDefault();
-    setTouched(true);
     if (typed.kind !== "ok") return;
     if (typed.value === mintFromUrl) {
       setView({ status: "loading" });
@@ -94,7 +97,7 @@ function Replay({ fromUrl }: { fromUrl: string }) {
         </label>
         <div className="replay-row">
           <div className="replay-input">
-            <MintInput id="mint" value={text} onChange={setText} onBlur={() => setTouched(text.trim() !== "")} invalid={Boolean(error)} />
+            <MintInput id="mint" value={text} onChange={setText} invalid={Boolean(error)} />
           </div>
           <button type="submit" className="btn primary" disabled={view.status === "loading"}>
             {R.button}
@@ -169,7 +172,7 @@ export function ReplayResultView({ data, copied, onCopy }: { data: ReplayAnswer;
   const meta = (
     <p className="meta-row">
       <span>{R.venue(venueText(data.venue))}</span>
-      <span>{R.dataAge(utcMinute(data.data.sinceUnix), data.data.rowsReceived)}</span>
+      <span>{replayDataText(data.data)}</span>
       <DataBy />
       <button type="button" className="link-btn" onClick={onCopy}>
         {copied ? R.copied : R.copyLink}
@@ -180,10 +183,10 @@ export function ReplayResultView({ data, copied, onCopy }: { data: ReplayAnswer;
     </p>
   );
 
-  if (!r) {
+  if (!r || isReplayEmpty(data)) {
     return (
       <section className="result" aria-label={R.heading}>
-        <p className="tool-note">{R.noTrades}</p>
+        <p className="tool-note">{replayEmptyText(data.data)}</p>
         {meta}
       </section>
     );
@@ -193,7 +196,7 @@ export function ReplayResultView({ data, copied, onCopy }: { data: ReplayAnswer;
   const maxSol = Math.max(r.rungAuto.mostASandwichBotCouldHaveTakenSol, r.marketCapTable.mostASandwichBotCouldHaveTakenSol);
   return (
     <section className="result" aria-labelledby="summary-h">
-      <h2 id="summary-h">{R.summary(r.rungAuto.buys)}</h2>
+      <h2 id="summary-h">{replaySummaryText(r.rungAuto.buys)}</h2>
       {meta}
 
       <div className="rules">

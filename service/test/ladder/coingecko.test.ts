@@ -184,6 +184,47 @@ test("limits: per-minute cap, total budget, 429 cool-down and 401 stop; held-bac
   assert.ok((await cg3.stats()).stopped);
 });
 
+test("a wider window (replay): one more page only when the cache does not reach back that far; its older rows are kept", async () => {
+  const api = fakeApi(ROWS);
+  const T = Math.floor(NEWEST) + 3600; // the fixture's rows are an hour old
+  const cg = mk({ fetch: api.fetch, now: clock(T).now, perPage: 1000 });
+  let covered: number | null = null;
+  const onCovered = (s: number) => {
+    covered = s;
+  };
+  const recent = await cg.fetchTrades(POOL.address, { sinceUnix: T - 900, onCovered });
+  assert.equal(recent.length, 0);
+  assert.equal(cg.calls, 1);
+  assert.equal(covered, T - 900);
+  // without `wider`, the per-venue floor serves the cache as before
+  assert.equal((await cg.fetchTrades(POOL.address, { sinceUnix: T - 7200 })).length, 0);
+  assert.equal(cg.calls, 1);
+  // wider: one call from the new start, one page; rows older than the cache's usual 30 minutes are kept for it
+  const twoHours = await cg.fetchTrades(POOL.address, { sinceUnix: T - 7200, wider: true, onCovered });
+  assert.equal(cg.calls, 2);
+  assert.equal(Number(new URL(api.seen.at(-1)!.url).searchParams.get("from")), T - 7200);
+  assert.equal(twoHours.length, ROWS.length);
+  assert.equal(covered, T - 7200);
+  // the same wider window again: the cache covers it, no call
+  assert.equal((await cg.fetchTrades(POOL.address, { sinceUnix: T - 7200, wider: true })).length, ROWS.length);
+  assert.equal(cg.calls, 2);
+
+  // the cache already holds a full page: one more page cannot reach further back, so no call; coverage says so
+  const cg2 = mk({ fetch: fakeApi(ROWS).fetch, now: clock(NEWEST + 5).now, perPage: 100, maxPagesPerFetch: 1 });
+  assert.equal((await cg2.fetchTrades(POOL.address, { sinceUnix: NEWEST - 900 })).length, 100);
+  let cov2 = 0;
+  const same = await cg2.fetchTrades(POOL.address, { sinceUnix: NEWEST - 3600, wider: true, onCovered: (s) => (cov2 = s) });
+  assert.equal(cg2.calls, 1);
+  assert.equal(same.length, 100);
+  assert.ok(cov2 > NEWEST - 900, "the rows are complete only from the oldest row held");
+
+  // the minute cap still holds a wider call back
+  const cg3 = mk({ fetch: fakeApi(ROWS).fetch, now: clock(T).now, maxCallsPerMinute: 1 });
+  await cg3.fetchTrades(POOL.address, { sinceUnix: T - 900 });
+  await assert.rejects(cg3.fetchTrades(POOL.address, { sinceUnix: T - 7200, wider: true }), /more than 1 calls in the last minute/);
+  assert.equal(cg3.calls, 1);
+});
+
 test("concurrent requests for one venue share one call", async () => {
   const api = fakeApi(ROWS);
   const cg = mk({ fetch: api.fetch, now: clock(NEWEST + 5).now, maxPagesPerFetch: 1 });

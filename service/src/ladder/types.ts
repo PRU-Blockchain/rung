@@ -66,6 +66,13 @@ export interface Market {
 export interface FetchTradesOptions {
   /** Oldest block time (unix s) the caller needs. */
   sinceUnix: number;
+  /**
+   * The replay's wider window (older than the last call asked): a cache that does not reach back to sinceUnix does not
+   * hold the call back for the per-venue interval, and the call reads one page. The other limits still apply.
+   */
+  wider?: boolean;
+  /** Told the block time (unix s) from which the returned rows are complete: sinceUnix, or later when a limit cut them. */
+  onCovered?: (sinceUnix: number) => void;
 }
 
 export interface LadderDeps {
