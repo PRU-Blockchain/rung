@@ -12,12 +12,13 @@ export interface Rate {
  */
 export const PUBLIC_RATE: Rate = { calls: 10, perMs: 10_500 };
 /**
- * With the site's own RPC_URL the counter shares the provider's limit with the buys in progress: on a fresh
- * instance it has every transaction to read, so it keeps to a few calls a second and leaves the rest to them.
+ * Where the counter reads, and how fast: always the network's public endpoint at `PUBLIC_RATE`, whatever the server
+ * is given. The site's own RPC (`RPC_URL`, `RUNG_RPC_URL`) is kept for the buys: on a free plan (5 requests a second)
+ * a fresh instance reading every transaction would take most of it (12 Dec 2026). The genesis check goes there too.
  */
-export const OWN_RPC_RATE: Rate = { calls: 4, perMs: 1_000 };
-
-export const counterRate = (hasOwnRpc: boolean): Rate => (hasOwnRpc ? OWN_RPC_RATE : PUBLIC_RATE);
+export function counterRpc(publicRpc: string): { url: string; rate: Rate } {
+  return { url: publicRpc, rate: PUBLIC_RATE };
+}
 
 export interface Pacer {
   /** 0 and the call is counted, or the milliseconds to wait before asking again. */

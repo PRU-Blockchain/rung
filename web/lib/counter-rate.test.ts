@@ -1,12 +1,21 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { OWN_RPC_RATE, PUBLIC_RATE, counterRate, makePacer } from "./counter-rate.ts";
+import * as rate from "./counter-rate.ts";
+import { PUBLIC_RATE, counterRpc, makePacer } from "./counter-rate.ts";
 
-test("the counter is paced with the site's own RPC too: a few calls a second", () => {
-  assert.equal(counterRate(false), PUBLIC_RATE);
-  assert.equal(counterRate(true), OWN_RPC_RATE);
-  assert.ok(OWN_RPC_RATE.calls / (OWN_RPC_RATE.perMs / 1000) <= 5);
+test("the counter always reads the public endpoint at its own pace, never the site's RPC", () => {
+  const prev = process.env.RPC_URL;
+  process.env.RPC_URL = "https://own-rpc.example/?api-key=MARKER";
+  try {
+    const c = counterRpc("https://api.mainnet-beta.solana.com");
+    assert.equal(c.url, "https://api.mainnet-beta.solana.com");
+    assert.equal(c.rate, PUBLIC_RATE);
+    assert.ok(!("OWN_RPC_RATE" in rate), "no faster pace for an own RPC");
+  } finally {
+    if (prev === undefined) delete process.env.RPC_URL;
+    else process.env.RPC_URL = prev;
+  }
 });
 
 test("pacer: lets `calls` through per window, then says how long to wait", () => {

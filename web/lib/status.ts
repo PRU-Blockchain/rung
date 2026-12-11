@@ -10,7 +10,7 @@ export const STATUS = {
   network: "mainnet-beta" as Network,
   /** Rung program on that cluster. */
   programId: "Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio",
-  /** Public endpoint used when the server-side `RPC_URL` is not set. */
+  /** Public endpoint the counter reads (always; the site's own RPC is kept for the buys). */
   publicRpc: "https://api.mainnet-beta.solana.com",
   audit: "unaudited, use small amounts", // verbatim
   // The first version of this line was "Android emulator; not tested on a real device or Seeker"; since Nov 27, 2026 the
