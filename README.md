@@ -4,21 +4,21 @@
 
 **Rung Auto is a new mode for Rung, the on-chain buy ladder for people who buy pump.fun tokens on Solana: it sets three slippage levels from each token's own recent trades (CoinGecko onchain data), and you sign one transaction, straight from your wallet.**
 
-When you buy a new token you pick a number. Too tight: the buy fails. Too wide: a bot can take the difference.
+When you buy a new token you pick a number. Too tight: the buy fails. Too wide: a bot can take the difference. A ladder replaces that one number with three levels tried in order: the tightest first, the next one only if the price has moved, and never past the max slippage you signed.
 
 Why it matters: Bitquery counted 6,850,144 sandwiches on Solana between 30 Oct 2025 and 7 Oct 2026 ($29.7M gross), 96% of them on pump.fun curves and PumpSwap.
 
 - **125,609 real buys** of pump.fun tokens replayed (three windows, 20–22 Nov 2026).
-- **At least 3 times less room for sandwich bots:** about 1,240 SOL against 7,704 SOL for GMGN's market-cap table, one try (16%). "Room" is the most a sandwich bot could have taken: an upper limit, not money taken.
-- **Fill rate close to GMGN's Auto:** 99.02% against 99.04%; after a ~4 s approval, 98.40% against 97.78%.
-- **It held on fresh data:** with the rules fitted on November, a fresh 8 Dec window rebuilt from CoinGecko data gave +0.28 percentage points of fill and 21% of GMGN's room.
-- **On Solana mainnet:** nine buys on six tokens with the new one-signature flow, and two cancels. **Attacked with seven strategies** against the real pump.fun and PumpSwap programs. **310 + 316 + 213 + 27 tests** (program, client, service, web).
+- **About 6 times less room for sandwich bots:** about 1,240 SOL against 7,704 SOL for GMGN's Auto (16%); in every window at least 3 times less (10–29%). "Room" is the most a sandwich bot could have taken: an upper limit, not money taken. "GMGN's Auto" is the slippage GMGN's buy panel sets from its market-cap table, used in one try.
+- **Fill rate level with GMGN's Auto:** 99.02% against 99.04%; when approving in the wallet takes about 4 seconds, 98.40% against 97.78%.
+- **It held on fresh data:** the rules were fitted on November. On a fresh 8 Dec window rebuilt from CoinGecko data, Rung Auto filled 0.28 percentage points more buys than GMGN's Auto, with 21% of its room.
+- **On Solana mainnet:** nine buys on six tokens with the new one-signature flow, and two cancels. **Attacked with seven strategies** against the real pump.fun and PumpSwap programs.
 
-| Step | Fill at the approval instant / after a ~4 s approval | The most sandwich bots could have taken, SOL (share of GMGN's table) | Built |
+| | Fill rate: approved at once / after about 4 s in the wallet | Room for sandwich bots in SOL: approved at once / after about 4 s (share of GMGN's) | Built |
 |---|---|---|---|
-| The market: GMGN's market-cap table, one try | 99.04% / 97.78% | 7,704 / 7,450 (1) | competitor |
-| Rung before 1 Dec: fixed ladder 10-20-30 (Rung "Launch"), uses no data | 99.14% / 98.58% | 2,964 / 2,984 (0.39 / 0.40) | Rung, before 1 Dec |
-| **Rung Auto: ladder measured per token, last level × 1.5, suggested max slippage** | **99.02% / 98.40%** | **about 1,240 / 1,240 (0.16 / 0.17)** | **built during Long Tail, from 1 Dec** |
+| The market: GMGN's Auto (market-cap table, one try) | 99.04% / 97.78% | 7,704 / 7,450 (100%) | competitor |
+| Rung before 1 Dec: fixed ladder 10-20-30, uses no data | 99.14% / 98.58% | 2,964 / 2,984 (39% / 40%) | Rung, before 1 Dec |
+| **Rung Auto: ladder measured from each token's own trades** | **99.02% / 98.40%** | **about 1,240 / 1,240 (16% / 17%)** | **built during Long Tail, from 1 Dec** |
 
 A ladder instead of one try already removes about 60% of the room for bots. Measuring each token, the part built from 1 Dec, removes more than half of what the fixed ladder still leaves (2,964 → about 1,240 SOL) with the fill rate within 0.2 percentage points: about a sixth of what GMGN's table leaves open. It needs no tuning: the levels come from each token's own trades. When the approval takes four seconds, Rung Auto fills more (+0.2 to +1.0 percentage points).
 <sub>All three windows together (125,609 real buys, 20–22 Nov 2026).</sub>
@@ -31,9 +31,9 @@ A ladder instead of one try already removes about 60% of the room for bots. Meas
 <p align="center">
   <img src="docs/shots/web-home-ladder.png" width="420" alt="The buy card on rungbot.xyz with a measured ladder loaded: Level 1 0.5%, Level 2 0.5%, Level 3 2.63%; at least 128.75 tokens for 0.01 SOL; Max slippage Auto 15%; 600 trades used, the newest 25 s old; Data by CoinGecko API">
 </p>
-<sub>The buy card on rungbot.xyz, 11 Dec 2026, mainnet: token address, amount, one button; the ladder is shown before a wallet is connected. Level 1 0.5%, Level 2 0.5%, Level 3 2.63%; at least 128.75 tokens for 0.01 SOL; Max slippage Auto 15%; 600 trades used, the newest 25 s old.</sub>
+<sub>The buy card on rungbot.xyz, 11 Dec 2026, mainnet: token address, amount, one button; the ladder is shown before a wallet is connected. Level 1 0.5%, Level 2 0.5% (both at the 0.5% floor), Level 3 2.63%, each counted from the live price at the moment the buy goes out; max slippage Auto 15%, counted from the price you see, so no level can take you past it; at least 128.75 tokens for 0.01 SOL; 600 trades used, the newest 25 s old.</sub>
 
-**Built during Long Tail.** Everything named Rung Auto on this page — the measured ladder, the direct one-signature buy (`buy_direct`, `record_reference`, `set_level`, `close_reference`), the ladder and replay service on CoinGecko data, and the website's buy card and replay page — was built between 1 and 15 Dec 2026. Each part with its code, tests, mainnet transaction and commits: [Built during Long Tail](#built-during-long-tail).
+**Built during Long Tail.** Everything named Rung Auto on this page was built between 1 and 15 Dec 2026: the measured ladder, the one-signature buy with nothing deposited, the ladder and replay service on CoinGecko data, and the website's buy card and replay page. Each part with its code, tests, mainnet transaction and commits: [Built from 1 Dec onwards](#built-from-1-dec-onwards).
 
 | | |
 |---|---|
@@ -66,7 +66,8 @@ The key is sent only in the `x-cg-pro-api-key` request header, and the service k
 - **Replay page.** Any pump.fun token's last buys, from CoinGecko pool trades, re-checked under Rung Auto and under GMGN's table. No wallet and no key needed.
 - **Usage and key handling.** About 12,200 credits (2.4% of the quota) used for all measurements. The key lives on the server and is sent in a request header, never in a URL; the repository has only `.env.example`. "Data by CoinGecko API" appears wherever the data is shown.
 
-**Which number comes from where**
+<details>
+<summary><b>Which number comes from where</b> (every figure on the site and in this README, with its source)</summary>
 
 | Number | How it is built | Source |
 |---|---|---|
@@ -82,13 +83,15 @@ The key is sent only in the `x-cg-pro-api-key` request header, and the service k
 | GMGN's table | 20 readings of GMGN's buy panel, 5 Dec 2026 | GMGN |
 | Sandwich counts (6,850,144; $29.7M) | Bitquery's count | Bitquery |
 
-## Built during Long Tail
+</details>
 
-Built between 1 and 15 Dec 2026. Each row: what was built, where the code is, the tests, a mainnet transaction and the commits.
+## Built from 1 Dec onwards
+
+Built during Long Tail, between 1 and 15 Dec 2026. Each row: what was built, where the code is, the tests, a mainnet transaction and the commits.
 
 | What was built | Code | Tests | On mainnet | Commits |
 |---|---|---|---|---|
-| `buy_direct`: the buyer signs one transaction in which they are the buyer; the three levels and the max slippage are inside it. No vault, no approval; max slippage up to 100% (Rung suggests 15% to 50%), no amount limit; a fee field set to 0 | [`direct.rs`](programs/rung/src/instructions/direct.rs) | [`direct_buy.rs`](programs/rung/tests/direct_buy.rs), [`direct_pool.rs`](programs/rung/tests/direct_pool.rs), [`direct_venues.rs`](programs/rung/tests/direct_venues.rs) | [9 Dec 2026 buy](https://explorer.solana.com/tx/2LnC6GvEeWdRprqAukk6nvA6eQ7QMEpp32S8iWR8B8AXD3abKE4xCQ6wRAi2TuQaG5uBfFxF2ErgUFzfNiLTmQ3r) | [`2725fb1`](https://github.com/PRU-Blockchain/rung/commit/2725fb16995b1de6dab2e895de87ca12448cbc39), [`4b8031f`](https://github.com/PRU-Blockchain/rung/commit/4b8031fab0bc361b495139008b51c6a52eecd762) |
+| `buy_direct`: the buyer signs one transaction in which they are the buyer; the three levels and the max slippage are inside it. No vault, no approval; max slippage up to 100% (Rung suggests 15% to 50%); no amount limit in the program (the hosted site buys up to 0.1 SOL per buy); a fee field set to 0 | [`direct.rs`](programs/rung/src/instructions/direct.rs) | [`direct_buy.rs`](programs/rung/tests/direct_buy.rs), [`direct_pool.rs`](programs/rung/tests/direct_pool.rs), [`direct_venues.rs`](programs/rung/tests/direct_venues.rs) | [9 Dec 2026 buy](https://explorer.solana.com/tx/2LnC6GvEeWdRprqAukk6nvA6eQ7QMEpp32S8iWR8B8AXD3abKE4xCQ6wRAi2TuQaG5uBfFxF2ErgUFzfNiLTmQ3r) | [`2725fb1`](https://github.com/PRU-Blockchain/rung/commit/2725fb16995b1de6dab2e895de87ca12448cbc39), [`4b8031f`](https://github.com/PRU-Blockchain/rung/commit/4b8031fab0bc361b495139008b51c6a52eecd762) |
 | `record_reference`: the program reads the reserves itself | [`direct.rs`](programs/rung/src/instructions/direct.rs) | [`direct_record.rs`](programs/rung/tests/direct_record.rs) | [11 Dec 2026, a record written at level 255 (cancelled)](https://explorer.solana.com/tx/48rygXMCnrD8GEozdtESZ1qs5EJD1T6mUBfwDuq4zCQFTv6EKtAruXrHB5zqSFB49vJ2Yh3nmiy9purRNjCq8dus) | [`2725fb1`](https://github.com/PRU-Blockchain/rung/commit/2725fb16995b1de6dab2e895de87ca12448cbc39), [`4b8031f`](https://github.com/PRU-Blockchain/rung/commit/4b8031fab0bc361b495139008b51c6a52eecd762) |
 | `set_level`, `close_reference`: the level only goes up; level 255 cancels the buy; the record closes after its lifetime | [`direct.rs`](programs/rung/src/instructions/direct.rs) | [`direct_record.rs`](programs/rung/tests/direct_record.rs) | [10 Dec 2026, filled at the raised level](https://explorer.solana.com/tx/662MWR9mfoaDks2dxWUL1acUYHyombVweY2FUiAsHVu4z1vAwW8idYF97txC7v67SMyoqZewgooQrZ6ZXQS7rVfU); [11 Dec 2026, cancelled while the buy was waiting](https://explorer.solana.com/tx/4XRkvGYTPerHaQf5hhcDYGgV7XyhQaBCse7oGxeuRG9z4iU44Qu8B2rFPosCDGqEJGSFQeLfRyFQcMhFGjkhs28Y) | [`2725fb1`](https://github.com/PRU-Blockchain/rung/commit/2725fb16995b1de6dab2e895de87ca12448cbc39), [`4b8031f`](https://github.com/PRU-Blockchain/rung/commit/4b8031fab0bc361b495139008b51c6a52eecd762) |
 | The Auto rule: no mode to pick; a fixed wide ladder for a curve's first 600 s, a ladder measured from the token's own trades for the rest, last level 1.5 × measured | [`service/src/rule/`](service/src/rule/) | [`service/test/rule/`](service/test/rule/) | [10 Dec 2026, live site, a ladder measured from the token's last 600 trades on CoinGecko](https://explorer.solana.com/tx/4rKx2MeZRuw7qbAxY3FfAD4aK9W6AaZ955BFEAAexWtjeftJHNewm9C5wj2QvBh75NpHwY9tHN5CsCrgwdCkcBCQ) | [`bc99fa1`](https://github.com/PRU-Blockchain/rung/commit/bc99fa195c8487378f4726669be7cee3762ea550) |
@@ -96,8 +99,6 @@ Built between 1 and 15 Dec 2026. Each row: what was built, where the code is, th
 | The relayer, the one-time device key for the reference record and the level, and the same signed transaction resent as a Jito bundle | [`cosign-rules.ts`](service/src/cosign-rules.ts), [`mainnet.ts`](service/src/mainnet.ts), [`client/src/web/`](client/src/web/) | [`cosign-rules.test.mjs`](service/test/cosign-rules.test.mjs), [`mainnet-rules.test.mjs`](service/test/mainnet-rules.test.mjs), [`directSender.test.ts`](client/test/directSender.test.ts) | [11 Dec 2026, live site, a pump.fun bonding-curve token](https://explorer.solana.com/tx/5K39G5131wepJwSXjtfrftmNsaZGpF1FCKz28j37b8Af48KLSuB2MwDp13krqNKCKcWd5SrpUUDY2tTrYUSmESDg) | [`c10f839`](https://github.com/PRU-Blockchain/rung/commit/c10f839dd1b3c32165110c66112686b2bf60f344), [`17e485b`](https://github.com/PRU-Blockchain/rung/commit/17e485bf4cfe042c15e5794c329bb438642d6780), [`78a08ae`](https://github.com/PRU-Blockchain/rung/commit/78a08ae834e4b1a07e60b9210c0a2b7b6816c4fb), [`9213b5a`](https://github.com/PRU-Blockchain/rung/commit/9213b5a61831e6a9f5f71de32526f1562c7de690) |
 | The website: wallet connect, the buy card (the site opens on it since 11 Dec 2026) and the replay page, which needs no wallet | [`web/app/buy/`](web/app/buy/), [`web/app/replay/`](web/app/replay/), [`replay.ts`](service/src/ladder/replay.ts) | [`app-logic.test.ts`](web/lib/app-logic.test.ts), [`replay.test.ts`](service/test/ladder/replay.test.ts) | [11 Dec 2026, live site, max slippage 0.01%](https://explorer.solana.com/tx/3Xc9JTc4Eh15kfsP6rLsVeqzA6zLeqZquRoUT3ULkhbRQgPxvh9wT8x7geLpqfn4bASHLH7F5ocrxPshKzZUZNme); [rungbot.xyz/replay](https://rungbot.xyz/replay) | [`dfc14ef`](https://github.com/PRU-Blockchain/rung/commit/dfc14ef0c044f955a31d095f82749fa05b98bf55), [`8e1a901`](https://github.com/PRU-Blockchain/rung/commit/8e1a9014411fc05ca87accc386d63be1932342c3), [`41025ef`](https://github.com/PRU-Blockchain/rung/commit/41025efd890c48bb2baa55f6d680119e7348018f) |
 | Independent read-only reviews of the new code, with the issues they found fixed, and attack tests against our own orders | [`docs/ATTACKS.md`](docs/ATTACKS.md) | [`attacks.rs`](programs/rung/tests/attacks.rs) | | [`4b8031f`](https://github.com/PRU-Blockchain/rung/commit/4b8031fab0bc361b495139008b51c6a52eecd762), [`bf97373`](https://github.com/PRU-Blockchain/rung/commit/bf973732538d1ee7ffbaa916281ceb5753208476) |
-
-Before 1 Dec 2026 Rung had a vault flow on mainnet (since 24 Nov), fixed modes the buyer picked, an Android app and measurements on decoded Solana blocks: [docs/DEV3PACK.md](docs/DEV3PACK.md).
 
 ## Measured on 125,609 real buys
 
@@ -126,7 +127,7 @@ Across the twelve cells we compared, the two replays are at most 0.13 percentage
 - A fresh 8 Dec window (about 24,000 buys), rebuilt from CoinGecko data, was replayed with the rules fitted on November.
 - The live CoinGecko trade list ran a median 11.1 s behind the block time (30 minutes, 13 active pools). Replaying November with the rule's inputs delayed by 5, 11 and 35 s moved the fill by at most 0.3 percentage points.
 
-## It runs on Solana mainnet
+## How Solana is used
 
 - **The Rung program**, [`Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio`](https://explorer.solana.com/address/Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio), buys on pump.fun bonding curves and PumpSwap pools by CPI.
 - **Upgrade at the same address:** `record_reference`, `set_level`, `close_reference`, `buy_direct`. Deployed to mainnet on 9 Dec 2026 at 19:42 UTC (slot 479,517,999); same address, same upgrade authority. The program on chain is byte for byte the tested build: 319,088 bytes, SBPF v3, sha256 `fb528ed72287f7a8eb0fc18ff1c9c35ad6c7fc628d6dda70bb45e42dec7a721b`. A fresh clone gives the same hash with `cargo build-sbf --arch v3 --tools-version v1.58`.
@@ -177,7 +178,7 @@ How the direct buy works, instruction by instruction: [docs/TECHNICAL.md](docs/T
 
 **Other apps.** The website is the showcase; the product is the on-chain program and the ladder service behind it. Wallets, Telegram bots and trading terminals can give their users the same ladder without writing an on-chain program of their own. The program is live on mainnet, the code is open, and the TypeScript client in [`client/`](client/) builds every instruction. Want it in your product? Write to us on X: [@rung_sol](https://x.com/rung_sol)
 
-**Business model.** Rung earns a small share of every filled buy, in our own site and in any bot, wallet or terminal that plugs Rung in. No fill, no fee. The fee field is already in the program; during the hackathon its rate is 0.
+**Business model.** The fee field is already in the program: a small share of a buy that fills, nothing from a buy that does not. During the hackathon its rate is 0. After it, Rung will earn that share on buys made on our own site and in any bot, wallet or terminal that plugs Rung in.
 
 ## Run it yourself
 
