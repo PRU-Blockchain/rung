@@ -112,6 +112,7 @@ export const APP = {
       connectWallet: "Connect wallet",
       chooseWallet: "Choose a wallet",
       close: "Close",
+      connected: "Connected",
       buying: "Buying…",
       buyAgain: "Buy again",
       approveSoon: "One signature · approve within about 30 seconds",

@@ -38,6 +38,7 @@ import { type WalletName, WALLET_LABEL, shortAddress } from "@/lib/wallet";
 import { ErrorBox, MintInput } from "../app-parts";
 import { DataBy, NetworkTag } from "../app-shell";
 import { LadderSteps } from "./ladder-steps";
+import { type WalletIcons, WalletIcon, standardWalletIcons } from "./wallet-icon";
 
 const B = APP.buy;
 const C = APP.buy.card;
@@ -112,7 +113,7 @@ export interface BuyCardProps {
   /** app/dev/states: no field takes the focus by itself. */
   noAutoFocus?: boolean;
   /** app/dev/states only: open the parts that otherwise open on a tap. */
-  preview?: { capOpen?: boolean; chooserOpen?: boolean; advancedOpen?: boolean };
+  preview?: { capOpen?: boolean; chooserOpen?: boolean; advancedOpen?: boolean; justConnected?: boolean };
 }
 
 export function BuyCard(p: BuyCardProps) {
@@ -133,7 +134,30 @@ export function BuyCard(p: BuyCardProps) {
   // One wallet in the browser: its own connect request opens at once. Two: a small chooser over the card.
   const [choices, setChoices] = useState<WalletName[]>(p.preview?.chooserOpen ? (p.available ?? []) : []);
   const connectRef = useRef<HTMLButtonElement>(null);
+  // The wallets own icons (Wallet Standard), read after the first render and again on each click.
+  const [icons, setIcons] = useState<WalletIcons>({});
+  useEffect(() => {
+    const t = setTimeout(() => setIcons(standardWalletIcons()), 0);
+    return () => clearTimeout(t);
+  }, []);
+
+  // The moment a wallet connects (with or without its approval window): a short "Connected" on the button itself.
+  const addr = p.wallet?.address ?? null;
+  const [seenAddr, setSeenAddr] = useState(addr);
+  const [flash, setFlash] = useState<WalletName | null>(p.preview?.justConnected && p.wallet ? p.wallet.name : null);
+  if (addr !== seenAddr) {
+    setSeenAddr(addr);
+    setFlash(addr && !seenAddr && p.wallet ? p.wallet.name : null);
+  }
+  const keepFlash = Boolean(p.preview?.justConnected);
+  useEffect(() => {
+    if (!flash || keepFlash) return;
+    const t = setTimeout(() => setFlash(null), 1400);
+    return () => clearTimeout(t);
+  }, [flash, keepFlash]);
+
   const connect = () => {
+    setIcons(standardWalletIcons());
     const found = p.detectWallets();
     p.onDetected(found);
     if (found.length === 1) p.onConnect(found[0]);
@@ -152,6 +176,20 @@ export function BuyCard(p: BuyCardProps) {
       <div className="swap-head">
         <h2 id="buy-h">{B.buyButton}</h2>
         <NetworkTag network={p.network} />
+        {p.wallet && (
+          <div className={`wallet-chip${flash ? " fresh" : ""}`}>
+            <WalletIcon name={p.wallet.name} src={icons[p.wallet.name]} size={18} />
+            <span className="wallet-name">{WALLET_LABEL[p.wallet.name]}</span>
+            <span className="mono" title={p.wallet.address}>
+              {shortAddress(p.wallet.address)}
+            </span>
+            <button type="button" className="chip-x" onClick={p.onDisconnect} disabled={running} aria-label={B.disconnect} title={B.disconnect}>
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M7 7l10 10M17 7 7 17" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+              </svg>
+            </button>
+          </div>
+        )}
         <button
           type="button"
           className={`icon-btn${advanced ? " on" : ""}`}
@@ -168,17 +206,6 @@ export function BuyCard(p: BuyCardProps) {
         </button>
       </div>
 
-      {p.wallet && (
-        <div className="wallet-chip">
-          <span className="dot" aria-hidden="true" />
-          <span>
-            {WALLET_LABEL[p.wallet.name]} <span className="mono">{shortAddress(p.wallet.address)}</span>
-          </span>
-          <button type="button" className="link-btn" onClick={p.onDisconnect} disabled={running}>
-            {B.disconnect}
-          </button>
-        </div>
-      )}
 
       {advanced && (
         <div id="buy-advanced" className="swap-adv">
@@ -235,17 +262,34 @@ export function BuyCard(p: BuyCardProps) {
 
       <div className="swap-cta">
         {p.wallet ? (
-          <button type="button" className="btn primary big" onClick={p.onBuy} disabled={!p.canBuy} aria-describedby="buy-hint">
-            {running ? C.buying : done ? C.buyAgain : B.buyButton}
+          <button type="button" className={`btn primary big${flash ? " just-connected" : ""}`} onClick={p.onBuy} disabled={!p.canBuy || flash !== null} aria-describedby="buy-hint">
+            {flash ? (
+              <>
+                <svg className="ok-tick" viewBox="0 0 16 16" aria-hidden="true">
+                  <path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                {C.connected} · {WALLET_LABEL[flash]}
+              </>
+            ) : running ? (
+              C.buying
+            ) : done ? (
+              C.buyAgain
+            ) : (
+              B.buyButton
+            )}
           </button>
         ) : (
           <button ref={connectRef} type="button" className="btn primary big" onClick={connect} disabled={p.walletBusy !== null} aria-haspopup="dialog" aria-expanded={chooser} aria-controls={chooser ? "wallet-choice" : undefined} aria-describedby="buy-hint">
             {p.walletBusy ? B.connecting : C.connectWallet}
           </button>
         )}
+        <p className="sr-only" role="status" aria-live="polite">
+          {flash ? `${C.connected} · ${WALLET_LABEL[flash]}` : ""}
+        </p>
         {!p.wallet && chooser && (
           <WalletChooser
             names={choices}
+            icons={icons}
             busy={p.walletBusy}
             onPick={(n) => {
               p.onConnect(n);
@@ -565,6 +609,7 @@ function LiveStatus(p: {
 /** The wallet choice when two wallets are installed: a small dialog over the card, above the button. */
 function WalletChooser(p: {
   names: WalletName[];
+  icons: WalletIcons;
   busy: WalletName | null;
   onPick: (n: WalletName) => void;
   onClose: (refocus: boolean) => void;
@@ -618,9 +663,7 @@ function WalletChooser(p: {
       </div>
       {p.names.map((n) => (
         <button key={n} type="button" className="wallet-opt" onClick={() => p.onPick(n)} disabled={p.busy !== null}>
-          <span className="wallet-mark" aria-hidden="true">
-            {WALLET_LABEL[n].slice(0, 1)}
-          </span>
+          <WalletIcon name={n} src={p.icons[n]} size={30} />
           {p.busy === n ? B.connecting : WALLET_LABEL[n]}
         </button>
       ))}

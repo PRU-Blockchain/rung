@@ -132,6 +132,10 @@ const STATES: { name: string; props: Partial<BuyCardProps> }[] = [
     props: { mintText: "", amountText: "", wallet: null, available: ["phantom"], detectWallets: () => ["phantom"], hasInputs: false, ladder: { status: "idle" }, canBuy: false, buyNote: APP.buy.connectFirst },
   },
   {
+    name: "Just connected (the button confirms for a moment)",
+    props: { mintText: "", amountText: "", hasInputs: false, ladder: { status: "idle" }, canBuy: false, buyNote: APP.buy.needLadder, preview: { justConnected: true } },
+  },
+  {
     name: "Empty, no wallet installed",
     props: { mintText: "", amountText: "", wallet: null, available: [], detectWallets: () => [], hasInputs: false, ladder: { status: "idle" }, canBuy: false, buyNote: APP.buy.connectFirst },
   },
