@@ -376,7 +376,8 @@ test("relayer down: no-record mode after the timeout, rung 0 against the seen pr
   assert.equal(setLevelsSent(w).length, 0);
   assert.equal(w.bundles().length, 0);
   for (const s of w.buyOnlySubmissions()) assert.ok(s.slot >= START + 15n, "no buy while the price was outside rung 0");
-  assert.ok(actions(r, "no-record").length === 1);
+  // Asked again while the road fails (RECORD_COSIGN_RETRIES); the buy may fill before the last ask, then no "no-record" is noted.
+  assert.ok(actions(r, "no-record").length <= 1);
 });
 
 test("relayer that never answers: buys against the seen price from the first slot; no-record once recordTimeoutSlots pass", async () => {
@@ -480,7 +481,7 @@ test("a relayer that withholds the cancellation: never 'cancelled'; the sender w
 
 test("cancel in no-record mode: a record written at level 255", async () => {
   const w = new World({
-    relayer: "down-first",
+    relayer: "refuses-first",
     price: () => up(1_000),
     onSlot: (s, world) => {
       if (s === START + 10n) world.cancel.aborted = true;

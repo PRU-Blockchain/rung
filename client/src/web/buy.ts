@@ -13,6 +13,7 @@
 import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 
 import {
+  CallStopped,
   type Chain,
   type DirectLogEntry,
   type DirectRunParams,
@@ -326,6 +327,8 @@ const pickTipAccount = (accounts: string[]) => new PublicKey(accounts[Math.floor
 export function buy(params: BuyParams, callbacks: BuyCallbacks = {}): BuyHandle {
   const cancel = { aborted: false };
   const state = (s: BuyState) => callbacks.onState?.(s);
+  /** The buy was handed to the network at least once (`onBuySubmit`). */
+  let submitted = false;
   const run = async (): Promise<DirectRunResult> => {
     state({ state: "building" });
     const base = params.baseUrl.replace(/\/+$/, "");
@@ -372,7 +375,6 @@ export function buy(params: BuyParams, callbacks: BuyCallbacks = {}): BuyHandle 
     const transport = params.transport ?? (config.network === "mainnet" ? mainnetTransport(base, fetchFn) : devnetTransport(connection));
     let sending = false;
     let signed = false;
-    let submitted = false;
     let released = 0;
     let now: BuyProgress | null = null;
     return buyWithMarket({
@@ -441,6 +443,8 @@ export function buy(params: BuyParams, callbacks: BuyCallbacks = {}): BuyHandle 
     },
     (e: unknown) => {
       if (e instanceof CancelledEarly) state({ state: "cancelled", reason: e.message });
+      // Cancel pressed while a read hung, before the buy was ever submitted: nothing was sent.
+      else if (e instanceof CallStopped && !submitted) state({ state: "cancelled", reason: "cancelled while a read was waiting; nothing was sent" });
       else state({ state: "not-bought", reason: e instanceof Error ? e.message : String(e), error: true });
       throw e;
     },

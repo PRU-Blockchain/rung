@@ -15,11 +15,11 @@ import { after, test } from "node:test";
 
 import { Transaction } from "@solana/web3.js";
 
-import { PASS_LAG_WAIT_MS, READ_RETRY_BUDGET_MS, RUNG_PROGRAM_ID, TOKEN_PROGRAM_ID, base64Decode, base64Encode, type DirectRunResult } from "../src/index";
+import { DIRECT_IX, PASS_LAG_WAIT_MS, READ_RETRY_BUDGET_MS, RUNG_PROGRAM_ID, RelayerRefusal, TOKEN_PROGRAM_ID, base64Decode, base64Encode, type Chain, type DirectRunResult, type PassClock, type Transport } from "../src/index";
 import { buy, type BuyHandle, type BuyState, type ServiceConfig } from "../src/web/index";
 import { APP } from "../../web/lib/app-copy.ts";
 import * as card from "../../web/lib/app-logic.ts";
-import { AMOUNT, BUYBACK, EXPECTED, MINT, RELAYER, RUNGS, SEEN_B, SEEN_Q, USER, World, up, type Res, type WalletKind, type WorldOpts } from "./fake-world";
+import { AMOUNT, BUYBACK, EXPECTED, MINT, RELAYER, RUNGS, SEEN_B, SEEN_Q, TIMER_JUMP_MS, USER, World, hangs, isIx, never, up, type Res, type WalletKind, type WorldOpts } from "./fake-world";
 
 const B = APP.buy;
 
@@ -40,7 +40,10 @@ const CONFIG: ServiceConfig = {
 
 const answer = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
 
-/** The backend's /api/relayer and /api/cosign over the world's relayer (its refusals become HTTP 403). */
+/**
+ * The backend's /api/relayer and /api/cosign over the world's relayer: a refusal by the co-sign rules (`RelayerRefusal`,
+ * or a message that says HTTP 403) becomes HTTP 403; any other failure HTTP 503 (the road); no answer stays no answer.
+ */
 function backend(w: World) {
   const relayer = w.relayer();
   return async (url: string, init?: { body?: string }) => {
@@ -51,7 +54,8 @@ function backend(w: World) {
         const out = await relayer.cosign(tx);
         return answer(200, { transaction: base64Encode(Uint8Array.from(out.serialize())) });
       } catch (e) {
-        return answer(403, { error: e instanceof Error ? e.message : String(e) });
+        const message = e instanceof Error ? e.message : String(e);
+        return answer(e instanceof RelayerRefusal || message.includes("HTTP 403") ? 403 : 503, { error: message });
       }
     }
     throw new Error(`unexpected request ${url}`);
@@ -98,6 +102,11 @@ interface Scenario {
   /** The market and the rent reads answer HTTP 429 this many times first (review 2, 11 Dec 2026). */
   marketFails?: number;
   rentFails?: number;
+  /** The chain and the road as the buy sees them (a read or a send that hangs); `press` presses Cancel. */
+  chain?: (c: Chain, w: World, press: () => void) => Chain;
+  transport?: (t: Transport, w: World) => Transport;
+  /** The clock's timer moves its time on (`timedClock` in fake-world.ts): a call that never answers reaches its limit. */
+  timed?: boolean;
 }
 
 /** The market the scenarios buy against. */
@@ -119,6 +128,24 @@ interface Run {
   live: card.Live;
   receipt: card.Receipt | null;
   states: BuyState[];
+}
+
+/**
+ * The scenarios' clock. A wait of a slot's length (a read tried again, a node behind) lets a slot pass in the world; the
+ * pause's short steps do not. The timer (the time limits of reads and sends) is one turn of the event loop; `timed`:
+ * each of its turns also moves the time on by TIMER_JUMP_MS, so a call that never answers reaches its limit.
+ */
+function sceneClock(w: World, timed: boolean): PassClock {
+  let t = 0;
+  const turn = () => new Promise<void>((r) => setImmediate(r));
+  return {
+    now: () => t,
+    sleep: (ms) => (ms >= PASS_LAG_WAIT_MS && w.step(), turn()),
+    timer: () => {
+      if (timed) t += TIMER_JUMP_MS;
+      return turn();
+    },
+  };
 }
 
 /** One buy through the site's entry; every state through the card's logic. */
@@ -182,13 +209,13 @@ async function drive(s: Scenario): Promise<Run> {
       capBps: s.capBps ?? 5_000,
       config: CONFIG,
       fetch: backend(w),
-      chain: w.chain(),
-      transport: w.transport(),
+      chain: s.chain ? s.chain(w.chain(), w, press) : w.chain(),
+      transport: s.transport ? s.transport(w.transport(), w) : w.transport(),
       ...(s.marketFails ? { loadMarket: failing(s.marketFails, MARKET) } : { market: MARKET }),
       ...(s.rentFails ? { readTokenAccountRent: failing(s.rentFails, 2_039_280n) } : { tokenAccountRent: 2_039_280n }),
       tokenBalanceBefore: s.tokenBalance ?? 0n,
       // A wait of a slot's length (a read tried again, a node behind) lets a slot pass in the world; the pause's short steps do not.
-      clock: { now: () => 0, sleep: (ms) => (ms >= PASS_LAG_WAIT_MS && w.step(), new Promise<void>((r) => setImmediate(r))) },
+      clock: sceneClock(w, s.timed === true),
     },
     {
       onState: (st) => {
@@ -309,10 +336,19 @@ const SCENARIOS: Record<string, Scenario> = {
   "10b cancel pressed while level 1 is open": { world: { land: "never" }, cancelWhen: (s) => s === 1_010n },
   "10c cancel pressed while a raise is in flight": { world: { ...D4, levelNeverLands: true, price: afterRecordBy(1, 200) }, cancelWhen: (s) => s === 1_006n },
   "10d cancel pressed, the buy lands anyway": { world: { fillVisibleDelay: 3, cancelDelay: 5 }, cancelWhen: (s) => s === 1_001n },
-  "11a record co-sign fails once (never asked again), price inside level 1": { world: { relayer: "down-first" } },
-  "11b record co-sign fails once, price past level 1": { world: { ...D4, relayer: "down-first", price: (s) => (s >= 1_002n ? up(200) : up(0)) } },
+  "11a record co-sign fails once (HTTP 503), asked again, price inside level 1": { world: { relayer: "down-first" } },
+  "11b record co-sign fails once (HTTP 503), asked again: level 2 opens, fills there": { world: { relayer: "down-first", price: afterRecordBy(1, 400, 200) } },
   "11c record lands late (after 40 slots), price past level 1": { world: { ...D4, recordDelay: 45, price: (s) => (s >= 1_002n ? up(200) : up(0)) } },
   "11d the buy lands in the record's own slot (fallback)": { world: { dropFirst: 1 } },
+  // 12 Dec 2026: a failed record co-sign is asked again when the road failed, never after a rule refusal.
+  "11e record co-sign fails twice (HTTP 503), the third ask succeeds: fills on level 2": { world: { relayer: "fails-twice", price: afterRecordBy(1, 400, 200) } },
+  "11f record refused by the co-sign rules (HTTP 400): not asked again, higher levels cannot open": {
+    world: { ...D4, relayer: "refuses-first", price: (s) => (s >= 1_002n ? up(200) : up(0)) },
+  },
+  "11g record co-sign never answers: asked again past its time limit, fills on level 2": {
+    timed: true,
+    world: { relayer: "hang-first", price: afterRecordBy(1, 400, 200) },
+  },
   "12a the raise is sent and never lands": { world: { ...D4, levelNeverLands: true, price: afterRecordBy(1, 200) } },
   "12b the raise lands late (12 slots)": { world: { ...D4, levelDelay: 12, price: afterRecordBy(1, 200) } },
   "12c the relayer refuses to co-sign the raise": { world: { ...D4, relayer: "refuses-levels", price: afterRecordBy(1, 200) } },
@@ -324,6 +360,16 @@ const SCENARIOS: Record<string, Scenario> = {
   },
   "15c one failed record read (HTTP 500)": { world: { readFails: (m, _s, n) => (m === "readReference" && n === 2 ? new Error("HTTP 500") : null), dropFirst: 5 } },
   "15d a price node stuck behind from the 3rd slot": { world: { priceStuckFrom: 1_003n, dropFirst: 2 } },
+  "15e a status read that never answers from the 5th slot (an RPC that hangs): each try fails at its limit, then the card says the buy may still fill": {
+    timed: true,
+    world: { land: "never" },
+    chain: (c, w) => hangs(c, "getSignatureState", () => w.slot >= 1_004n),
+  },
+  "15g one status read that never answers: that try fails at its limit, fills as if nothing happened": {
+    timed: true,
+    world: { dropFirst: 5 },
+    chain: (c) => hangs(c, "getSignatureState", (n) => n === 3),
+  },
   "15f status reads fail for good from the 4th slot": { world: { land: "never", readFails: (m, s) => (m === "getSignatureState" && s >= 1_004n ? new Error("HTTP 502 Bad Gateway") : null) } },
   "16a the block engine refuses every buy": { world: { refuseFirst: 1_000_000 } },
   "16b the relay road is down (HTTP 503), price inside level 1": { world: { relayDown: true } },
@@ -362,6 +408,31 @@ const SCENARIOS: Record<string, Scenario> = {
     world: { readFails: (m, _s, n) => (m === "readReserves" && n === 2 ? new Error("429 Too Many Requests") : null) },
   },
   "25c a continuous 429 on the market read: could not start, nothing was sent": { marketFails: 1_000 },
+  // 12 Dec 2026: reads and sends that never answer.
+  "26a a read that never answers before the wallet: could not start, nothing was sent": {
+    timed: true,
+    chain: (c) => hangs(c, "getConfirmedHeight", () => true),
+  },
+  "26b Cancel pressed while a status read hangs: cancelled": {
+    timed: true,
+    world: { land: "never" },
+    chain: (c, w, press) => hangs(c, "getSignatureState", (n) => n === 6 && (press(), true)),
+  },
+  "26c the buy's send never answers (the bundle landed): fills": {
+    timed: true,
+    transport: (t) => ({ ...t, submitBuy: (txs) => (t.submitBuy(txs), never()) }),
+  },
+  "26d a raise's send never answers (set_level landed): fills on level 2": {
+    timed: true,
+    world: { ...D4, price: afterRecordBy(1, 200) },
+    transport: (t) => ({ ...t, submitRelayed: (tx, o) => (isIx(tx.instructions[0], DIRECT_IX.setLevel) ? (t.submitRelayed(tx, o), never()) : t.submitRelayed(tx, o)) }),
+  },
+  "26e a read that never answers during the cancel: the card says the buy may still fill": {
+    timed: true,
+    world: { land: "never" },
+    cancelWhen: (s) => s === 1_006n,
+    chain: (c, w) => ({ ...c, readReference: (k) => (w.slot >= 1_006n ? never() : c.readReference(k)) }),
+  },
   "23e mainnet's road: the wallet's check would fail, the bundle is dropped until the buy expires": {
     wallet: "lighthouse-tight",
     world: { bundleOnly: true, dropFirst: 1, price: (s) => (s >= 1_001n ? up(50) : up(0)) },
@@ -502,32 +573,21 @@ test("scenario 22 a second buy of the same token right after the first: its own 
   assert.notEqual(first.result?.refKey.publicKey.toBase58(), second.result?.refKey.publicKey.toBase58());
 });
 
-test("scenario 15e a status read that never answers (an RPC that hangs): the run waits on it, the card keeps its last line", async () => {
-  // Not fixed here: no read has a timeout (client or /api/rpc proxy); see the QA report.
-  let frames = 0;
-  const hang = new World({ oneRead: true, anyStatus: true, pair: false, land: "never" });
-  const chain = hang.chain();
-  const stuck = { ...chain, getSignatureState: async (sig: string) => (hang.slot >= 1_004n ? new Promise<never>(() => undefined) : chain.getSignatureState!(sig)) };
-  const h = buy(
-    {
-      baseUrl: "http://rung.test",
-      wallet: { provider: hang.signer(), publicKey: USER.publicKey },
-      mint: MINT,
-      amountLamports: AMOUNT,
-      rungsBps: RUNGS,
-      capBps: 5_000,
-      config: CONFIG,
-      fetch: backend(hang),
-      chain: stuck,
-      transport: hang.transport(),
-      market: { venue: "Curve", tokenProgram: TOKEN_PROGRAM_ID, buybackRecipient: BUYBACK, seen: { expectedTokens: EXPECTED, quoteReserve: SEEN_Q, baseReserve: SEEN_B } },
-      tokenAccountRent: 2_039_280n,
-      clock: { now: () => 0, sleep: () => new Promise<void>((r) => setImmediate(r)) },
-    },
-    { onState: () => frames++ },
-  );
-  const settled = await Promise.race([h.result.then(() => "ended", () => "ended"), new Promise((r) => setTimeout(() => r("still running"), 300))]);
-  console.log(`FRAME 15e hang | end | ${settled} after 300 ms of real time at slot +${hang.slot - 1_000n}`);
-  assert.equal(settled, "still running");
-  assert.ok(frames > 0);
+test("12 Dec: reads and sends that never answer end plainly; the record is asked again only when the road failed", async () => {
+  const S = B.state;
+  const head = (t: string) => t.split(" [")[0];
+  const hung = await drive(SCENARIOS["15e a status read that never answers from the 5th slot (an RPC that hangs): each try fails at its limit, then the card says the buy may still fill"]);
+  assert.equal(hung.live.lostTrack, true);
+  assert.equal(head(hung.frames.at(-1)!.text), S.noContact);
+  const before = await drive(SCENARIOS["26a a read that never answers before the wallet: could not start, nothing was sent"]);
+  assert.equal(head(before.frames.at(-1)!.text), S.error);
+  assert.equal(before.w.signCalls, 0);
+  const cancelled = await drive(SCENARIOS["26b Cancel pressed while a status read hangs: cancelled"]);
+  assert.equal(cancelled.result?.outcome, "cancelled");
+  const twice = await drive(SCENARIOS["11e record co-sign fails twice (HTTP 503), the third ask succeeds: fills on level 2"]);
+  assert.equal(twice.result?.fill?.rungIndex, 1);
+  assert.equal(twice.w.cosigned.filter((tx) => isIx(tx.instructions[0], DIRECT_IX.recordReference)).length, 3);
+  const refused = await drive(SCENARIOS["11f record refused by the co-sign rules (HTTP 400): not asked again, higher levels cannot open"]);
+  assert.equal(refused.w.cosigned.filter((tx) => isIx(tx.instructions[0], DIRECT_IX.recordReference)).length, 1);
+  assert.ok(refused.frames.some((f) => head(f.text) === S.aboveOpenNoRaise(1, "1%")), "the card says higher levels cannot open");
 });

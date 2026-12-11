@@ -50,6 +50,8 @@ export interface ServiceEnv {
   now: () => number;
   /** Waits this many milliseconds (tests pass their own); a timer when absent. */
   sleep?: (ms: number) => Promise<void>;
+  /** The time limit of calls to the RPC, Jito and its tip floor (tests pass their own); a cleared `setTimeout` when absent. */
+  timer?: (ms: number) => Promise<void>;
   fetch: (input: string, init?: RequestInit) => Promise<Response>;
   state: ServiceState;
   log: (line: string) => void;

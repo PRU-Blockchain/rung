@@ -70,7 +70,8 @@ export const CG_DEFAULTS = {
   lateArrivalSeconds: 180,
   keepSeconds: 1800,
   cooldownAfter429Seconds: 60,
-  timeoutMs: 15_000,
+  // Below a serverless function's lowest limit (10 s, Vercel Hobby without Fluid compute) with room for the route's other calls.
+  timeoutMs: 4_000,
   networkRetryDelayMs: 300,
 } as const;
 

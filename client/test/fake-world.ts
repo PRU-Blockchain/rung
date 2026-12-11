@@ -23,6 +23,7 @@ import {
   concat,
   directMinTokensOut,
   keypairRelayer,
+  RelayerRefusal,
   rawQuote,
   toHex,
   u16,
@@ -162,7 +163,12 @@ export function fillLogs(a: DirectBuyArgs, tokens: bigint, rungIndex: number, mi
 
 export interface WorldOpts {
   price?: (slot: bigint, w: World) => Res;
-  relayer?: "ok" | "down" | "hang" | "down-first" | "withholds-later" | "refuses-levels";
+  /**
+   * "down": every co-sign fails (the road: no answer, a 5xx); "down-first": only the first; "fails-twice": the first two
+   * (HTTP 503); "refuses-first": the first is refused by the co-sign rules (`RelayerRefusal`); "hang": no answer ever;
+   * "hang-first": the first never answers.
+   */
+  relayer?: "ok" | "down" | "hang" | "hang-first" | "down-first" | "fails-twice" | "refuses-first" | "withholds-later" | "refuses-levels";
   /** Slots from sending a record until it is written (and confirmed). */
   recordDelay?: number;
   /** "never": submissions are accepted and never land. */
@@ -463,7 +469,9 @@ export class World {
         const mode = this.o.relayer ?? "ok";
         if (mode === "down" || (mode === "down-first" && this.relayerCalls === 1)) throw new Error("relayer down");
         if (mode === "withholds-later" && this.relayerCalls > 1) throw new Error("relayer withholds");
-        if (mode === "hang") return new Promise<Transaction>(() => undefined);
+        if (mode === "hang" || (mode === "hang-first" && this.relayerCalls === 1)) return new Promise<Transaction>(() => undefined);
+        if (mode === "fails-twice" && this.relayerCalls <= 2) throw new Error("relayer refused (HTTP 503): service unavailable");
+        if (mode === "refuses-first" && this.relayerCalls === 1) throw new RelayerRefusal("relayer refused (HTTP 400): refused by the co-sign rules");
         if (mode === "refuses-levels" && isIx(tx.instructions[0], DIRECT_IX.setLevel) && tx.instructions[0].data[8] <= 2) throw new Error("relayer refused (HTTP 403): set_level refused by the cosign rules");
         return inner.cosign(tx);
       },
@@ -549,3 +557,35 @@ export function params(w: World, over: Partial<DirectRunParams> = {}): DirectRun
 export const actions = (r: DirectRunResult, action: string) => r.log.filter((e) => e.action === action);
 export const setLevelsSent = (w: World) =>
   [...w.relayed.map((x) => x.tx), ...w.bundles().map((b) => b.txs[0])].filter((tx) => isIx(tx.instructions[0], DIRECT_IX.setLevel));
+
+/**
+ * A clock with a timer for the time limits of reads and sends (`PassClock.timer`). No real time: `sleep` is one turn
+ * of the event loop, as in `params`; each timer call is one turn too and moves `now` on by `TIMER_JUMP_MS`, so a call
+ * that never answers reaches its limit within a few turns while every other read answers in its first one.
+ */
+export const TIMER_JUMP_MS = 1_000;
+export function timedClock() {
+  const c = {
+    t: 0,
+    timers: 0,
+    now: () => c.t,
+    sleep: (_ms: number) => new Promise<void>((r) => setImmediate(r)),
+    timer: (_ms: number) => {
+      c.timers++;
+      c.t += TIMER_JUMP_MS;
+      return new Promise<void>((r) => setImmediate(r));
+    },
+  };
+  return c;
+}
+
+/** A promise that never settles: an RPC or a relay that accepted the request and never answers. */
+export const never = <T>() => new Promise<T>(() => undefined);
+
+/** `chain` whose `method` never answers whenever `when(n)` is true (`n`: that method's call number, 1-based). */
+export function hangs(chain: Chain, method: keyof Chain, when: (n: number) => boolean): Chain {
+  let n = 0;
+  const inner = chain[method] as ((...a: unknown[]) => Promise<unknown>) | undefined;
+  if (!inner) throw new Error(`the chain has no ${String(method)}`);
+  return { ...chain, [method]: (...a: unknown[]) => (when(++n) ? never() : inner(...a)) } as Chain;
+}

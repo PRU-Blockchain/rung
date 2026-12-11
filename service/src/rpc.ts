@@ -89,6 +89,37 @@ export function checkMainnetRpcUrl(text: string | undefined, name = "RPC_URL"): 
   return url;
 }
 
+/**
+ * The most time (ms) one forwarded RPC call may take, answer body included. Below the browser's own limit per read
+ * (READ_ATTEMPT_TIMEOUT_MS, 2.5 s, client/src/directSender.ts), so a hung upstream reaches the page as HTTP 504, which
+ * the page treats as any failed read; far above the 160 to 200 ms the live proxy takes per call. A few of these in a
+ * row stay within a serverless function's limit (10 s on Vercel's Hobby plan without Fluid compute, the lowest).
+ */
+export const RPC_FORWARD_TIMEOUT_MS = 2_000;
+
+/** Waits `ms`; tests pass their own. */
+export type Timer = (ms: number) => Promise<void>;
+export const TIMED_OUT: unique symbol = Symbol("timed out");
+
+/**
+ * `work` with an upper bound: past `ms` (on `timer`, or a `setTimeout` cleared once `work` ends) its signal is
+ * aborted and `TIMED_OUT` is returned. `work`'s own error is thrown.
+ */
+export async function withDeadline<T>(work: (signal: AbortSignal) => Promise<T>, ms: number, timer?: Timer): Promise<T | typeof TIMED_OUT> {
+  const ac = new AbortController();
+  let handle: ReturnType<typeof setTimeout> | undefined;
+  const deadline = timer ? timer(ms) : new Promise<void>((r) => (handle = setTimeout(r, ms)));
+  const timedOut = deadline.then((): typeof TIMED_OUT => {
+    ac.abort();
+    return TIMED_OUT;
+  });
+  try {
+    return await Promise.race([work(ac.signal), timedOut]);
+  } finally {
+    if (handle !== undefined) clearTimeout(handle);
+  }
+}
+
 export interface Forwarded {
   status: number;
   body: string;
@@ -100,17 +131,26 @@ export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
  * Forwards a JSON-RPC body to `url`. Errors never carry the URL: the answer loses the URL and
  * every piece of it that can be a key (query values, long path segments).
  */
-export function makeForwarder(url: string | URL, fetchFn: FetchFn = fetch, label = "RPC"): Forwarder {
+export function makeForwarder(url: string | URL, fetchFn: FetchFn = fetch, label = "RPC", o: { timeoutMs?: number; timer?: Timer } = {}): Forwarder {
   const target = String(url);
+  const ms = o.timeoutMs ?? RPC_FORWARD_TIMEOUT_MS;
   return async (bodyText) => {
-    let res: Response;
+    let out: { status: number; text: string } | typeof TIMED_OUT;
     try {
-      res = await fetchFn(target, { method: "POST", headers: { "content-type": "application/json" }, body: bodyText });
+      out = await withDeadline(
+        async (signal) => {
+          const res = await fetchFn(target, { method: "POST", headers: { "content-type": "application/json" }, body: bodyText, signal });
+          return { status: res.status, text: await res.text().catch(() => "") };
+        },
+        ms,
+        o.timer,
+      );
     } catch {
       return { status: 502, body: JSON.stringify({ error: `the ${label} could not be reached` }) };
     }
-    const text = await res.text().catch(() => "");
-    return { status: res.status, body: hideRpc(text.split(target).join("(rpc)"), target) };
+    // An upstream that accepted the request and does not answer: the caller gets a gateway timeout, not a wait.
+    if (out === TIMED_OUT) return { status: 504, body: JSON.stringify({ error: `the ${label} did not answer within ${ms} ms` }) };
+    return { status: out.status, body: hideRpc(out.text.split(target).join("(rpc)"), target) };
   };
 }
 

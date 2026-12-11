@@ -45,7 +45,7 @@ import {
 } from "@rung/client/web";
 
 import { DEFAULT_RELAYER_TIP_MAX_LAMPORTS, checkCosign } from "./cosign-rules.ts";
-import type { FetchFn, Forwarded } from "./rpc.ts";
+import { type FetchFn, type Forwarded, TIMED_OUT, type Timer, withDeadline } from "./rpc.ts";
 import { type ServiceState, exclusive, memoryState } from "./state.ts";
 
 export { RELAYER_TIP_DEFAULT_LAMPORTS, RELAYER_TIP_PAGE_MAX_LAMPORTS, TIP_HARD_MAX_LAMPORTS, TIP_MIN_LAMPORTS, checkAmountLamports, parseRelayerTip, parseTip };
@@ -162,7 +162,10 @@ export type JitoForwarder = (method: string, bodyText: string, opts?: { kind?: s
  *
  * The region times live in `state` (keys `jito:last:<host>`, `jito:next`).
  */
-export function makeJitoForwarder(o: { hosts: string[]; fetchFn?: FetchFn; now?: () => number; minGapMs?: number; state?: ServiceState }): JitoForwarder {
+/** The most time (ms) one call to Jito may take, answer included: below the page's limit per send (SEND_TIMEOUT_MS, 3 s). */
+export const JITO_FORWARD_TIMEOUT_MS = 2_500;
+
+export function makeJitoForwarder(o: { hosts: string[]; fetchFn?: FetchFn; now?: () => number; minGapMs?: number; state?: ServiceState; timeoutMs?: number; timer?: Timer }): JitoForwarder {
   const { hosts } = o;
   const fetchFn = o.fetchFn ?? fetch;
   const now = o.now ?? Date.now;
@@ -194,14 +197,23 @@ export function makeJitoForwarder(o: { hosts: string[]; fetchFn?: FetchFn; now?:
       const why = picked.free > 0 ? "the last free region is kept for the relayer's bundle" : "Jito allows one request per second per region";
       return { status: 429, body: JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32097, message: `local spacing: ${why}; try again next slot` } }) };
     }
-    let res: Response;
+    const ms = o.timeoutMs ?? JITO_FORWARD_TIMEOUT_MS;
+    let out: { status: number; text: string } | typeof TIMED_OUT;
     try {
-      res = await fetchFn(`https://${host}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: bodyText });
+      out = await withDeadline(
+        async (signal) => {
+          const res = await fetchFn(`https://${host}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: bodyText, signal });
+          return { status: res.status, text: await res.text().catch(() => "") };
+        },
+        ms,
+        o.timer,
+      );
     } catch {
       return { status: 502, body: JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32098, message: `Jito (${host.split(".")[0]}) could not be reached` } }) };
     }
-    const text = await res.text().catch(() => "");
-    return { status: res.status, body: text, host };
+    // No answer in time: the sender counts the send as "may have been sent" and goes on.
+    if (out === TIMED_OUT) return { status: 504, body: JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32099, message: `Jito (${host.split(".")[0]}) did not answer within ${ms} ms` } }), host };
+    return { status: out.status, body: out.text, host };
   };
 }
 

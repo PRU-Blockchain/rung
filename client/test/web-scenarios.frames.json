@@ -180,11 +180,11 @@
   "receipt | Transaction: explorer link",
   "end | filled"
  ],
- "11a record co-sign fails once (never asked again), price inside level 1": [
+ "11a record co-sign fails once (HTTP 503), asked again, price inside level 1": [
   "+0 building | Building the buy… [waiting / waiting / waiting]",
   "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
   "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting]",
-  "+0 filled | Bought on level 1. [filled / not used / not used]",
+  "+1 filled | Bought on level 1. [filled / not used / not used]",
   "receipt | Filled on: level 1 (up to 1%)",
   "receipt | Tokens received: 3,529,136.21",
   "receipt | Against the price you saw: the same price",
@@ -192,13 +192,19 @@
   "receipt | Transaction: explorer link",
   "end | filled"
  ],
- "11b record co-sign fails once, price past level 1": [
+ "11b record co-sign fails once (HTTP 503), asked again: level 2 opens, fills there": [
   "+0 building | Building the buy… [waiting / waiting / waiting]",
   "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
   "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting]",
-  "+2 progress:above-open | The price moved past level 1 (1%). Higher levels cannot open for this buy, so it waits for the price to come back until it expires. [open / waiting / waiting]",
-  "+183 not-bought | Not bought. [tried / not used / not used] <Nothing was paid.> <The price stayed above level 1 (1% above the reference) and the higher levels could not open for this buy, so it did not fill. You can buy again at the current price.> <Reason: slot 1151 is past valid_until_slot 1150>",
-  "end | not-bought"
+  "+0 progress:above-open | The price moved past level 1 (1%). The next level opens as soon as the buy's reference is on chain… [open / waiting / waiting]",
+  "+5 level-opened:1 | Trying level 2… [tried / open / waiting] <Level 2 requested: once the network shows it, the buy may fill up to 3% above the reference.>",
+  "+7 filled | Bought on level 2. [tried / filled / not used]",
+  "receipt | Filled on: level 2 (up to 3%)",
+  "receipt | Tokens received: 3,393,833.86",
+  "receipt | Against the price you saw: 3.99% above",
+  "receipt | Spent on the token: 0.1 SOL",
+  "receipt | Transaction: explorer link",
+  "end | filled"
  ],
  "11c record lands late (after 40 slots), price past level 1": [
   "+0 building | Building the buy… [waiting / waiting / waiting]",
@@ -223,6 +229,42 @@
   "receipt | Filled on: level 1 (up to 1%)",
   "receipt | Tokens received: 3,529,136.21",
   "receipt | Against the price you saw: the same price",
+  "receipt | Spent on the token: 0.1 SOL",
+  "receipt | Transaction: explorer link",
+  "end | filled"
+ ],
+ "11e record co-sign fails twice (HTTP 503), the third ask succeeds: fills on level 2": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
+  "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting]",
+  "+0 progress:above-open | The price moved past level 1 (1%). The next level opens as soon as the buy's reference is on chain… [open / waiting / waiting]",
+  "+10 level-opened:1 | Trying level 2… [tried / open / waiting] <Level 2 requested: once the network shows it, the buy may fill up to 3% above the reference.>",
+  "+12 filled | Bought on level 2. [tried / filled / not used]",
+  "receipt | Filled on: level 2 (up to 3%)",
+  "receipt | Tokens received: 3,393,833.86",
+  "receipt | Against the price you saw: 3.99% above",
+  "receipt | Spent on the token: 0.1 SOL",
+  "receipt | Transaction: explorer link",
+  "end | filled"
+ ],
+ "11f record refused by the co-sign rules (HTTP 400): not asked again, higher levels cannot open": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
+  "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting]",
+  "+2 progress:above-open | The price moved past level 1 (1%). Higher levels cannot open for this buy, so it waits for the price to come back until it expires. [open / waiting / waiting]",
+  "+183 not-bought | Not bought. [tried / not used / not used] <Nothing was paid.> <The price stayed above level 1 (1% above the reference) and the higher levels could not open for this buy, so it did not fill. You can buy again at the current price.> <Reason: slot 1151 is past valid_until_slot 1150>",
+  "end | not-bought"
+ ],
+ "11g record co-sign never answers: asked again past its time limit, fills on level 2": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
+  "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting]",
+  "+0 progress:above-open | The price moved past level 1 (1%). The next level opens as soon as the buy's reference is on chain… [open / waiting / waiting]",
+  "+6 level-opened:1 | Trying level 2… [tried / open / waiting] <Level 2 requested: once the network shows it, the buy may fill up to 3% above the reference.>",
+  "+9 filled | Bought on level 2. [tried / filled / not used]",
+  "receipt | Filled on: level 2 (up to 3%)",
+  "receipt | Tokens received: 3,393,833.86",
+  "receipt | Against the price you saw: 3.99% above",
   "receipt | Spent on the token: 0.1 SOL",
   "receipt | Transaction: explorer link",
   "end | filled"
@@ -318,6 +360,25 @@
   "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
   "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting]",
   "+2 filled | Bought on level 1. [filled / not used / not used]",
+  "receipt | Filled on: level 1 (up to 1%)",
+  "receipt | Tokens received: 3,529,136.21",
+  "receipt | Against the price you saw: the same price",
+  "receipt | Spent on the token: 0.1 SOL",
+  "receipt | Transaction: explorer link",
+  "end | filled"
+ ],
+ "15e a status read that never answers from the 5th slot (an RPC that hangs): each try fails at its limit, then the card says the buy may still fill": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
+  "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting]",
+  "+5 not-bought | The connection to the Solana network dropped while your buy was out. [tried / not used / not used] <Your signed buy may still fill until it expires, about 30 seconds after you approved. Check your wallet's activity before you buy again.> <Reason: getSignatureState did not answer within 500 ms>",
+  "end | error: getSignatureState did not answer within 500 ms"
+ ],
+ "15g one status read that never answers: that try fails at its limit, fills as if nothing happened": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
+  "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting]",
+  "+7 filled | Bought on level 1. [filled / not used / not used]",
   "receipt | Filled on: level 1 (up to 1%)",
   "receipt | Tokens received: 3,529,136.21",
   "receipt | Against the price you saw: the same price",
@@ -489,6 +550,52 @@
   "+0 building | Building the buy… [waiting / waiting / waiting]",
   "+16 not-bought | The buy could not start. Nothing was sent. [not used / not used / not used] <Nothing was paid.> <Try again in a moment. If it keeps failing, reload the page.> <Reason: 429 Too Many Requests>",
   "end | error: 429 Too Many Requests"
+ ],
+ "26a a read that never answers before the wallet: could not start, nothing was sent": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+1 not-bought | The buy could not start. Nothing was sent. [not used / not used / not used] <Nothing was paid.> <Try again in a moment. If it keeps failing, reload the page.> <Reason: getConfirmedHeight did not answer within 500 ms>",
+  "end | error: getConfirmedHeight did not answer within 500 ms"
+ ],
+ "26b Cancel pressed while a status read hangs: cancelled": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
+  "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting]",
+  "+5 cancel pressed | Cancelling… [open / waiting / waiting]",
+  "+7 cancelled | Cancelled. [tried / not used / not used] <Nothing was paid.> <Reason: cancelled: the record is at level 255>",
+  "end | cancelled"
+ ],
+ "26c the buy's send never answers (the bundle landed): fills": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
+  "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting]",
+  "+1 filled | Bought on level 1. [filled / not used / not used]",
+  "receipt | Filled on: level 1 (up to 1%)",
+  "receipt | Tokens received: 3,529,136.21",
+  "receipt | Against the price you saw: the same price",
+  "receipt | Spent on the token: 0.1 SOL",
+  "receipt | Transaction: explorer link",
+  "end | filled"
+ ],
+ "26d a raise's send never answers (set_level landed): fills on level 2": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
+  "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting]",
+  "+3 level-opened:1 | Trying level 2… [tried / open / waiting] <Level 2 requested: once the network shows it, the buy may fill up to 3% above the reference.>",
+  "+6 filled | Bought on level 2. [tried / filled / not used]",
+  "receipt | Filled on: level 2 (up to 3%)",
+  "receipt | Tokens received: 3,460,162.86",
+  "receipt | Against the price you saw: 1.99% above",
+  "receipt | Spent on the token: 0.1 SOL",
+  "receipt | Transaction: explorer link",
+  "end | filled"
+ ],
+ "26e a read that never answers during the cancel: the card says the buy may still fill": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
+  "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting]",
+  "+6 cancel pressed | Cancelling… [open / waiting / waiting]",
+  "+7 not-bought | The connection to the Solana network dropped while your buy was out. [tried / not used / not used] <Your signed buy may still fill until it expires, about 30 seconds after you approved. Check your wallet's activity before you buy again.> <Reason: readReference did not answer within 500 ms>",
+  "end | error: readReference did not answer within 500 ms"
  ],
  "23e mainnet's road: the wallet's check would fail, the bundle is dropped until the buy expires": [
   "+0 building | Building the buy… [waiting / waiting / waiting]",

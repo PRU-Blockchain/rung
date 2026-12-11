@@ -23,6 +23,7 @@ export function testEnv(o = {}) {
     state: o.state ?? memoryState(),
     log: o.log ?? (() => {}),
     waitUntil: o.waitUntil,
+    timer: o.timer,
   };
 }
 

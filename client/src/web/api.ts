@@ -4,7 +4,7 @@
 import { PublicKey, Transaction } from "@solana/web3.js";
 
 import { base64Decode, base64Encode } from "../bytes";
-import type { Relayer } from "../directSender";
+import { type Relayer, RelayerRefusal } from "../directSender";
 import { type FetchLike, runtimeFetch } from "../jito";
 
 /** GET /api/config. Amounts are decimal strings of lamports. */
@@ -70,7 +70,10 @@ export async function httpRelayer(base: string, fetchFn: FetchLike = runtimeFetc
       const body = JSON.stringify({ transaction: base64Encode(Uint8Array.from(tx.serialize(noVerify))) });
       const r = await fetchFn(`${b}/api/cosign`, { method: "POST", headers: { "content-type": "application/json" }, body });
       const answer = (await jsonOrEmpty(r)) as { transaction?: unknown };
-      if (!r.ok) throw new Error(`relayer refused (HTTP ${r.status}): ${errorOf(answer)}`);
+      // A 4xx (other than 408 and 429) is the co-sign rules' answer: the same bytes get it again. Anything else (a 5xx, a
+      // 429, no answer) is the road's, and the sender may ask again.
+      const why = `relayer refused (HTTP ${r.status}): ${errorOf(answer)}`;
+      if (!r.ok) throw r.status >= 400 && r.status < 500 && r.status !== 408 && r.status !== 429 ? new RelayerRefusal(why) : new Error(why);
       return Transaction.from(base64Decode(String(answer.transaction ?? "")));
     },
   };

@@ -33,7 +33,7 @@ import type { LadderDeps } from "./ladder/types.ts";
 import { checkBundle, checkJitoRequest, describeCosigned, makeJitoForwarder, parseTipAccounts } from "./mainnet.ts";
 import { PRIORS } from "./priors.ts";
 import { closeExpired, closeIfDue } from "./records.ts";
-import { MAINNET_RPC_METHODS, RPC_METHODS, RpcBusyError, checkGenesis, checkRpcRequest, genesisHashVia, hideRpc, makeForwarder, rpcCall } from "./rpc.ts";
+import { MAINNET_RPC_METHODS, RPC_METHODS, RpcBusyError, TIMED_OUT, checkGenesis, checkRpcRequest, genesisHashVia, hideRpc, makeForwarder, rpcCall, withDeadline } from "./rpc.ts";
 import { exclusive, rateLimiter } from "./state.ts";
 
 export const MAX_BODY = { rpc: 256 * 1024, cosign: 8 * 1024, relay: 8 * 1024, jito: 32 * 1024, close: 1024 } as const;
@@ -101,8 +101,10 @@ async function readBody(request: Request, limit: number): Promise<string> {
 
 // --- per-env helpers -------------------------------------------------------------------------------
 
-const forwarderOf = (env: ServiceEnv) => makeForwarder(env.rpcUrl, env.fetch, env.network === "mainnet" ? "mainnet RPC" : "devnet RPC");
-const jitoOf = (env: ServiceEnv) => makeJitoForwarder({ hosts: env.jitoHosts, fetchFn: env.fetch, now: env.now, state: env.state });
+const forwarderOf = (env: ServiceEnv) => makeForwarder(env.rpcUrl, env.fetch, env.network === "mainnet" ? "mainnet RPC" : "devnet RPC", { timer: env.timer });
+const jitoOf = (env: ServiceEnv) => makeJitoForwarder({ hosts: env.jitoHosts, fetchFn: env.fetch, now: env.now, state: env.state, timer: env.timer });
+/** Jito's tip floor (a GET, for the default tip): at most this long, then the minimum tip. */
+const TIP_FLOOR_TIMEOUT_MS = 2_000;
 const stamp = (env: ServiceEnv) => new Date(env.now()).toISOString();
 
 /**
@@ -185,9 +187,16 @@ export async function defaultTipOf(env: ServiceEnv): Promise<bigint> {
   let tip = TIP_MIN_LAMPORTS;
   let ttl = 60_000;
   try {
-    const res = await env.fetch(JITO_TIP_FLOOR_URL);
-    if (res.ok) {
-      tip = chooseJitoTip(await res.json());
+    const floor = await withDeadline(
+      async (signal) => {
+        const res = await env.fetch(JITO_TIP_FLOOR_URL, { signal });
+        return res.ok ? chooseJitoTip(await res.json()) : null;
+      },
+      TIP_FLOOR_TIMEOUT_MS,
+      env.timer,
+    );
+    if (floor !== TIMED_OUT && floor !== null) {
+      tip = floor;
       ttl = 300_000;
     }
   } catch {
