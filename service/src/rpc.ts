@@ -13,6 +13,8 @@ export const RPC_METHODS: ReadonlySet<string> = new Set([
   "getGenesisHash",
   "getSlot",
   "getBlockHeight",
+  // Read-only: the confirmed block height with its own slot, in one answer (the buy loop's expiry bound).
+  "getEpochInfo",
   "getLatestBlockhash",
   "getAccountInfo",
   "getMultipleAccounts",

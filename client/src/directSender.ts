@@ -71,6 +71,11 @@ import { minTokensAt, poolReserves, rawQuote } from "./quote";
 export interface PriceReserves {
   quoteReserve: bigint;
   baseReserve: bigint;
+  /**
+   * Optional: the (processed) slot the reserves were read at, from the read's own context. With
+   * it the buy loop takes its slot from the price read instead of reading the slot separately.
+   */
+  slot?: bigint;
 }
 
 /**
@@ -121,6 +126,18 @@ export interface Chain {
    * would only be refused by the block engine).
    */
   getSignatureSeen?(signature: string): Promise<boolean>;
+  /**
+   * Optional: `getSignatureStatus` and `getSignatureSeen` from ONE read (`landed`: confirmed or
+   * finalized, as `getSignatureStatus`; `seen`: any status, as `getSignatureSeen`). Absent: the
+   * sender reads the two separately.
+   */
+  getSignatureState?(signature: string): Promise<{ landed: LandedStatus | null; seen: boolean }>;
+  /**
+   * Optional: the confirmed block height together with the confirmed slot it belongs to (one
+   * read, one bank). With it the sender reads the block height only once the blockhash could
+   * have expired (see `runDirectBuy`); without it, `getBlockHeight` is read every slot.
+   */
+  getConfirmedHeight?(): Promise<{ slot: bigint; height: bigint }>;
   getTransactionLogs(signature: string): Promise<string[] | null>;
 }
 
@@ -432,7 +449,61 @@ export interface DirectRunParams {
   cancel?: { readonly aborted: boolean };
   /** Override the estimate of what the buy returns at `now` (e.g. an exact quote with the fee tier). */
   estimateTokens?: (now: PriceReserves) => bigint;
+  /**
+   * The least time (ms) from the start of one pass to the start of the next while nothing is due
+   * (`DEFAULT_MIN_PASS_INTERVAL_MS`; 0: no pause). Applies only to chains whose price read
+   * carries its slot (`PriceReserves.slot`, as `connectionChain`); others wait for the next slot.
+   */
+  minPassIntervalMs?: number;
+  /** The clock of that pause. Default: `Date.now` and `setTimeout`. */
+  clock?: PassClock;
 }
+
+/** Milliseconds now, and a pause; tests drive both with a fake clock. */
+export interface PassClock {
+  now(): number;
+  sleep(ms: number): Promise<void>;
+}
+
+/**
+ * The least time between the starts of two passes while the level is open and nothing is due.
+ * Each pass reads the upstream RPC 2 to 3 times; without a pause the loop runs as fast as those
+ * reads answer (one request always in flight). Chosen for a measured 160 to 200 ms per call
+ * through the site's /api/rpc proxy (11 Dec 2026), with directSender-load.test.ts over 0 to 1200
+ * ms in steps of 100 and 8 phases of the landing: about 3.9 to 4.2 requests per second while a
+ * level is open (5.0 before the reads were cut, commit cd65955); the raise and the cancel go
+ * out sooner than before in every phase. The fill report (landing to "filled") is the binding
+ * one: before, it came 540 ms after the landing in every phase, close to the least possible (a
+ * confirmed status, then the transaction read); no pause, 0 included, keeps that in every phase
+ * (0 ms: 582 to 784). At 900 ms, with `PASS_PROBE_AFTER_SUBMIT_MS`, it is 533 to 611 ms, the
+ * same 2 slots; 1000 and 1100 ms gave up to 968 and 668 ms. (1200 ms met it in all 8 phases but
+ * not at 1000 or 1100, so that was taken for chance, not a margin.)
+ */
+export const DEFAULT_MIN_PASS_INTERVAL_MS = 900;
+/** No pause in the last slots before valid_until_slot: the buy's last chances are not spaced out. */
+export const PASS_PAUSE_STOP_SLOTS = 8n;
+/** The pause is slept in steps of this many ms, so a pressed cancel ends it within one step (no RPC read). */
+const PASS_PAUSE_STEP_MS = 25;
+/**
+ * The measured slot length (mainnet, this project): the pause estimates the slot at its start from
+ * the price read's slot and the time since (rounded up), and ends before the last
+ * `PASS_PAUSE_STOP_SLOTS` slots begin.
+ */
+export const PASS_SLOT_MS = 214;
+/**
+ * When the price read keeps answering with a slot that already had its pass (that node is behind
+ * the one the slot read reaches), the buy's status is read and the loop waits this long before
+ * reading again: a landing is still seen, and the reads stay spaced.
+ */
+export const PASS_LAG_WAIT_MS = 214;
+/**
+ * In a pause after a buy submission, its status is read once this many ms after the submission
+ * was accepted: about when a buy that landed in the next slot shows on chain. 250 did better than
+ * 300 and 400 in the same sweep.
+ */
+export const PASS_PROBE_AFTER_SUBMIT_MS = 250;
+/** While that read shows the buy at a lower commitment, it is read again every this many ms until the pause ends. */
+const PASS_PROBE_SEEN_EVERY_MS = 200;
 
 export type DirectOutcome =
   /** The buy landed and bought. */
@@ -772,7 +843,9 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
 
   // (b) the buy.
   const signSlot = await chain.getSlot();
-  const blockHeight = await chain.getBlockHeight();
+  /** The confirmed block height and its slot, as last read (chains with `getConfirmedHeight`). */
+  let heightRead = chain.getConfirmedHeight ? await chain.getConfirmedHeight() : undefined;
+  const blockHeight = heightRead ? heightRead.height : await chain.getBlockHeight();
   const { blockhash, lastValidBlockHeight } = await chain.getLatestBlockhash();
   const validUntilSlot = chooseValidUntil({
     signSlot,
@@ -827,10 +900,29 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     return result;
   };
 
-  const expiry = (slot: bigint, height: bigint): string | null => {
+  /** `height` null: the blockhash cannot have expired yet (`heightFor`). */
+  const expiry = (slot: bigint, height: bigint | null): string | null => {
     if (slot > validUntilSlot) return `slot ${slot} is past valid_until_slot ${validUntilSlot}`;
-    if (height > lastValidBlockHeight) return `the blockhash expired (block height ${height} > ${lastValidBlockHeight})`;
+    if (height !== null && height > lastValidBlockHeight) return `the blockhash expired (block height ${height} > ${lastValidBlockHeight})`;
     return null;
+  };
+
+  /**
+   * The confirmed block height for an expiry check at (processed) `slot`, or null when it cannot
+   * have passed lastValidBlockHeight yet. A slot holds at most one block, so the confirmed height
+   * grows by at most one per slot: now it is at most the last read height plus the slots since
+   * that read's own (confirmed) slot, and `slot` is at least the confirmed slot now. While that
+   * bound is within lastValidBlockHeight nothing is read; from then on it is read every time.
+   * The commitment is unchanged (confirmed). Without `getConfirmedHeight`: read every time.
+   */
+  const heightFor = async (slot: bigint): Promise<bigint | null> => {
+    if (!chain.getConfirmedHeight) return chain.getBlockHeight();
+    if (heightRead) {
+      const since = slot > heightRead.slot ? slot - heightRead.slot : 0n;
+      if (heightRead.height + since <= lastValidBlockHeight) return null;
+    }
+    heightRead = await chain.getConfirmedHeight();
+    return heightRead.height;
   };
 
   // (c) one signature, checked: the built message, or the wallet's with only its fee settings changed.
@@ -877,7 +969,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     });
   }
   // The approval took the order's whole lifetime: the program would refuse the buy.
-  const lateBy = expiry(returnedSlot, await chain.getBlockHeight());
+  const lateBy = expiry(returnedSlot, await heightFor(returnedSlot));
   if (lateBy) {
     const why = `the wallet returned at slot ${returnedSlot}, past valid_until_slot ${validUntilSlot}, after ${approvalSlots} slots of approval`;
     const reason = returnedSlot > validUntilSlot ? why : `the wallet returned at slot ${returnedSlot}: ${lateBy}`;
@@ -991,12 +1083,15 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
   };
 
   /** Cancel: level 255 through the relayer; "cancelled" only once the chain shows it; a fill still counts. */
-  const cancelPhase = async (slot: bigint): Promise<DirectRunResult> => {
+  // `statusRead`: the caller has just read the buy's status (none), so the first round skips it.
+  const cancelPhase = async (slot: bigint, statusRead = false): Promise<DirectRunResult> => {
     flushRefusal(false);
     note({ slot, action: "cancel-requested", reason: "the caller cancelled; no more buy submissions" });
     let pending: { kind: "set-level" | "record"; t: Tracked<Transaction>; sent: boolean } | undefined;
+    let skipStatus = statusRead;
     for (;;) {
-      const status = await chain.getSignatureStatus(buySignature);
+      const status = skipStatus ? null : await chain.getSignatureStatus(buySignature);
+      skipStatus = false;
       if (status) return landed(status, slot);
       const record = await chain.readReference(refKey.publicKey);
       if (record?.level === LEVEL_CANCELLED) {
@@ -1005,7 +1100,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
         note({ slot, action: "cancelled", reason: `the record shows level 255 (written in slot ${record.levelSlot})` });
         return finish("cancelled", "cancelled: the record is at level 255");
       }
-      const why = expiry(slot, await chain.getBlockHeight());
+      const why = expiry(slot, await heightFor(slot));
       if (why) return settle(slot, `${why}; the cancel was not confirmed before that`);
       const kind = record ? "set-level" : "record";
       if (!pending || pending.kind !== kind || (pending.t.done && pending.t.error)) {
@@ -1081,57 +1176,202 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     if (level > released) released = level;
     return entry;
   };
+  const passInterval = Math.max(0, p.minPassIntervalMs ?? DEFAULT_MIN_PASS_INTERVAL_MS);
+  const clock: PassClock = p.clock ?? { now: () => Date.now(), sleep };
+  /** When this pass's buy submission was accepted (`clock` ms), for the pause's one status read. */
+  let submittedAt: number | undefined;
   /**
    * The buy alone. Its status is read first: a buy the chain already shows (any commitment) is
-   * not submitted again. A refusal is held for the next status read (`flushRefusal`).
+   * not submitted again. `statusFresh`: the slot's own status read (which showed none) is the
+   * last thing awaited before this call, so it is that read. A refusal is held for the next
+   * status read (`flushRefusal`).
    */
-  const submitBuyAlone = async (e: Omit<DirectLogEntry, "released" | "action">) => {
-    if (chain.getSignatureSeen && (await chain.getSignatureSeen(buySignature))) {
+  const submitBuyAlone = async (e: Omit<DirectLogEntry, "released" | "action">, statusFresh: boolean) => {
+    if (!statusFresh && chain.getSignatureSeen && (await chain.getSignatureSeen(buySignature))) {
       note({ ...e, action: "wait", reason: "the buy already has a status on chain (not yet confirmed): not submitted again" });
       return;
     }
     const r = await transport.submitBuy([buy]);
-    if (r.accepted) note({ ...e, action: "submit-buy" });
-    else heldRefusal = { ...e, action: "transport-refused", released, reason: `buy refused: ${r.detail ?? "no detail"}` };
+    if (r.accepted) {
+      note({ ...e, action: "submit-buy" });
+      submittedAt = clock.now();
+    } else heldRefusal = { ...e, action: "transport-refused", released, reason: `buy refused: ${r.detail ?? "no detail"}` };
   };
-  let seenNoted = false;
-  for (;;) {
-    // The status first: a landing ends the run, and a refusal held from the last slot is
-    // dropped if it was only a duplicate of the landed buy.
+  /** The buy's status from one read: `landed` (confirmed) and `seen` (any commitment). */
+  const signatureState = async (): Promise<{ landed: LandedStatus | null; seen: boolean }> => {
+    if (chain.getSignatureState) return chain.getSignatureState(buySignature);
     const status = await chain.getSignatureStatus(buySignature);
-    if (status) return landed(status, slot);
+    if (status) return { landed: status, seen: true };
+    return { landed: null, seen: chain.getSignatureSeen ? await chain.getSignatureSeen(buySignature) : false };
+  };
+  /** Marks a rejection as handled when the promise is awaited later (or never, after an earlier throw). */
+  const later = <T>(promise: Promise<T>): Promise<T> => {
+    promise.catch(() => undefined);
+    return promise;
+  };
+  /**
+   * The record as last read (confirmed). Once it shows a level at or above every level handed
+   * out (`released`), it cannot change while the buy is valid: only the ref_key, which never
+   * leaves this run, signs a set_level; the level only rises; every set_level it signed is at
+   * most `released`; a cancel is written by this run's own `cancelPhase`, which reads the chain
+   * itself; and the program lets nobody close a record before a buy it counts for has expired.
+   * It is then not read again until a new level is handed.
+   */
+  let lastRecord: ReferenceRecord | null = null;
+  let seenNoted = false;
+  /** The last slot a pass was made for. */
+  let passed = slot - 1n;
+  /** This pass took its slot from the price read's own context (`PriceReserves.slot`). */
+  let slotFromPrice = false;
+  /**
+   * Ends a pass. With the slot from the price read nothing is read here: the next pass's price
+   * read tells the slot, and a pass whose price shows no new slot waits for one. Otherwise the
+   * slot is read until it moves on (`waitForSlotAfter`).
+   */
+  const nextSlot = async () => {
+    passed = slot;
+    if (!slotFromPrice) slot = await chain.waitForSlotAfter(slot);
+  };
+  let passStart = clock.now();
+  /** When (`clock` ms) the read that gave `slot` answered. */
+  let slotReadAt = clock.now();
+  /** The price reads have carried their slot (`PriceReserves.slot`). */
+  let priceSlotMode = false;
+  /** Price reads in a row whose slot already had its pass. */
+  let staleSlotReads = 0;
+  /**
+   * Waits out the rest of `passInterval` from the start of this pass, and never into the last
+   * `PASS_PAUSE_STOP_SLOTS` slots (the slot now is estimated from the price read's slot and the
+   * time since, at `PASS_SLOT_MS`, rounded up). Slept in short steps: a pressed cancel ends the
+   * pause at the next step, and the next pass starts with it. If this pass submitted the buy,
+   * its status is read `PASS_PROBE_AFTER_SUBMIT_MS` after the submission: a landing ends the run
+   * at once (returned); a buy the chain shows at a lower commitment gets its status read again
+   * every `PASS_PROBE_SEEN_EVERY_MS` until it lands or the pause ends; no status, no more reads.
+   * A failing status read throws, as in a pass. Nothing else is read.
+   */
+  const pause = async (): Promise<LandedStatus | null> => {
+    const sinceRead = Math.max(0, clock.now() - slotReadAt);
+    const slotNow = slot + BigInt(Math.ceil(sinceRead / PASS_SLOT_MS));
+    const untilStop = Number(validUntilSlot - PASS_PAUSE_STOP_SLOTS - slotNow) * PASS_SLOT_MS;
+    let left = Math.min(passInterval - (clock.now() - passStart), untilStop);
+    // Time into the pause, counted by the steps slept (a clock that does not move still ends it).
+    let at = clock.now();
+    let probeAt = submittedAt === undefined ? Infinity : submittedAt + PASS_PROBE_AFTER_SUBMIT_MS;
+    while (left > 0 && !p.cancel?.aborted) {
+      if (at >= probeAt) {
+        probeAt = Infinity;
+        const st = await signatureState();
+        if (st.landed) return st.landed;
+        at = clock.now() > at ? clock.now() : at;
+        // Seen but not yet confirmed: read the status again shortly (only the status).
+        if (st.seen) probeAt = at + PASS_PROBE_SEEN_EVERY_MS;
+        left = Math.min(left, passInterval - (clock.now() - passStart));
+        continue;
+      }
+      const step = Math.min(left, PASS_PAUSE_STEP_MS, Math.max(1, probeAt - at));
+      await clock.sleep(step);
+      left -= step;
+      at += step;
+    }
+    return null;
+  };
+  // One pass per slot. The record, the price and (near expiry only) the block height are read
+  // together; the slot is the price read's own (or, for a chain without it, the last slot read);
+  // the buy's status is read once, AFTER the price, and serves every check of the slot: a
+  // landing ends the run, and a buy the chain already shows at any commitment stops every
+  // decision (the price would carry its own effect) and every submission.
+  for (;;) {
+    passStart = clock.now();
+    submittedAt = undefined;
+    if (p.cancel?.aborted) {
+      const st = await signatureState();
+      if (st.landed) return landed(st.landed, slot);
+      flushRefusal(false);
+      return cancelPhase(slot, true);
+    }
+    if (slot > validUntilSlot) {
+      // A landing ends the run as a fill, not as an expiry.
+      const st = await signatureState();
+      if (st.landed) return landed(st.landed, slot);
+      return settle(slot, expiry(slot, null)!);
+    }
+    const known: ReferenceRecord | null = lastRecord;
+    const frozen = known !== null && known.level !== LEVEL_CANCELLED && known.level >= released;
+    const recordRead: Promise<ReferenceRecord | null> = later(frozen ? Promise.resolve(known) : chain.readReference(refKey.publicKey));
+    const heightRead = later(heightFor(slot));
+    const priceRead = chain.readReserves(p.mint, p.venue).then(
+      (reserves) => ({ reserves, error: undefined as unknown }),
+      (error: unknown) => ({ reserves: undefined, error }),
+    );
+    const record: ReferenceRecord | null = await recordRead;
+    let height = await heightRead;
+    const price = await priceRead;
+    slotFromPrice = price.reserves?.slot !== undefined;
+    if (slotFromPrice) {
+      priceSlotMode = true;
+      const at = price.reserves!.slot!;
+      if (at <= passed) {
+        // This slot already had its pass: wait for the next one and read again. Twice in a row
+        // means the node answering the price read is behind the one the slot read reaches: read
+        // the buy's status (a landing is not missed while it catches up) and space the reads.
+        if (++staleSlotReads > 1) {
+          const st = await signatureState();
+          if (st.landed) return landed(st.landed, slot);
+          await clock.sleep(PASS_LAG_WAIT_MS);
+        }
+        slot = await chain.waitForSlotAfter(passed);
+        continue;
+      }
+      staleSlotReads = 0;
+      slot = at;
+      slotReadAt = clock.now();
+      // The bound above was for the slot before the reads; check it for this one.
+      if (height === null) height = await heightFor(slot);
+    } else if (priceSlotMode && !price.reserves) {
+      // The price read failed, and with it the slot this pass would take from it: read the slot,
+      // so the expiry, the record's deadline and the resend spacing use a fresh one.
+      slot = await chain.getSlot();
+      slotReadAt = clock.now();
+      if (height === null) height = await heightFor(slot);
+    }
+
+    // The status, read after the price: a landing ends the run, and a refusal held from the
+    // last slot is dropped if it was only a duplicate of the landed buy.
+    const st = await signatureState();
+    if (st.landed) return landed(st.landed, slot);
     flushRefusal(false);
-    if (p.cancel?.aborted) return cancelPhase(slot);
-    slot = await chain.getSlot();
-    const why = expiry(slot, await chain.getBlockHeight());
+    const why = expiry(slot, height);
     if (why) return settle(slot, why);
 
     // A buy the chain already shows (any commitment) has run: the reserves now carry its own
-    // effect, so the price read below would be the price AFTER our buy and could look like it
+    // effect, so the price read above would be the price AFTER our buy and could look like it
     // needs a wider level. Nothing is decided, handed or sent until its status confirms; if the
     // status disappears again (a dropped block), the loop goes on as before.
-    if (chain.getSignatureSeen && (await chain.getSignatureSeen(buySignature))) {
+    if (st.seen) {
       if (!seenNoted) note({ slot, action: "wait", reason: "the buy already has a status on chain (not yet confirmed): nothing is decided or sent until it confirms" });
       seenNoted = true;
-      slot = await chain.waitForSlotAfter(slot);
+      await nextSlot();
       continue;
     }
     seenNoted = false;
+    lastRecord = record;
 
     // The record's progress; it never holds the buy back. Re-sent (same bytes) until seen.
+    /** Something was awaited since the status read: a buy submission reads the status again. */
+    let awaitedSinceStatus = false;
     if (recordState === "waiting" && recordCosign.done && recordCosign.error) {
       recordState = "failed";
       note({ slot, action: "relayer-error", reason: `record: ${describeErr(recordCosign.error)}` });
       note({ slot, action: "no-record", reason: "the relayer failed: rung 0 against the seen price, no level raises" });
     } else if (recordCosign.done && recordCosign.value && !recordSeen && (recordLastSent !== undefined || recordState === "waiting") && resendDue(recordLastSent, slot)) {
       const r = await transport.submitRelayed(recordCosign.value, { private: true });
+      awaitedSinceStatus = true;
       if (recordLastSent === undefined) {
         note({ slot, action: "record-sent", level: 0, reason: r.accepted ? "record_reference at level 0" : `record refused: ${r.detail ?? "no detail"}` });
         result.record.sentSlot = slot;
       }
       recordLastSent = slot;
     }
-    const record = await chain.readReference(refKey.publicKey);
     if (record && record.level !== LEVEL_CANCELLED && !recordSeen) {
       recordSeen = true;
       result.record.confirmedSlot = slot;
@@ -1158,27 +1398,20 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     if (reference.kind === "cancelled") return cancelPhase(slot);
     let tokensNow: bigint;
     try {
-      tokensNow = estimate(await chain.readReserves(p.mint, p.venue));
+      if (!price.reserves) throw price.error;
+      tokensNow = estimate(price.reserves);
     } catch (e) {
       note({ slot, action: "wait", reference: reference.kind, reason: `price could not be read: ${describeErr(e)}` });
-      slot = await chain.waitForSlotAfter(slot);
+      await nextSlot();
       continue;
     }
+    // The status above was read AFTER the price: a buy that landed before the reserve read was
+    // seen there, so no level is raised from a price the buy moved itself.
     const d = decideLevel({ args, reference, tokensNow, mayRaise: recordState === "confirmed" && reference.kind === "record" });
     const base = { slot, reference: reference.kind, tokensNow, limit: d.limit };
 
-    // Asked again AFTER the price was read: if the buy landed between the check at the top of
-    // this slot and the reserve read, the price above already carries the buy's own effect. A
-    // raise decided from it would open a level for a buy that has already run.
-    if (d.action === "raise" && chain.getSignatureSeen && (await chain.getSignatureSeen(buySignature))) {
-      if (!seenNoted) note({ ...base, action: "wait", reason: "the buy already has a status on chain (not yet confirmed): no level is raised from a price it moved itself" });
-      seenNoted = true;
-      slot = await chain.waitForSlotAfter(slot);
-      continue;
-    }
-
     if (d.action === "buy") {
-      await submitBuyAlone({ ...base, level: d.level, reason: `inside level ${d.level}` });
+      await submitBuyAlone({ ...base, level: d.level, reason: `inside level ${d.level}` }, !awaitedSinceStatus);
     } else if (d.action === "raise" && !transport.atomicPair) {
       // No atomic pair (Jito): set_level goes ALONE on the relayed road; the buy goes alone,
       // every slot, and fills at the raised level only once the chain shows it (the decision
@@ -1197,6 +1430,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
         state = "in flight";
         if (resendDue(entry.sentSlot, slot)) {
           const r = await transport.submitRelayed(entry.t.value, { private: true });
+          awaitedSinceStatus = true;
           if (entry.sentSlot === undefined) {
             note({
               ...base,
@@ -1216,7 +1450,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
         ...base,
         level: d.level,
         reason: `the price needs level ${d.level} (open: ${d.from}); set_level(${target}) ${state}: the buy fills at it only once the chain shows it`,
-      });
+      }, !awaitedSinceStatus);
     } else if (d.action === "raise") {
       let entry = levelTxs.get(d.level);
       if (!entry) entry = handLevel(d.level);
@@ -1238,7 +1472,19 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     } else {
       note({ ...base, action: "wait", reason: d.reason });
     }
-    slot = await chain.waitForSlotAfter(slot);
+    // Pause before the next pass only when nothing is due: never while a raise is decided or in
+    // flight (released above the level the chain shows), nor before the record's first send, nor
+    // in the last slots of the order. A
+    // buy the chain shows and a cancel never get here (handled above, without a pause).
+    const raiseDue = d.action === "raise" || released > (lastRecord?.level ?? 0);
+    // The record goes out at the first pass after the relayer co-signs it: no pause before that.
+    const recordDue = recordState === "waiting" && recordLastSent === undefined;
+    if (slotFromPrice && !raiseDue && !recordDue && validUntilSlot - slot > PASS_PAUSE_STOP_SLOTS) {
+      const fill = await pause();
+      if (fill) return landed(fill, slot);
+    }
+    submittedAt = undefined;
+    await nextSlot();
   }
 }
 
@@ -1405,18 +1651,22 @@ export function connectionChain(connection: Connection, options: { pool?: PoolAc
       }
     },
     readReserves: async (mint, venue) => {
+      // The same reads as before, with their context: its slot is the processed slot the
+      // reserves are from (what `getSlot("processed")` would have answered), so the buy loop
+      // needs no separate slot read.
       if (venue === "Curve") {
-        const info = await connection.getAccountInfo(bondingCurvePda(mint), "processed");
+        const { context, value: info } = await connection.getAccountInfoAndContext(bondingCurvePda(mint), "processed");
         if (!info) throw new Error("bonding curve not found");
         const c = decodeBondingCurve(info.data);
-        return { quoteReserve: c.virtualQuoteReserves, baseReserve: c.virtualTokenReserves };
+        return { quoteReserve: c.virtualQuoteReserves, baseReserve: c.virtualTokenReserves, slot: BigInt(context.slot) };
       }
       const pool = options.pool;
       if (!pool) throw new Error("a PumpSwap price needs the pool's accounts");
-      const [poolInfo, base, quote] = await connection.getMultipleAccountsInfo([pool.address, pool.baseTokenAccount, pool.quoteTokenAccount], "processed");
+      const { context, value } = await connection.getMultipleAccountsInfoAndContext([pool.address, pool.baseTokenAccount, pool.quoteTokenAccount], "processed");
+      const [poolInfo, base, quote] = value;
       if (!poolInfo || !base || !quote) throw new Error("pool accounts not found");
       const r = poolReserves(decodePool(poolInfo.data), tokenAccountAmount(base.data), tokenAccountAmount(quote.data));
-      return { quoteReserve: r.virtualQuoteReserves, baseReserve: r.virtualTokenReserves };
+      return { quoteReserve: r.virtualQuoteReserves, baseReserve: r.virtualTokenReserves, slot: BigInt(context.slot) };
     },
     readReference: async (refKey) => {
       const info = await connection.getAccountInfo(referencePda(refKey), "confirmed");
@@ -1433,6 +1683,17 @@ export function connectionChain(connection: Connection, options: { pool?: PoolAc
       return { slot: BigInt(s.slot), err: s.err ?? null };
     },
     getSignatureSeen: async (signature) => Boolean((await connection.getSignatureStatuses([signature])).value[0]),
+    getSignatureState: async (signature) => {
+      const s = (await connection.getSignatureStatuses([signature])).value[0];
+      const landed = s && (s.confirmationStatus === "confirmed" || s.confirmationStatus === "finalized") ? { slot: BigInt(s.slot), err: s.err ?? null } : null;
+      return { landed, seen: Boolean(s) };
+    },
+    // getEpochInfo answers from one bank: its slot and its block height belong together.
+    getConfirmedHeight: async () => {
+      const e = await connection.getEpochInfo("confirmed");
+      if (e.blockHeight === undefined || e.blockHeight === null) throw new Error("the RPC returned no block height");
+      return { slot: BigInt(e.absoluteSlot), height: BigInt(e.blockHeight) };
+    },
     getTransactionLogs: async (signature) => {
       const tx = await connection.getTransaction(signature, { commitment: "confirmed", maxSupportedTransactionVersion: 0 });
       return tx?.meta?.logMessages ?? null;

@@ -182,6 +182,13 @@ interface WorldOpts {
   /** The first N buy submissions are refused by the transport (and do not land). */
   refuseFirst?: number;
   onSlot?: (slot: bigint, w: World) => void;
+  /**
+   * The chain offers the one-read methods (`getSignatureState`, `getConfirmedHeight`) and the
+   * price carries the slot it was read at, as `connectionChain` does.
+   */
+  oneRead?: boolean;
+  /** With `oneRead`: confirmed lags the newest slot by this many slots (default 0). */
+  confirmedLag?: bigint;
 }
 
 type FakeRecord = ReferenceRecord & { refKey: string };
@@ -203,7 +210,13 @@ class World {
   dropped = 0;
   refused = 0;
   cancel = { aborted: false };
+  /** Chain reads by method, with the slot each was made in. */
+  reads: { method: string; slot: bigint }[] = [];
   constructor(public o: WorldOpts = {}) {}
+
+  readSlots(method: string) {
+    return this.reads.filter((r) => r.method === method).map((r) => r.slot);
+  }
 
   priceAt(slot: bigint): Res {
     return (this.o.price ?? (() => up(0)))(slot, this);
@@ -223,15 +236,34 @@ class World {
     const seen = this.o.anyStatus
       ? {
           getSignatureSeen: async (signature: string) => {
+            this.reads.push({ method: "getSignatureSeen", slot: this.slot });
             const l = this.landed.get(signature);
             return l !== undefined && l.slot <= this.slot;
           },
         }
       : {};
+    const read = (method: string) => this.reads.push({ method, slot: this.slot });
+    const lag = this.o.confirmedLag ?? 0n;
+    const oneRead = this.o.oneRead
+      ? {
+          getSignatureState: async (signature: string) => {
+            read("getSignatureState");
+            const l = this.landed.get(signature);
+            const landed = l && l.visibleAt <= this.slot ? { slot: l.slot, err: null } : null;
+            const seen = landed !== null || (this.o.anyStatus === true && l !== undefined && l.slot <= this.slot);
+            return { landed, seen };
+          },
+          getConfirmedHeight: async () => {
+            read("getConfirmedHeight");
+            return { slot: this.slot - lag, height: this.height - lag * (this.o.heightPerSlot ?? 1n) };
+          },
+        }
+      : {};
     return {
       ...seen,
-      getSlot: async () => this.slot,
-      getBlockHeight: async () => this.height,
+      ...oneRead,
+      getSlot: async () => (read("getSlot"), this.slot),
+      getBlockHeight: async () => (read("getBlockHeight"), this.height),
       getLatestBlockhash: async () => {
         const lastValidBlockHeight = this.height + (this.o.blockhashAhead ?? 150n);
         this.lastValid ??= lastValidBlockHeight;
@@ -243,9 +275,10 @@ class World {
         while (this.slot <= s) this.step();
         return this.slot;
       },
-      readReserves: async () => this.priceAt(this.slot),
-      readReference: async (refKey: PublicKey) => (this.record && this.record.refKey === refKey.toBase58() ? { ...this.record } : null),
+      readReserves: async () => (read("readReserves"), this.o.oneRead ? { ...this.priceAt(this.slot), slot: this.slot } : this.priceAt(this.slot)),
+      readReference: async (refKey: PublicKey) => (read("readReference"), this.record && this.record.refKey === refKey.toBase58() ? { ...this.record } : null),
       getSignatureStatus: async (signature: string) => {
+        read("getSignatureStatus");
         const l = this.landed.get(signature);
         return l && l.visibleAt <= this.slot ? { slot: l.slot, err: null } : null;
       },
@@ -426,6 +459,8 @@ function params(w: World, over: Partial<DirectRunParams> = {}): DirectRunParams 
     ladder: { rungsBps: RUNGS, capBps: 5_000 },
     lifetimeSlots: 40n,
     cancel: w.cancel,
+    // The pause between passes (oneRead worlds only) takes no real time: the world's slots move only in waitForSlotAfter.
+    clock: { now: () => 0, sleep: () => new Promise<void>((r) => setImmediate(r)) },
     ...over,
   };
 }
@@ -1706,4 +1741,136 @@ test("connectionChain.getSignatureSeen: any status of any commitment counts; non
   assert.equal(await c.getSignatureSeen!("a"), true);
   assert.equal(await c.getSignatureSeen!("b"), false);
   assert.equal(await c.getSignatureStatus("a"), null, "processed is not yet a landing");
+});
+
+// --- fewer RPC reads per slot (one status read, the slot from the price read, the record and
+// --- block height read only when they can have changed); directSender-load.test.ts counts them.
+
+test("one read per slot (oneRead): the same guards — a buy the chain shows stops every decision; no submission after the landing; no level from a price the buy moved", async () => {
+  // As "a buy the chain already shows moves the price itself", through getSignatureState; with the
+  // pause between passes (and its status read after a submission) and without it.
+  const run = async (minPassIntervalMs?: number) => {
+    const w = new World({ price: (_s, world) => (world.landed.size > 0 ? up(200) : up(50)), anyStatus: true, fillVisibleDelay: 4, dropFirst: 3, oneRead: true });
+    const r = await runDirectBuy(params(w, { minPassIntervalMs }));
+    assert.equal(r.outcome, "filled");
+    assert.equal(r.fill?.rungIndex ?? 0, 0);
+    assert.deepEqual(handedLevels(w), [], "no set_level left the device");
+    assert.equal(r.highestLevelReleased, 0);
+    assert.equal(w.buySubmissions.filter((s) => s.slot > r.fill!.slot).length, 0, "no submission after the landing");
+    return { w, r };
+  };
+  await run();
+  const { w, r } = await run(0);
+  assert.ok(actions(r, "wait").some((e) => /already has a status/.test(e.reason)));
+  // Without the pause: one status read per slot at most, no separate slot, block height or "seen" read.
+  const statusSlots = w.readSlots("getSignatureState");
+  assert.equal(new Set(statusSlots).size, statusSlots.length, "at most one status read per slot");
+  assert.deepEqual(w.readSlots("getSlot"), [START, START], "the slot is read only at signing and at the wallet's return");
+  assert.equal(w.readSlots("getBlockHeight").length, 0);
+  assert.equal(w.readSlots("getSignatureStatus").length, 0);
+  // A second status read only where something was awaited between the slot's status read and
+  // the buy submission (the record's send).
+  const recordSends = new Set(w.relayed.filter((x) => isIx(x.tx.instructions[0], DIRECT_IX.recordReference)).map((x) => x.slot));
+  assert.ok(w.readSlots("getSignatureSeen").every((s) => recordSends.has(s)));
+});
+
+test("one read per slot (oneRead): a raise on Jito, a cancel and an expiry end as before", async () => {
+  const raise = new World({ price: afterRecordFrom(200, 200), pair: false, levelDelay: 3, oneRead: true });
+  const rr = await runDirectBuy(params(raise));
+  assert.equal(rr.outcome, "filled", rr.reason);
+  assert.equal(rr.fill?.rungIndex, 1);
+  assert.deepEqual(handedLevels(raise), [1]);
+  assert.equal(actions(rr, "level-sent").length, 1);
+
+  const cancel = new World({
+    price: afterRecordFrom(1_000, 1_000),
+    cancelDelay: 3,
+    oneRead: true,
+    onSlot: (s, world) => {
+      if (s === START + 8n) world.cancel.aborted = true;
+    },
+  });
+  const rc = await runDirectBuy(params(cancel));
+  assert.equal(rc.outcome, "cancelled");
+  assert.ok(actions(rc, "cancel-sent")[0].slot <= START + 9n, "the cancel goes out within a slot of the request");
+
+  const never = new World({ price: () => up(50), land: "never", oneRead: true });
+  const rn = await runDirectBuy(params(never));
+  assert.equal(rn.outcome, "not-bought");
+  assert.match(rn.reason, /valid_until_slot/);
+  assert.ok(never.buySubmissions.every((s) => s.slot <= rn.validUntilSlot), "no submission past valid_until_slot");
+  assert.equal(never.buySubmissions.length, Number(rn.validUntilSlot - START) + 1, "one submission per slot of the order's life");
+});
+
+test("the record is not read again once it shows every level handed out; a new raise reads it until the chain shows the level", async () => {
+  // Inside level 0 (record at the seen price) until START+10, then 2% up: level 1. The level-0
+  // buys are dropped until then; set_level(1) lands 3 slots after it is sent.
+  const w = new World({ price: (s) => (s < START + 10n ? up(0) : up(200)), pair: false, dropFirst: 10, levelDelay: 3, oneRead: true });
+  const r = await runDirectBuy(params(w));
+  assert.equal(r.outcome, "filled", r.reason);
+  assert.equal(r.fill?.rungIndex, 1);
+  const seen = r.record.confirmedSlot!;
+  const raisedAt = actions(r, "submit-buy").find((e) => /needs level 1/.test(e.reason))!.slot;
+  assert.ok(raisedAt > seen + 2n, "the record was seen several slots before the raise");
+  const reads = w.readSlots("readReference");
+  assert.ok(reads.some((s) => s <= seen), "read until it was seen");
+  assert.deepEqual(reads.filter((s) => s > seen && s < raisedAt), [], "not read while it could not change");
+  assert.ok(reads.some((s) => s > raisedAt && s < r.fill!.slot), "read again once set_level(1) was handed, until the chain showed it");
+  assert.equal(w.record?.level, 1);
+  // A level is raised only from a record the chain shows (the decision reads the chain's record).
+  assert.ok(actions(r, "level-sent").every((e) => e.reference === "record"));
+});
+
+test("the block height is read only once the blockhash could have expired (a block per slot at most); expiry still ends the loop", async () => {
+  // Confirmed = newest: the bound reaches lastValidBlockHeight exactly at valid_until_slot; no read in the loop.
+  const w = new World({ price: () => up(50), land: "never", oneRead: true, blockhashAhead: 20n });
+  const r = await runDirectBuy(params(w, { lifetimeSlots: 40n }));
+  assert.equal(r.validUntilSlot, START + 20n, "the lifetime is cut to the blockhash's 20 blocks");
+  assert.equal(r.outcome, "not-bought");
+  assert.deepEqual(w.readSlots("getConfirmedHeight"), [START], "read once, at signing");
+  assert.equal(w.readSlots("getBlockHeight").length, 0);
+  // Confirmed 3 slots behind: the bound gives no proof for the last 3 slots, so each of them reads.
+  const lag = new World({ price: () => up(50), land: "never", oneRead: true, blockhashAhead: 20n, confirmedLag: 3n });
+  const rl = await runDirectBuy(params(lag, { lifetimeSlots: 40n }));
+  assert.equal(rl.outcome, "not-bought");
+  const reads = lag.readSlots("getConfirmedHeight");
+  assert.equal(reads[0], START);
+  const inLoop = reads.slice(1);
+  assert.ok(inLoop.length >= 3, `${inLoop.length} reads near the end`);
+  assert.ok(inLoop.every((s) => s >= START + 20n), `reads only once the bound reaches the limit: ${inLoop.join(",")}`);
+  assert.ok(lag.buySubmissions.every((s) => s.slot <= rl.validUntilSlot));
+});
+
+test("connectionChain: one getSignatureStatuses answers landed and seen; getEpochInfo(confirmed) gives the height with its slot; the price carries its read's slot", async () => {
+  const statuses: Record<string, unknown> = {
+    p: { slot: 5, confirmationStatus: "processed", err: null },
+    c: { slot: 6, confirmationStatus: "confirmed", err: null },
+    f: { slot: 7, confirmationStatus: "finalized", err: { InstructionError: [0, "Custom"] } },
+  };
+  let statusCalls = 0;
+  let epochCommitment: unknown;
+  const data = concat(Uint8Array.from([23, 183, 248, 55, 96, 216, 172, 96]), u64(SEEN_B), u64(SEEN_Q));
+  const fake = {
+    getSignatureStatuses: async (sigs: string[]) => {
+      statusCalls++;
+      return { value: sigs.map((s) => statuses[s] ?? null) };
+    },
+    getEpochInfo: async (commitment: unknown) => {
+      epochCommitment = commitment;
+      return { absoluteSlot: 900, blockHeight: 800, epoch: 1, slotIndex: 0, slotsInEpoch: 432_000 };
+    },
+    getAccountInfoAndContext: async (_pk: PublicKey, commitment: unknown) => {
+      assert.equal(commitment, "processed", "the price is read at processed, as before");
+      return { context: { slot: 901 }, value: { data, owner: PublicKey.default, lamports: 1, executable: false } };
+    },
+  } as unknown as Parameters<typeof connectionChain>[0];
+  const c = connectionChain(fake);
+  assert.deepEqual(await c.getSignatureState!("p"), { landed: null, seen: true });
+  assert.deepEqual(await c.getSignatureState!("c"), { landed: { slot: 6n, err: null }, seen: true });
+  assert.deepEqual(await c.getSignatureState!("f"), { landed: { slot: 7n, err: { InstructionError: [0, "Custom"] } }, seen: true });
+  assert.deepEqual(await c.getSignatureState!("none"), { landed: null, seen: false });
+  assert.equal(statusCalls, 4, "one read each");
+  assert.deepEqual(await c.getConfirmedHeight!(), { slot: 900n, height: 800n });
+  assert.equal(epochCommitment, "confirmed", "the block height stays at confirmed");
+  assert.deepEqual(await c.readReserves(MINT, "Curve"), { quoteReserve: SEEN_Q, baseReserve: SEEN_B, slot: 901n });
 });
