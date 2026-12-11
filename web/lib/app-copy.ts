@@ -262,6 +262,10 @@ export const APP = {
     walletHint: "Approve it right away: a signed buy stays valid for about 30 seconds.",
     nothingPaid: "Nothing was paid.",
     landedFailed: "The buy landed and failed on chain, so its network fee was paid. Nothing else was paid.",
+    // Under "Not bought.": why, in words (the technical reason stays in its own row).
+    notBoughtAllLevels: (pct: string) =>
+      `All three levels were tried. The price stayed above level 3 (${pct} above the reference) until the buy expired, so it did not fill. You can buy again at the new price.`,
+    notBoughtExpired: "The buy expired before it filled. You can buy again at the current price.",
   },
 
   // --- /replay ----------------------------------------------------------------------

@@ -27,6 +27,7 @@ import {
   extractMint,
   kindSentence,
   nextLive,
+  notBoughtWhy,
   paidLine,
   parseAmount,
   parseCapPercent,
@@ -185,6 +186,12 @@ test("buy states: the page's live state and its words", () => {
   assert.equal(statusText(expired, rungs), APP.buy.state.notBought);
   assert.deepEqual(stepStates(expired), ["tried", "tried", "unused"]);
   assert.equal(paidLine(expired), APP.buy.nothingPaid);
+  // Why, in words: two levels tried -> it expired; all three tried -> the price stayed above level 3.
+  assert.equal(notBoughtWhy(expired, rungs), APP.buy.notBoughtExpired);
+  const allTried = nextLive(nextLive(l, { state: "level-opened", level: 2 }), { state: "not-bought", reason: "the blockhash expired", result: result({ outcome: "not-bought" }) });
+  assert.equal(notBoughtWhy(allTried, [50, 69, 190]), APP.buy.notBoughtAllLevels("1.9%"));
+  assert.equal(notBoughtWhy(refused, rungs), null);
+  assert.equal(notBoughtWhy(error, rungs), null);
   const landed = nextLive(l, { state: "not-bought", reason: "landed and failed", result: result({ outcome: "not-bought", log: [{ action: "landed-failed" }] }) });
   assert.equal(paidLine(landed), APP.buy.landedFailed);
   const cancelled = nextLive(l, { state: "cancelled", reason: "level 255" });

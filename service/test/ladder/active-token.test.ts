@@ -14,7 +14,7 @@ const MINT_C = "CCCCbbbbccccddddeeeeffffgggghhhhiiiipump";
 const NOT_PUMP = "DDDDbbbbccccddddeeeeffffgggghhhhiiiijjjj";
 const ADDR = (n: number) => `Pool${String(n).padStart(4, "0")}ccccddddeeeeffffgggghhhhiiii`;
 
-function pool(n: number, o: { dex?: string; base?: string; quote?: string; m5?: [number, number]; completed?: boolean; name?: string }) {
+function pool(n: number, o: { dex?: string; base?: string; quote?: string; m5?: [number, number]; completed?: boolean; name?: string; chg?: [number, number]; liq?: number }) {
   return {
     id: `solana_${ADDR(n)}`,
     type: "pool",
@@ -23,6 +23,8 @@ function pool(n: number, o: { dex?: string; base?: string; quote?: string; m5?: 
       name: o.name ?? "TOK / SOL",
       transactions: { m5: { buys: o.m5?.[0] ?? 0, sells: o.m5?.[1] ?? 0 } },
       launchpad_details: o.completed === undefined ? null : { completed: o.completed },
+      ...(o.chg ? { price_change_percentage: { m5: String(o.chg[0]), m15: String(o.chg[1]) } } : {}),
+      ...(o.liq === undefined ? {} : { reserve_in_usd: String(o.liq) }),
     },
     relationships: {
       base_token: { data: { id: `solana_${o.base ?? MINT_A}`, type: "token" } },
@@ -98,4 +100,16 @@ test("activeToken: no key, an HTTP error, a body that is not JSON, no candidate,
   const spent = api({ data: [pool(1, { base: MINT_A, m5: [3, 0] })] });
   assert.equal(await makeCoinGeckoTrades({ apiKey: KEY, fetch: spent.fetch, maxCallsTotal: 0 }).activeToken(), null);
   assert.equal(spent.seen.length, 0, "the call budget holds it back");
+});
+
+
+test("activeToken: a steady venue is preferred to a busier one going vertical; with none steady, the busiest", async () => {
+  const vertical = pool(1, { base: MINT_A, m5: [900, 700], chg: [33.9, -21.4], liq: 15_000 });
+  const steady = pool(2, { base: MINT_B, m5: [400, 230], chg: [0.45, 4.2], liq: 151_000 });
+  const thin = pool(3, { base: MINT_C, m5: [800, 100], chg: [1, 2], liq: 9_000 });
+  const pick = async (data: unknown[]) => (await makeCoinGeckoTrades({ apiKey: KEY, fetch: api({ data, included: [] }).fetch, now: () => 1_000_000_000 }).activeToken())?.mint;
+  assert.equal(await pick([vertical, steady, thin]), MINT_B);
+  // Falling just as fast is not steady either; the 15-minute move counts too.
+  assert.equal(await pick([pool(1, { base: MINT_A, m5: [900, 0], chg: [-25, -13], liq: 200_000 }), pool(4, { base: MINT_C, m5: [50, 0], chg: [3, 40], liq: 200_000 }), steady]), MINT_B);
+  assert.equal(await pick([vertical, thin]), MINT_A);
 });
