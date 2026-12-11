@@ -1,0 +1,640 @@
+{
+ "window": "D1",
+ "tag": "cap50check",
+ "trains": [
+  "W1",
+  "W2",
+  "W3"
+ ],
+ "D": [
+  0,
+  20
+ ],
+ "rowsDir": "cg/aralik/D1",
+ "venues": 1191,
+ "methods": {
+  "closed form, protocol k": 325,
+  "closed form, reference k + fee model": 762,
+  "token tracking (mayhem)": 79,
+  "average-price path (mayhem, no usable pair)": 25
+ },
+ "cells": {
+  "W1>D1 D0|CoinGecko only, listed real-user buys|curve": {
+   "n": 5186,
+   "fill3": 0.9768607790204397,
+   "fill1": 0.8796760509062862,
+   "ownSol": 148.31756201692465,
+   "mcapFill": 0.9521789433089086,
+   "mcapSol": 329.5921261180573,
+   "dFill": 0.024681835711531045,
+   "solRatio": 0.4500033534290151
+  },
+  "W1>D1 D0|CoinGecko only, listed real-user buys|all": {
+   "n": 23976,
+   "fill3": 0.9925342008675342,
+   "fill1": 0.94507007007007,
+   "ownSol": 174.13925620182823,
+   "mcapFill": 0.9892392392392393,
+   "mcapSol": 801.3840265439297,
+   "dFill": 0.0032949616282949615,
+   "solRatio": 0.21729813726488392
+  },
+  "W1>D1 D0|CoinGecko only, listed real-user buys|curve, standard": {
+   "n": 3203,
+   "fill3": 0.9921948173587262,
+   "fill1": 0.9512956603184515,
+   "ownSol": 122.75201029291289,
+   "mcapFill": 0.9837652201061505,
+   "mcapSol": 288.4895551723036,
+   "dFill": 0.00842959725257571,
+   "solRatio": 0.42549897593206754
+  },
+  "W1>D1 D0|CoinGecko only, listed real-user buys|curve: closed form, protocol k": {
+   "n": 3203,
+   "fill3": 0.9921948173587262,
+   "fill1": 0.9512956603184515,
+   "ownSol": 122.75201029291289,
+   "mcapFill": 0.9837652201061505,
+   "mcapSol": 288.4895551723036,
+   "dFill": 0.00842959725257571,
+   "solRatio": 0.42549897593206754
+  },
+  "W1>D1 D20|CoinGecko only, listed real-user buys|curve": {
+   "n": 5142,
+   "fill3": 0.9420458965383119,
+   "fill1": 0.868533644496305,
+   "ownSol": 145.30438282414832,
+   "mcapFill": 0.8920653442240374,
+   "mcapSol": 308.99657296861255,
+   "dFill": 0.049980552314274604,
+   "solRatio": 0.47024593647809854
+  },
+  "W1>D1 D20|CoinGecko only, listed real-user buys|all": {
+   "n": 23859,
+   "fill3": 0.9858753510205792,
+   "fill1": 0.9496206882098999,
+   "ownSol": 170.01715618258476,
+   "mcapFill": 0.9756486022046188,
+   "mcapSol": 773.0872347438428,
+   "dFill": 0.010226748815960434,
+   "solRatio": 0.2199197561953261
+  },
+  "W1>D1 D20|CoinGecko only, listed real-user buys|curve, standard": {
+   "n": 3170,
+   "fill3": 0.989589905362776,
+   "fill1": 0.9681388012618296,
+   "ownSol": 125.63028414133633,
+   "mcapFill": 0.9649842271293375,
+   "mcapSol": 272.77647996180826,
+   "dFill": 0.024605678233438486,
+   "solRatio": 0.46056127771326166
+  },
+  "W1>D1 D20|CoinGecko only, listed real-user buys|curve: closed form, protocol k": {
+   "n": 3170,
+   "fill3": 0.989589905362776,
+   "fill1": 0.9681388012618296,
+   "ownSol": 125.63028414133633,
+   "mcapFill": 0.9649842271293375,
+   "mcapSol": 272.77647996180826,
+   "dFill": 0.024605678233438486,
+   "solRatio": 0.46056127771326166
+  },
+  "W2>D1 D0|CoinGecko only, listed real-user buys|curve": {
+   "n": 5186,
+   "fill3": 0.9768607790204397,
+   "fill1": 0.8819899730042422,
+   "ownSol": 147.8638991779928,
+   "mcapFill": 0.9521789433089086,
+   "mcapSol": 329.5921261180573,
+   "dFill": 0.024681835711531045,
+   "solRatio": 0.44862691630269447
+  },
+  "W2>D1 D0|CoinGecko only, listed real-user buys|all": {
+   "n": 23976,
+   "fill3": 0.9925342008675342,
+   "fill1": 0.9451951951951952,
+   "ownSol": 175.99824354268105,
+   "mcapFill": 0.9892392392392393,
+   "mcapSol": 801.3840265439297,
+   "dFill": 0.0032949616282949615,
+   "solRatio": 0.2196178582466833
+  },
+  "W2>D1 D0|CoinGecko only, listed real-user buys|curve, standard": {
+   "n": 3203,
+   "fill3": 0.9921948173587262,
+   "fill1": 0.9550421479862629,
+   "ownSol": 122.27943313544954,
+   "mcapFill": 0.9837652201061505,
+   "mcapSol": 288.4895551723036,
+   "dFill": 0.00842959725257571,
+   "solRatio": 0.4238608675534779
+  },
+  "W2>D1 D0|CoinGecko only, listed real-user buys|curve: closed form, protocol k": {
+   "n": 3203,
+   "fill3": 0.9921948173587262,
+   "fill1": 0.9550421479862629,
+   "ownSol": 122.27943313544954,
+   "mcapFill": 0.9837652201061505,
+   "mcapSol": 288.4895551723036,
+   "dFill": 0.00842959725257571,
+   "solRatio": 0.4238608675534779
+  },
+  "W2>D1 D20|CoinGecko only, listed real-user buys|curve": {
+   "n": 5142,
+   "fill3": 0.9420458965383119,
+   "fill1": 0.868533644496305,
+   "ownSol": 144.6368057388874,
+   "mcapFill": 0.8920653442240374,
+   "mcapSol": 308.99657296861255,
+   "dFill": 0.049980552314274604,
+   "solRatio": 0.46808546887534386
+  },
+  "W2>D1 D20|CoinGecko only, listed real-user buys|all": {
+   "n": 23859,
+   "fill3": 0.9858753510205792,
+   "fill1": 0.949536862399933,
+   "ownSol": 170.95685897461487,
+   "mcapFill": 0.9756486022046188,
+   "mcapSol": 773.0872347438428,
+   "dFill": 0.010226748815960434,
+   "solRatio": 0.22113527593203666
+  },
+  "W2>D1 D20|CoinGecko only, listed real-user buys|curve, standard": {
+   "n": 3170,
+   "fill3": 0.989589905362776,
+   "fill1": 0.9681388012618296,
+   "ownSol": 124.95247213463962,
+   "mcapFill": 0.9649842271293375,
+   "mcapSol": 272.77647996180826,
+   "dFill": 0.024605678233438486,
+   "solRatio": 0.45807641535712446
+  },
+  "W2>D1 D20|CoinGecko only, listed real-user buys|curve: closed form, protocol k": {
+   "n": 3170,
+   "fill3": 0.989589905362776,
+   "fill1": 0.9681388012618296,
+   "ownSol": 124.95247213463962,
+   "mcapFill": 0.9649842271293375,
+   "mcapSol": 272.77647996180826,
+   "dFill": 0.024605678233438486,
+   "solRatio": 0.45807641535712446
+  },
+  "W3>D1 D0|CoinGecko only, listed real-user buys|curve": {
+   "n": 5186,
+   "fill3": 0.9768607790204397,
+   "fill1": 0.8812186656382568,
+   "ownSol": 146.91328057449928,
+   "mcapFill": 0.9521789433089086,
+   "mcapSol": 329.5921261180573,
+   "dFill": 0.024681835711531045,
+   "solRatio": 0.44574268901641206
+  },
+  "W3>D1 D0|CoinGecko only, listed real-user buys|all": {
+   "n": 23976,
+   "fill3": 0.9914914914914915,
+   "fill1": 0.9448198198198198,
+   "ownSol": 167.62030383130096,
+   "mcapFill": 0.9892392392392393,
+   "mcapSol": 801.3840265439297,
+   "dFill": 0.0022522522522522522,
+   "solRatio": 0.20916351995956892
+  },
+  "W3>D1 D0|CoinGecko only, listed real-user buys|curve, standard": {
+   "n": 3203,
+   "fill3": 0.9921948173587262,
+   "fill1": 0.953793318763659,
+   "ownSol": 121.34000398677222,
+   "mcapFill": 0.9837652201061505,
+   "mcapSol": 288.4895551723036,
+   "dFill": 0.00842959725257571,
+   "solRatio": 0.4206044961118282
+  },
+  "W3>D1 D0|CoinGecko only, listed real-user buys|curve: closed form, protocol k": {
+   "n": 3203,
+   "fill3": 0.9921948173587262,
+   "fill1": 0.953793318763659,
+   "ownSol": 121.34000398677222,
+   "mcapFill": 0.9837652201061505,
+   "mcapSol": 288.4895551723036,
+   "dFill": 0.00842959725257571,
+   "solRatio": 0.4206044961118282
+  },
+  "W3>D1 D20|CoinGecko only, listed real-user buys|curve": {
+   "n": 5142,
+   "fill3": 0.9420458965383119,
+   "fill1": 0.868533644496305,
+   "ownSol": 144.20844210644208,
+   "mcapFill": 0.8920653442240374,
+   "mcapSol": 308.99657296861255,
+   "dFill": 0.049980552314274604,
+   "solRatio": 0.4666991634275846
+  },
+  "W3>D1 D20|CoinGecko only, listed real-user buys|all": {
+   "n": 23859,
+   "fill3": 0.9858753510205792,
+   "fill1": 0.949536862399933,
+   "ownSol": 166.59934124737413,
+   "mcapFill": 0.9756486022046188,
+   "mcapSol": 773.0872347438428,
+   "dFill": 0.010226748815960434,
+   "solRatio": 0.2154987610196095
+  },
+  "W3>D1 D20|CoinGecko only, listed real-user buys|curve, standard": {
+   "n": 3170,
+   "fill3": 0.989589905362776,
+   "fill1": 0.9681388012618296,
+   "ownSol": 124.52938549720167,
+   "mcapFill": 0.9649842271293375,
+   "mcapSol": 272.77647996180826,
+   "dFill": 0.024605678233438486,
+   "solRatio": 0.4565253775348856
+  },
+  "W3>D1 D20|CoinGecko only, listed real-user buys|curve: closed form, protocol k": {
+   "n": 3170,
+   "fill3": 0.989589905362776,
+   "fill1": 0.9681388012618296,
+   "ownSol": 124.52938549720167,
+   "mcapFill": 0.9649842271293375,
+   "mcapSol": 272.77647996180826,
+   "dFill": 0.024605678233438486,
+   "solRatio": 0.4565253775348856
+  },
+  "W1>D1 D0|CoinGecko only, listed real-user buys|curve, mayhem": {
+   "n": 1983,
+   "fill3": 0.9520927887039838,
+   "fill1": 0.7639939485627837,
+   "ownSol": 25.565551724010962,
+   "mcapFill": 0.9011598587997983,
+   "mcapSol": 41.10257094575305,
+   "dFill": 0.050932929904185575,
+   "solRatio": 0.6219939808084569
+  },
+  "W1>D1 D0|CoinGecko only, listed real-user buys|curve: token tracking (mayhem)": {
+   "n": 1904,
+   "fill3": 0.9511554621848739,
+   "fill1": 0.7584033613445378,
+   "ownSol": 24.17160295684006,
+   "mcapFill": 0.8986344537815126,
+   "mcapSol": 38.35528069089807,
+   "dFill": 0.052521008403361345,
+   "solRatio": 0.630202739269123
+  },
+  "W1>D1 D20|CoinGecko only, listed real-user buys|curve, mayhem": {
+   "n": 1972,
+   "fill3": 0.8656186612576064,
+   "fill1": 0.7084178498985801,
+   "ownSol": 19.67409868281151,
+   "mcapFill": 0.7748478701825557,
+   "mcapSol": 36.220093006804206,
+   "dFill": 0.0907707910750507,
+   "solRatio": 0.5431818929652
+  },
+  "W1>D1 D20|CoinGecko only, listed real-user buys|curve: token tracking (mayhem)": {
+   "n": 1896,
+   "fill3": 0.8728902953586498,
+   "fill1": 0.7136075949367089,
+   "ownSol": 18.897723854405346,
+   "mcapFill": 0.7816455696202531,
+   "mcapSol": 34.476798269177884,
+   "dFill": 0.09124472573839662,
+   "solRatio": 0.5481287359360116
+  },
+  "W2>D1 D0|CoinGecko only, listed real-user buys|curve, mayhem": {
+   "n": 1983,
+   "fill3": 0.9520927887039838,
+   "fill1": 0.7639939485627837,
+   "ownSol": 25.584466042542864,
+   "mcapFill": 0.9011598587997983,
+   "mcapSol": 41.10257094575305,
+   "dFill": 0.050932929904185575,
+   "solRatio": 0.6224541544203914
+  },
+  "W2>D1 D0|CoinGecko only, listed real-user buys|curve: token tracking (mayhem)": {
+   "n": 1904,
+   "fill3": 0.9511554621848739,
+   "fill1": 0.7584033613445378,
+   "ownSol": 24.19051727537197,
+   "mcapFill": 0.8986344537815126,
+   "mcapSol": 38.35528069089807,
+   "dFill": 0.052521008403361345,
+   "solRatio": 0.6306958739350986
+  },
+  "W2>D1 D20|CoinGecko only, listed real-user buys|curve, mayhem": {
+   "n": 1972,
+   "fill3": 0.8656186612576064,
+   "fill1": 0.7084178498985801,
+   "ownSol": 19.684333604247577,
+   "mcapFill": 0.7748478701825557,
+   "mcapSol": 36.220093006804206,
+   "dFill": 0.0907707910750507,
+   "solRatio": 0.5434644687563263
+  },
+  "W2>D1 D20|CoinGecko only, listed real-user buys|curve: token tracking (mayhem)": {
+   "n": 1896,
+   "fill3": 0.8728902953586498,
+   "fill1": 0.7136075949367089,
+   "ownSol": 18.90795877584141,
+   "mcapFill": 0.7816455696202531,
+   "mcapSol": 34.476798269177884,
+   "dFill": 0.09124472573839662,
+   "solRatio": 0.5484255999706634
+  },
+  "W3>D1 D0|CoinGecko only, listed real-user buys|curve, mayhem": {
+   "n": 1983,
+   "fill3": 0.9520927887039838,
+   "fill1": 0.7639939485627837,
+   "ownSol": 25.573276587726543,
+   "mcapFill": 0.9011598587997983,
+   "mcapSol": 41.10257094575305,
+   "dFill": 0.050932929904185575,
+   "solRatio": 0.6221819219405524
+  },
+  "W3>D1 D0|CoinGecko only, listed real-user buys|curve: token tracking (mayhem)": {
+   "n": 1904,
+   "fill3": 0.9511554621848739,
+   "fill1": 0.7584033613445378,
+   "ownSol": 24.17932782055565,
+   "mcapFill": 0.8986344537815126,
+   "mcapSol": 38.35528069089807,
+   "dFill": 0.052521008403361345,
+   "solRatio": 0.6304041421418549
+  },
+  "W3>D1 D20|CoinGecko only, listed real-user buys|curve, mayhem": {
+   "n": 1972,
+   "fill3": 0.8656186612576064,
+   "fill1": 0.7084178498985801,
+   "ownSol": 19.67905660924013,
+   "mcapFill": 0.7748478701825557,
+   "mcapSol": 36.220093006804206,
+   "dFill": 0.0907707910750507,
+   "solRatio": 0.5433187762809797
+  },
+  "W3>D1 D20|CoinGecko only, listed real-user buys|curve: token tracking (mayhem)": {
+   "n": 1896,
+   "fill3": 0.8728902953586498,
+   "fill1": 0.7136075949367089,
+   "ownSol": 18.902681780833966,
+   "mcapFill": 0.7816455696202531,
+   "mcapSol": 34.476798269177884,
+   "dFill": 0.09124472573839662,
+   "solRatio": 0.5482725406591158
+  },
+  "W1>D1 D0|CoinGecko only, listed real-user buys|pool": {
+   "n": 18790,
+   "fill3": 0.9968600319318787,
+   "fill1": 0.9631186801490155,
+   "ownSol": 25.82169418490603,
+   "mcapFill": 0.9994678020223523,
+   "mcapSol": 471.79190042587624,
+   "dFill": -0.002607770090473656,
+   "solRatio": 0.054731109545537664
+  },
+  "W1>D1 D0|CoinGecko only, listed real-user buys|pool: closed form, reference k + fee model": {
+   "n": 18790,
+   "fill3": 0.9968600319318787,
+   "fill1": 0.9631186801490155,
+   "ownSol": 25.82169418490603,
+   "mcapFill": 0.9994678020223523,
+   "mcapSol": 471.79190042587624,
+   "dFill": -0.002607770090473656,
+   "solRatio": 0.054731109545537664
+  },
+  "W1>D1 D20|CoinGecko only, listed real-user buys|pool": {
+   "n": 18717,
+   "fill3": 0.9979163327456323,
+   "fill1": 0.9718972057487846,
+   "ownSol": 24.712773358438724,
+   "mcapFill": 0.9986108884970882,
+   "mcapSol": 464.09066177523283,
+   "dFill": -0.0006945557514558957,
+   "solRatio": 0.05324988282226534
+  },
+  "W1>D1 D20|CoinGecko only, listed real-user buys|pool: closed form, reference k + fee model": {
+   "n": 18717,
+   "fill3": 0.9979163327456323,
+   "fill1": 0.9718972057487846,
+   "ownSol": 24.712773358438724,
+   "mcapFill": 0.9986108884970882,
+   "mcapSol": 464.09066177523283,
+   "dFill": -0.0006945557514558957,
+   "solRatio": 0.05324988282226534
+  },
+  "W2>D1 D0|CoinGecko only, listed real-user buys|pool": {
+   "n": 18790,
+   "fill3": 0.9968600319318787,
+   "fill1": 0.9626397019691325,
+   "ownSol": 28.13434436469074,
+   "mcapFill": 0.9994678020223523,
+   "mcapSol": 471.79190042587624,
+   "dFill": -0.002607770090473656,
+   "solRatio": 0.05963295329846587
+  },
+  "W2>D1 D0|CoinGecko only, listed real-user buys|pool: closed form, reference k + fee model": {
+   "n": 18790,
+   "fill3": 0.9968600319318787,
+   "fill1": 0.9626397019691325,
+   "ownSol": 28.13434436469074,
+   "mcapFill": 0.9994678020223523,
+   "mcapSol": 471.79190042587624,
+   "dFill": -0.002607770090473656,
+   "solRatio": 0.05963295329846587
+  },
+  "W2>D1 D20|CoinGecko only, listed real-user buys|pool": {
+   "n": 18717,
+   "fill3": 0.9979163327456323,
+   "fill1": 0.9717903510177913,
+   "ownSol": 26.3200532357297,
+   "mcapFill": 0.9986108884970882,
+   "mcapSol": 464.09066177523283,
+   "dFill": -0.0006945557514558957,
+   "solRatio": 0.05671317137701201
+  },
+  "W2>D1 D20|CoinGecko only, listed real-user buys|pool: closed form, reference k + fee model": {
+   "n": 18717,
+   "fill3": 0.9979163327456323,
+   "fill1": 0.9717903510177913,
+   "ownSol": 26.3200532357297,
+   "mcapFill": 0.9986108884970882,
+   "mcapSol": 464.09066177523283,
+   "dFill": -0.0006945557514558957,
+   "solRatio": 0.05671317137701201
+  },
+  "W3>D1 D0|CoinGecko only, listed real-user buys|pool": {
+   "n": 18790,
+   "fill3": 0.9955295369877595,
+   "fill1": 0.9623736029803087,
+   "ownSol": 20.707023256804014,
+   "mcapFill": 0.9994678020223523,
+   "mcapSol": 471.79190042587624,
+   "dFill": -0.003938265034592868,
+   "solRatio": 0.04389016267153428
+  },
+  "W3>D1 D0|CoinGecko only, listed real-user buys|pool: closed form, reference k + fee model": {
+   "n": 18790,
+   "fill3": 0.9955295369877595,
+   "fill1": 0.9623736029803087,
+   "ownSol": 20.707023256804014,
+   "mcapFill": 0.9994678020223523,
+   "mcapSol": 471.79190042587624,
+   "dFill": -0.003938265034592868,
+   "solRatio": 0.04389016267153428
+  },
+  "W3>D1 D20|CoinGecko only, listed real-user buys|pool": {
+   "n": 18717,
+   "fill3": 0.9979163327456323,
+   "fill1": 0.9717903510177913,
+   "ownSol": 22.390899140934522,
+   "mcapFill": 0.9986108884970882,
+   "mcapSol": 464.09066177523283,
+   "dFill": -0.0006945557514558957,
+   "solRatio": 0.04824682111741956
+  },
+  "W3>D1 D20|CoinGecko only, listed real-user buys|pool: closed form, reference k + fee model": {
+   "n": 18717,
+   "fill3": 0.9979163327456323,
+   "fill1": 0.9717903510177913,
+   "ownSol": 22.390899140934522,
+   "mcapFill": 0.9986108884970882,
+   "mcapSol": 464.09066177523283,
+   "dFill": -0.0006945557514558957,
+   "solRatio": 0.04824682111741956
+  },
+  "W1>D1 D0|CoinGecko only, listed real-user buys|curve: average-price path (mayhem, no usable pair)": {
+   "n": 79,
+   "fill3": 0.9746835443037974,
+   "fill1": 0.8987341772151899,
+   "ownSol": 1.3939487671709059,
+   "mcapFill": 0.9620253164556962,
+   "mcapSol": 2.747290254855002,
+   "dFill": 0.012658227848101266,
+   "solRatio": 0.5073904239668613
+  },
+  "W1>D1 D20|CoinGecko only, listed real-user buys|curve: average-price path (mayhem, no usable pair)": {
+   "n": 76,
+   "fill3": 0.6842105263157895,
+   "fill1": 0.5789473684210527,
+   "ownSol": 0.7763748284061649,
+   "mcapFill": 0.6052631578947368,
+   "mcapSol": 1.7432947376263497,
+   "dFill": 0.07894736842105263,
+   "solRatio": 0.44534914931439995
+  },
+  "W2>D1 D0|CoinGecko only, listed real-user buys|curve: average-price path (mayhem, no usable pair)": {
+   "n": 79,
+   "fill3": 0.9746835443037974,
+   "fill1": 0.8987341772151899,
+   "ownSol": 1.3939487671709059,
+   "mcapFill": 0.9620253164556962,
+   "mcapSol": 2.747290254855002,
+   "dFill": 0.012658227848101266,
+   "solRatio": 0.5073904239668613
+  },
+  "W2>D1 D20|CoinGecko only, listed real-user buys|curve: average-price path (mayhem, no usable pair)": {
+   "n": 76,
+   "fill3": 0.6842105263157895,
+   "fill1": 0.5789473684210527,
+   "ownSol": 0.7763748284061649,
+   "mcapFill": 0.6052631578947368,
+   "mcapSol": 1.7432947376263497,
+   "dFill": 0.07894736842105263,
+   "solRatio": 0.44534914931439995
+  },
+  "W3>D1 D0|CoinGecko only, listed real-user buys|curve: average-price path (mayhem, no usable pair)": {
+   "n": 79,
+   "fill3": 0.9746835443037974,
+   "fill1": 0.8987341772151899,
+   "ownSol": 1.3939487671709059,
+   "mcapFill": 0.9620253164556962,
+   "mcapSol": 2.747290254855002,
+   "dFill": 0.012658227848101266,
+   "solRatio": 0.5073904239668613
+  },
+  "W3>D1 D20|CoinGecko only, listed real-user buys|curve: average-price path (mayhem, no usable pair)": {
+   "n": 76,
+   "fill3": 0.6842105263157895,
+   "fill1": 0.5789473684210527,
+   "ownSol": 0.7763748284061649,
+   "mcapFill": 0.6052631578947368,
+   "mcapSol": 1.7432947376263497,
+   "dFill": 0.07894736842105263,
+   "solRatio": 0.44534914931439995
+  }
+ },
+ "mode": "no-chain",
+ "windowInfo": {
+  "name": "D1",
+  "metaSource": "window.json",
+  "fromUnix": 1796726760,
+  "toUnix": 1796727539,
+  "from": "2026-12-08T10:46:00.000Z",
+  "to": "2026-12-08T10:58:59.000Z",
+  "slotA": 478963050,
+  "slotB": 478966685,
+  "solUsd": 59.992613109727564,
+  "solUsdFrom": "window.json",
+  "venuesListed": 1307,
+  "venuesWithRows": 1223,
+  "skipped": {
+   "noRows": 84,
+   "notDone": 0,
+   "notSolQuoted": 0
+  },
+  "doneMarkers": 1307
+ },
+ "priors": {
+  "W1": "W1 (Sun 22 Nov 2026 15:24 UTC), slots 472590000-472593599; pump venues only, buys with reserve >= 0.001 SOL; 84 cells with >= 30 moves",
+  "W2": "W2 (Fri 20 Nov 2026 19:00 UTC), slots 471846601-471850200; pump venues only, buys with reserve >= 0.001 SOL; 81 cells with >= 30 moves",
+  "W3": "W3 (Sat 21 Nov 2026 08:00 UTC), slots 472064043-472067642; pump venues only, buys with reserve >= 0.001 SOL; 78 cells with >= 30 moves"
+ },
+ "kmode": "v2",
+ "kSource": {
+  "composition + Pool V": 1524
+ },
+ "leftOut": {
+  "pool: mayhem pool (fee model not valid)": {
+   "venues": 31,
+   "listedRealUserBuys": 380,
+   "chainRealUserAnchors": 0
+  },
+  "pool: quote not WSOL": {
+   "venues": 1,
+   "listedRealUserBuys": 240,
+   "chainRealUserAnchors": 0
+  }
+ },
+ "excluded": [],
+ "orderStats": {
+  "multiSlots": 5757,
+  "full": 4053,
+  "lastOnly": 67,
+  "fallback": 1637,
+  "fallbackWhy": {
+   "no unique last (missing or unmatched rows)": 790,
+   "cycle (no row without successor)": 571,
+   "two candidates for one link": 276
+  },
+  "curve": {
+   "multiSlots": 1073,
+   "full": 1025,
+   "lastOnly": 1,
+   "fallback": 47,
+   "fallbackWhy": {
+    "no unique last (missing or unmatched rows)": 45,
+    "cycle (no row without successor)": 1,
+    "two candidates for one link": 1
+   }
+  },
+  "pool": {
+   "multiSlots": 4684,
+   "full": 3028,
+   "lastOnly": 66,
+   "fallback": 1590,
+   "fallbackWhy": {
+    "no unique last (missing or unmatched rows)": 745,
+    "cycle (no row without successor)": 570,
+    "two candidates for one link": 275
+   }
+  }
+ },
+ "order": true
+}

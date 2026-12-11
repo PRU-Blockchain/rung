@@ -30,8 +30,8 @@ export const STATUS = {
   license: "MIT",
   /** Where to reach the team: Rung's X account (opened Nov 28, 2026). */
   contact: { handle: "@rung_sol", url: "https://x.com/rung_sol" },
-  /** The two people who built Rung, as they write their names (Nov 28, 2026). */
-  team: "Buğra Yavaşcan and Marwa İpek",
+  /** Who builds Rung. */
+  team: "Buğra Yavaşcan",
 } as const;
 
 /** Explorer link for a transaction or an address on the configured cluster. */
