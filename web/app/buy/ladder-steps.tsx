@@ -42,11 +42,23 @@ export function LadderSteps(p: {
   running?: boolean;
   /** The price is past every level or the max slippage: the open level sends nothing while it stays there. */
   held?: boolean;
+  /** A young curve's levels being typed: each percent becomes a small field over its step (lib/custom-levels.ts). */
+  edit?: {
+    texts: readonly string[];
+    errors: readonly (string | null)[];
+    onText: (i: number, v: string) => void;
+    /** Enter or Escape in a field: the editor closes (as "Done"). */
+    onClose?: () => void;
+    disabled: boolean;
+    /** Id of the line that says what is wrong. */
+    describedBy?: string;
+  } | null;
 }) {
   const rungs = p.rungsBps ?? [0, 0, 0];
   const heights = p.mode === "ready" ? stepHeights(rungs) : [0.34, 0.59, 0.84];
+  const edit = p.mode === "ready" ? (p.edit ?? null) : null;
   return (
-    <div className={`lsteps lsteps-${p.mode}${p.states ? " is-live" : ""}`} key={p.drawKey}>
+    <div className={`lsteps lsteps-${p.mode}${p.states ? " is-live" : ""}${edit ? " is-editing" : ""}`} key={p.drawKey}>
       <div className="lsteps-line" aria-hidden="true">
         {p.mode === "ready" && p.capBps !== undefined && (
           <span>
@@ -62,7 +74,28 @@ export function LadderSteps(p: {
           const style = { "--h": heights[i], "--i": i } as CSSProperties;
           return (
             <li key={i} className={look ? `ls ls-${look}` : "ls"} style={style}>
-              <span className="ls-pct">{p.mode === "ready" ? pctText(rungs[i]) : " "}</span>
+              {edit ? (
+                <span className="ls-pct ls-field">
+                  <input
+                    id={`level-${i + 1}`}
+                    className="ls-input num"
+                    inputMode="decimal"
+                    autoComplete="off"
+                    value={edit.texts[i] ?? ""}
+                    onChange={(e) => edit.onText(i, e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === "Escape") edit.onClose?.();
+                    }}
+                    aria-label={B.levels.inputLabel(i + 1)}
+                    aria-invalid={edit.errors[i] !== null}
+                    aria-describedby={edit.errors[i] !== null ? edit.describedBy : undefined}
+                    disabled={edit.disabled}
+                  />
+                  <span aria-hidden="true">%</span>
+                </span>
+              ) : (
+                <span className="ls-pct">{p.mode === "ready" ? pctText(rungs[i]) : " "}</span>
+              )}
               <span className="ls-col" aria-hidden="true">
                 <span className="ls-bar">
                   {state === "filled" && <Check />}

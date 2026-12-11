@@ -5,6 +5,7 @@
 
 import { APP } from "@/lib/app-copy";
 import { type LadderResult, type Live, type Parsed, type ReplayAnswer, capFieldText, receipt, walletGuardsLine } from "@/lib/app-logic";
+import { type LevelTexts, checkLevels, levelTexts, previewLevels, withCustomRungs, youngWhy } from "@/lib/custom-levels";
 import { atLeastTokens } from "@/lib/min-tokens";
 
 import { BuyCard, type BuyCardProps, type LadderState } from "../../buy/buy-card";
@@ -66,6 +67,41 @@ const MAYHEM: LadderResult = {
 } as LadderResult;
 
 const CUSTOM: LadderResult = { ...LADDER, capBps: 2000 };
+
+// A young curve (under 10 minutes): fixed 15 / 40 / 50% levels, which the user may type over (lib/custom-levels.ts).
+const YOUNG_RUNGS: [number, number, number] = [1500, 4000, 5000];
+const YOUNG: LadderResult = {
+  ...LADDER,
+  venue: "curve",
+  kind: "young-curve",
+  rungsBps: YOUNG_RUNGS,
+  capBps: 5000,
+  suggestedCapBps: 5000,
+  perRung: YOUNG_RUNGS.map((b, i) => ({ ...rung((i + 1) as 1 | 2 | 3, b, 3 + 4 * i), rawMeasured: null, source: "fixed level for a young curve" })) as LadderResult["perRung"],
+  data: { ...LADDER.data, tradesUsed: 0, newestTradeAgeSeconds: 6 },
+  age: { seconds: 240, source: "sample" },
+} as LadderResult;
+
+const youngLevels = (texts: LevelTexts | null, open: boolean, capBps = 5000) => {
+  const check = texts ? checkLevels(texts, capBps) : null;
+  return {
+    editable: true,
+    open,
+    custom: texts !== null,
+    texts: texts ?? levelTexts(YOUNG_RUNGS),
+    previewBps: texts ? previewLevels(texts, YOUNG_RUNGS) : null,
+    check,
+    why: youngWhy(240),
+    notice: null,
+    onEdit: noop,
+    onDone: noop,
+    onText: noop,
+    onPreset: noop,
+    onReset: noop,
+  };
+};
+const TYPED: LevelTexts = ["5", "10", "20"];
+const TYPED_RUNGS: [number, number, number] = [500, 1000, 2000];
 
 const ok = (data: LadderResult): LadderState => ({ status: "ok", key: "sample", data, at: AT });
 const parsedOk = (v: number): Parsed<number> => ({ kind: "ok", value: v });
@@ -145,6 +181,28 @@ const STATES: { name: string; props: Partial<BuyCardProps> }[] = [
     name: "Max slippage being edited (above the suggestion)",
     props: { ladder: ok(CUSTOM), cap: { ...base.cap, own: true, fieldText: "20", parsed: parsedOk(2000) }, preview: { capOpen: true } },
   },
+  { name: "Young curve: fixed levels, Edit", props: { ladder: ok(YOUNG), cap: { ...base.cap, fieldText: "50", suggestedBps: 5000 }, levels: youngLevels(null, false) } },
+  { name: "Young curve: levels being typed", props: { ladder: ok(withCustomRungs(YOUNG, TYPED_RUNGS)), cap: { ...base.cap, fieldText: "50", suggestedBps: 5000 }, levels: youngLevels(TYPED, true) } },
+  {
+    name: "Young curve: a level below the one before (Buy off)",
+    props: { ladder: ok(YOUNG), cap: { ...base.cap, fieldText: "50", suggestedBps: 5000 }, levels: youngLevels(["10", "5", "20"], true), canBuy: false, buyNote: APP.buy.levels.fixFirst },
+  },
+  {
+    name: "Young curve: max slippage lowered under a typed level (Buy off)",
+    props: {
+      ladder: ok({ ...YOUNG, capBps: 1500, rungsBps: [1500, 1500, 1500] }),
+      cap: { ...base.cap, own: true, fieldText: "15", parsed: parsedOk(1500), suggestedBps: 5000 },
+      levels: youngLevels(TYPED, false, 1500),
+      canBuy: false,
+      buyNote: APP.buy.levels.fixFirst,
+    },
+  },
+  { name: "Young curve: typed levels, ready to buy", props: { ladder: ok(withCustomRungs(YOUNG, TYPED_RUNGS)), cap: { ...base.cap, fieldText: "50", suggestedBps: 5000 }, levels: youngLevels(TYPED, false) } },
+  {
+    name: "Young curve: trying level 2 of the typed levels",
+    props: { ladder: ok(withCustomRungs(YOUNG, TYPED_RUNGS)), cap: { ...base.cap, fieldText: "50", suggestedBps: 5000 }, levels: youngLevels(TYPED, false), live: { phase: "sending", open: 2 }, liveRungs: TYPED_RUNGS, signedAtLeast: atLeastTokens(SEEN, 5000), canBuy: false },
+  },
+  { name: "Typed levels dropped: the curve passed 10 minutes", props: { levels: { ...youngLevels(null, false), editable: false, notice: APP.buy.levels.droppedMeasured } } },
   { name: "Waiting for the wallet", props: running({ phase: "wallet", open: 0 }) },
   { name: "Trying level 1", props: running({ phase: "sending", open: 1 }) },
   { name: "Trying level 2", props: { ...running({ phase: "sending", open: 2 }), logs: ["14:03:25 level 1: price above the limit, waiting", "14:03:26 set_level(1) sent"] } },
