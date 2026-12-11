@@ -1,6 +1,6 @@
 # Numbers: every figure with its sample and its caveat
 
-The short version is in the [README](../README.md#measured-on-real-trades).
+The short version is in [DEV3PACK.md](DEV3PACK.md#measured-on-real-trades).
 
 ## A. Our own measurement (scripts in this repository)
 

@@ -1,6 +1,6 @@
 # Runs: every order with its transactions
 
-Real transactions of the Rung program on mainnet and on devnet, with their explorer links. The short version is in the [README](../README.md#it-runs-on-mainnet).
+Real transactions of the Rung program on mainnet and on devnet, with their explorer links. The short version is in [DEV3PACK.md](DEV3PACK.md#it-runs-on-mainnet).
 
 ## Command line (devnet unless told otherwise)
 

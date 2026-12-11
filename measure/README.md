@@ -41,6 +41,7 @@ from their fees. The method, every definition and the limits are written up in
 | `data/` | everything downloaded or written (git-ignored) |
 | `results/` | the 22 Nov 2026 outputs, unchanged |
 | `docs/` | the method report of the measurement (translated from the Turkish original) |
+| `coingecko/` | the CoinGecko on-chain API collectors (trade lists, pool discovery, delay); see [`coingecko/README.md`](coingecko/README.md) |
 
 Old name → new name:
 
