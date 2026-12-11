@@ -6,12 +6,16 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
-import type { BuyHandle, ServiceConfig, SignReport } from "@rung/client/web";
+import type { BuyHandle, BuyState, ServiceConfig, SignReport } from "@rung/client/web";
 
 import { getBalance, getJson } from "@/lib/app-api";
 import { APP } from "@/lib/app-copy";
 import {
   IDLE,
+  askCancel,
+  fundsCheck,
+  startLive,
+  walletChangeText,
   type ApiFailure,
   type LadderResult,
   type Live,
@@ -32,13 +36,13 @@ import {
   parseMint,
   parseTip,
   receipt,
-  solText,
   tokensText,
   suggestionKey,
   suggestionOf,
   tipRanges,
 } from "@/lib/app-logic";
 import { readBalance } from "@/lib/balance-read";
+import { RunRecorder, saveRun } from "@/lib/run-log";
 import { DEMO_DURATION_MS, DEMO_STEPS, demoFrameAt } from "@/lib/demo-buy";
 import { DEMO_FIELDS, demoEnded, isDemoPath, typedOverDemo } from "@/lib/demo-play";
 import { atLeastTokens } from "@/lib/min-tokens";
@@ -169,6 +173,8 @@ function BuyForm({ config }: { config: ServiceConfig }) {
   const [paid, setPaid] = useState<Receipt | null>(null);
   const [cancelAsked, setCancelAsked] = useState(false);
   const handleRef = useRef<BuyHandle | null>(null);
+  /** Cancel pressed for this run (also before the buy's handle exists, while the balance is read). */
+  const cancelAskedRef = useRef(false);
 
   // "Try the demo" (lib/try-demo.ts): the visitor's own token and amount, priced live, no wallet, nothing sent. It uses
   // the card's own live state (live, snapshot, logs) as a real buy does; a wallet is never connected while it is on.
@@ -327,11 +333,26 @@ function BuyForm({ config }: { config: ServiceConfig }) {
     setWalletLine(null);
     setPaid(null);
     setCancelAsked(false);
+    cancelAskedRef.current = false;
     const address = wallet.address;
     let seenTokens: bigint | null = L.quote.expectedTokens === null ? null : BigInt(L.quote.expectedTokens);
+    // This run's record in the browser's history (lib/run-log.ts): the wallet's name, never its address.
+    const run = new RunRecorder({ mint: L.mint, amountLamports, rungsBps: L.rungsBps, capBps: L.capBps, network: config.network, wallet: wallet.name, address });
+    const onState = (s: BuyState) => {
+      run.state(s);
+      setLive((prev) => nextLive(prev, s));
+    };
     try {
       // retried (lib/balance-read.ts): one failed read would leave the receipt without its total
       const before = await readBalance(() => getBalance(address));
+      // Too little SOL for the amount, tip and fee: stopped here, before the wallet opens.
+      const funds = fundsCheck({ balance: before, amount: amountLamports, tip: tipLamports });
+      if (funds.kind === "short") {
+        run.end(null, "not-bought", funds.message);
+        setLive(startLive(funds));
+        return;
+      }
+      setLive((prev) => ({ ...startLive(funds), cancelAsked: prev.cancelAsked }));
       const [{ buy, formatEntry }, { PublicKey }] = await Promise.all([import("@rung/client/web"), import("@rung/client")]);
       const handle = buy(
         {
@@ -346,26 +367,24 @@ function BuyForm({ config }: { config: ServiceConfig }) {
           config,
         },
         {
-          onState: (s) => {
-            // A refused wallet transaction is kept in this browser (its message only, no signature), to read what the wallet changed.
-            if (s.state === "not-bought" && s.refused && s.result?.refusedMessageBase64) {
-              try {
-                window.localStorage.setItem("rung-auto:last-refused:v1", JSON.stringify({ at: new Date().toISOString(), reason: s.reason, message: s.result.refusedMessageBase64 }));
-              } catch {
-                // Storage full or unavailable: nothing to keep.
-              }
-            }
-            setLive((prev) => nextLive(prev, s));
+          // A refused wallet transaction's message is kept too (rung-auto:last-refused:v1, by saveRun), to read what the wallet changed.
+          onState,
+          onLog: (e) => {
+            const line = formatEntry(e);
+            run.log(e, line);
+            setLogs((prev) => [...prev, line]);
           },
-          onLog: (e) => setLogs((prev) => [...prev, formatEntry(e)]),
           onWalletChange: (r: SignReport) => setWalletLine(walletChangeText(r)),
           onMarket: (m) => {
             seenTokens = m.seen.expectedTokens;
+            run.market(m.seen);
             setSignedSeen(m.seen.expectedTokens);
           },
         },
       );
       handleRef.current = handle;
+      // A Cancel pressed while the balance was read: the buy stops before the wallet is asked.
+      if (cancelAskedRef.current) handle.cancel();
       const result = await handle.result.catch(() => null);
       handleRef.current = null;
       if (!result) return; // the state is already "not bought" with the reason
@@ -385,13 +404,21 @@ function BuyForm({ config }: { config: ServiceConfig }) {
       );
     } catch (e) {
       handleRef.current = null;
-      setLive((prev) => ({ ...prev, phase: "not-bought", error: true, reason: e instanceof Error ? e.message : String(e) }));
+      onState({ state: "not-bought", reason: e instanceof Error ? e.message : String(e), error: true });
+    } finally {
+      try {
+        saveRun(window.localStorage, run.record);
+      } catch {
+        // No storage in this browser: nothing to keep.
+      }
     }
   };
 
   const cancel = () => {
     handleRef.current?.cancel();
+    cancelAskedRef.current = true;
     setCancelAsked(true);
+    setLive(askCancel);
   };
 
   const startTry = () => {
@@ -592,11 +619,4 @@ function BuyForm({ config }: { config: ServiceConfig }) {
       {...replay}
     />
   );
-}
-
-function walletChangeText(r: SignReport): string {
-  const v = r.verdict;
-  if (!v.accepted) return B.walletChangeRefused(v.reason);
-  if (v.changed) return B.walletChanged(solText(v.priorityFeeLamportsBefore), solText(v.priorityFeeLamportsAfter));
-  return "";
 }

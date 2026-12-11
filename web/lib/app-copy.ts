@@ -195,7 +195,8 @@ export const APP = {
     rung: (n: number) => `Level ${n}`,
     cappedByUser: "held at your max slippage",
     horizon: (slots: number, pctl: string) => `${pctl} percentile of the move within ${slots} slots`,
-    levelOpened: (n: number, pct: string) => `Level ${n} opened: the buy may now fill up to ${pct} above the reference until it fills or expires.`,
+    // "Requested": the raise has left the device; it counts once the network shows it (the relayer can still refuse it).
+    levelOpened: (n: number, pct: string) => `Level ${n} requested: once the network shows it, the buy may fill up to ${pct} above the reference.`,
     kind: {
       "young-curve": "A new bonding curve: fixed levels for young curves, not measured from its trades.",
       measured: "Measured from this token's own recent trades.",
@@ -233,13 +234,30 @@ export const APP = {
       error: "The buy could not start. Nothing was sent.",
       notBought: "Not bought.",
       cancelled: "Cancelled.",
+      // While a buy runs and no buy is sent because of the price (QA, 11 Dec 2026).
+      aboveOpen: (n: number, pct: string) => `The price moved past level ${n} (${pct}). The next level opens as soon as the buy's reference is on chain…`,
+      aboveOpenNoRaise: (n: number, pct: string) =>
+        `The price moved past level ${n} (${pct}). Higher levels cannot open for this buy, so it waits for the price to come back until it expires.`,
+      aboveLevels: (pct: string) => `The price moved past level 3 (${pct}). Nothing is sent while it stays there; the buy waits for it to come back until it expires.`,
+      aboveCap: "The price moved past your max slippage. Nothing is sent while it stays there; the buy waits for it to come back until it expires.",
+      landing: "Your buy is on chain. Waiting for confirmation…",
+      cancelling: "Cancelling…",
+      cancelWallet: "Cancelling. Reject the request in your wallet: the buy will not be sent even if you approve it.",
+      filledAfterCancel: (n: number) => `Bought on level ${n}. It filled before the cancel took effect.`,
+      noContact: "The connection to the Solana network dropped while your buy was out.",
+      walletTxRefused: "Your wallet returned a different transaction, so nothing was sent and nothing was paid.",
+      walletGuard: "Your wallet added its own safety checks to the transaction. Nothing was sent and nothing was paid.",
     },
     steps: { pending: "waiting", open: "open", tried: "tried", filled: "filled", unused: "not used" } as Record<string, string>,
     above: (pct: string) => `${pct} above`,
     below: (pct: string) => `${pct} below`,
     same: "the same price",
     walletChanged: (before: string, after: string) => `Your wallet changed the network fee from ${before} to ${after}.`,
-    walletChangeRefused: (why: string) => `Your wallet changed the transaction in a way the buy does not accept (${why}). Nothing was sent.`,
+    // The technical reason is shown once, in the Reason row (or under Details), not in this line too.
+    walletChangeRefused: "Your wallet changed the transaction in a way the buy does not accept. Nothing was sent.",
+    walletTxRefusedNext: "If you switched accounts in your wallet, reconnect it and press Buy again.",
+    walletGuardNext:
+      "Rung does not accept a changed transaction yet. Try another wallet, for example Phantom, or a token your wallet does not flag.",
     logHeading: "Details",
     logEmpty: "No log lines yet.",
 
@@ -266,6 +284,19 @@ export const APP = {
     notBoughtAllLevels: (pct: string) =>
       `All three levels were tried. The price stayed above level 3 (${pct} above the reference) until the buy expired, so it did not fill. You can buy again at the new price.`,
     notBoughtExpired: "The buy expired before it filled. You can buy again at the current price.",
+    notBoughtCap:
+      "The price stayed past your max slippage until the buy expired, so it did not fill. You can buy again at the new price, or set a higher max slippage.",
+    notBoughtNoRaise: (n: number, pct: string) =>
+      `The price stayed above level ${n} (${pct} above the reference) and the higher levels could not open for this buy, so it did not fill. You can buy again at the current price.`,
+    notBoughtRaise: (n: number) =>
+      `The price moved past level ${n - 1}, and level ${n} was not on chain in time, so the buy did not fill. You can buy again at the current price.`,
+    notBoughtNetwork:"The network's block engine did not accept the buy, so it never reached the chain. Try again in a moment.",
+    notBoughtLowFunds: "Your SOL balance may also be too low: a first buy of a token needs about 0.0021 SOL of account rent on top of the amount and fees.",
+    notEnoughSol: (have: string, need: string) => `Your wallet has ${have}; this buy needs at least ${need} plus network fees. Add SOL or lower the amount.`,
+    landedFailedNext: "You can buy again at the current price.",
+    errorNext: "Try again in a moment. If it keeps failing, reload the page.",
+    noContactPaid:
+      "Your signed buy may still fill until it expires, about 30 seconds after you approved. Check your wallet's activity before you buy again.",
   },
 
   // --- /replay ----------------------------------------------------------------------

@@ -683,13 +683,15 @@ test("a price read that fails in price-slot mode: the pass reads a fresh slot, a
   assert.ok(slotReads.some((c) => c.t < failed.t && c.t > failed.t - 500), "read right after the failed price read");
 });
 
-test("the pause's status read failing: the error surfaces as in a pass (the run rejects)", async () => {
+// Changed 11 Dec 2026 (QA): a failed read is read again (READ_RETRIES) instead of ending a run whose buy is already
+// out; before, the run rejected here and the card said the buy "could not start".
+test("the pause's status read failing: it is read again after a short wait, and the run goes on to its end", async () => {
   let net: FakeNet | undefined;
-  await assert.rejects(
-    measure({ price: () => up(0), acceptFromSlot: 1n << 60n, approvalMs: APPROVAL_MS, probeFails: true }, undefined, (n) => (net = n)),
-    /status node error/,
-  );
+  const m = await measure({ price: () => up(0), acceptFromSlot: 1n << 60n, approvalMs: APPROVAL_MS, probeFails: true }, undefined, (n) => (net = n));
   assert.ok(net!.calls.some((c) => c.probe), "it was the pause's status read");
+  assert.equal(m.result.outcome, "not-bought");
+  assert.match(m.result.reason, /valid_until_slot/);
+  assert.ok(m.result.log.some((e) => /a chain read failed \(getSignatureState\): status node error/.test(e.reason)));
 });
 
 test("a cancel pressed while the pause's status read is in flight goes out right after it", async () => {

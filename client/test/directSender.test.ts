@@ -50,6 +50,8 @@ import {
   runDirectBuy,
   toHex,
   connectionChain,
+  PASS_LAG_WAIT_MS,
+  READ_RETRIES,
   DEFAULT_RELAYED_RESEND_SLOTS,
   JITO_DONT_FRONT,
   u16,
@@ -67,407 +69,38 @@ import {
 } from "../src/index";
 import { CLIENT_DIR } from "./helpers";
 
-// --- the market -------------------------------------------------------------------------------
-
-const SEEN_Q = 30_000_000_000n;
-const SEEN_B = 1_073_000_000_000_000n;
-const AMOUNT = 100_000_000n;
-const SEEN = { virtualQuoteReserves: SEEN_Q, virtualTokenReserves: SEEN_B };
-/** What the user's quote showed: the fee-free quote less about 1% of venue fees. */
-const EXPECTED = (rawQuote(AMOUNT, SEEN) * 99n) / 100n;
-const RUNGS: [number, number, number] = [100, 300, 600];
-
-type Res = { quoteReserve: bigint; baseReserve: bigint };
-/** Reserves `bps` above the seen price (more SOL in the curve: fewer tokens for the same SOL). */
-const up = (bps: number): Res => ({ quoteReserve: (SEEN_Q * BigInt(10_000 + bps)) / 10_000n, baseReserve: SEEN_B });
-/** What the venue returns now: the seen quote scaled with the fee-free quote (the fake venue). */
-const venueTokens = (r: Res) =>
-  (EXPECTED * rawQuote(AMOUNT, { virtualQuoteReserves: r.quoteReserve, virtualTokenReserves: r.baseReserve })) / rawQuote(AMOUNT, SEEN);
-
-/**
- * Seen price until the record exists, then `bps` up from its slot on. The record itself is
- * written at the seen price (it reads the price before it exists).
- */
-const afterRecord = (bps: number) => (s: bigint, w: { record: { slot: bigint } | null }) => (w.record && s >= w.record.slot ? up(bps) : up(0));
-/** `pre` bps above the seen price, then `bps` further up. */
-const upFrom = (pre: number, bps: number): Res => ({ quoteReserve: (SEEN_Q * BigInt(10_000 + pre) * BigInt(10_000 + bps)) / 100_000_000n, baseReserve: SEEN_B });
-/**
- * `pre` bps up until the record exists (the record is written at that price), then `bps`
- * further up from the record's slot on. With `pre` outside rung 0 nothing is bought against
- * the seen price before the record: the buy loop runs from the first slot, record or not.
- */
-const afterRecordFrom = (pre: number, bps: number) => (s: bigint, w: { record: { slot: bigint } | null }) =>
-  w.record && s >= w.record.slot ? upFrom(pre, bps) : up(pre);
-
-const USER = Keypair.generate();
-const RELAYER = Keypair.generate();
-const MINT = Keypair.generate().publicKey;
-const BUYBACK = Keypair.generate().publicKey;
-const TIP_ACCOUNT = Keypair.generate().publicKey;
-const BLOCKHASH = new PublicKey(new Uint8Array(32).fill(7)).toBase58();
-const START = 1_000n;
-
-const isIx = (i: TransactionInstruction, disc: readonly number[]) =>
-  i.programId.equals(RUNG_PROGRAM_ID) && toHex(i.data.subarray(0, 8)) === toHex(Uint8Array.from(disc));
-const buyIxOf = (tx: Transaction) => tx.instructions.find((i) => isIx(i, DIRECT_IX.buyDirect));
-const sigOf = (tx: Transaction) => base58Encode(Uint8Array.from(tx.signature ?? new Uint8Array(64)));
-
-function decodeArgs(ix: TransactionInstruction): DirectBuyArgs {
-  const r = new Reader(ix.data, 8);
-  return {
-    venue: VENUES[r.u8()],
-    amount: r.u64(),
-    expectedTokensSeen: r.u64(),
-    seenQuoteReserve: r.u64(),
-    seenBaseReserve: r.u64(),
-    capBps: r.u16(),
-    rungsBps: [r.u16(), r.u16(), r.u16()],
-    signSlot: r.u64(),
-    validUntilSlot: r.u64(),
-    refKey: r.pubkey(),
-    feeBps: r.u16(),
-  };
-}
-
-function fillLogs(a: DirectBuyArgs, tokens: bigint, rungIndex: number, minOut: bigint, referenceSlot: bigint, slot: bigint): string[] {
-  const data = concat(
-    Uint8Array.from(RUNG_EVENT.DirectFilled),
-    USER.publicKey.toBytes(),
-    MINT.toBytes(),
-    u8(VENUES.indexOf(a.venue)),
-    u64(a.amount),
-    u64(tokens),
-    u64(a.amount),
-    u8(rungIndex),
-    u16(a.rungsBps[rungIndex]),
-    u64(minOut),
-    u64(referenceSlot),
-    u64(a.expectedTokensSeen),
-    u16(a.capBps),
-    u64(0n),
-    u64(slot),
-  );
-  const id = RUNG_PROGRAM_ID.toBase58();
-  return [`Program ${id} invoke [1]`, `Program data: ${base64Encode(data)}`, `Program ${id} success`];
-}
-
-// --- the fake world ---------------------------------------------------------------------------
-
-interface WorldOpts {
-  price?: (slot: bigint, w: World) => Res;
-  relayer?: "ok" | "down" | "hang" | "down-first" | "withholds-later";
-  /** Slots from sending a record until it is written (and confirmed). */
-  recordDelay?: number;
-  /** "never": submissions are accepted and never land. */
-  land?: "program" | "never";
-  /** The first N buy submissions do not land. */
-  dropFirst?: number;
-  /** Slots from landing until the status is visible. */
-  fillVisibleDelay?: number;
-  heightPerSlot?: bigint;
-  blockhashAhead?: bigint;
-  /** Slots from sending set_level(255) until it is written. */
-  cancelDelay?: number;
-  /** Slots from sending a relayed set_level(1 or 2) until it is written. Default 1. */
-  levelDelay?: number;
-  /**
-   * false: the transport is not atomic for a pair (Jito: a buy carrying jitodontfront must be
-   * at index 0), and the fake fails the test if it is ever handed one. Default true.
-   */
-  pair?: boolean;
-  /** The chain reports a status of any commitment from the landing slot on (`getSignatureSeen`). */
-  anyStatus?: boolean;
-  /** A submission of a buy that already landed is refused (as a block engine refuses a duplicate). */
-  refuseLanded?: boolean;
-  /** The first N buy submissions are refused by the transport (and do not land). */
-  refuseFirst?: number;
-  onSlot?: (slot: bigint, w: World) => void;
-  /**
-   * The chain offers the one-read methods (`getSignatureState`, `getConfirmedHeight`) and the
-   * price carries the slot it was read at, as `connectionChain` does.
-   */
-  oneRead?: boolean;
-  /** With `oneRead`: confirmed lags the newest slot by this many slots (default 0). */
-  confirmedLag?: bigint;
-}
-
-type FakeRecord = ReferenceRecord & { refKey: string };
-
-class World {
-  slot = START;
-  height = 500n;
-  lastValid?: bigint;
-  record: FakeRecord | null = null;
-  pending: { at: bigint; apply: () => void }[] = [];
-  buySubmissions: { slot: bigint; txs: Transaction[] }[] = [];
-  relayed: { slot: bigint; tx: Transaction; private?: boolean }[] = [];
-  landed = new Map<string, { slot: bigint; visibleAt: bigint; logs: string[] }>();
-  buySignatures = new Set<string>();
-  signCalls = 0;
-  relayerCalls = 0;
-  /** Every transaction the relayer was asked to co-sign (as handed over, ref_key-signed). */
-  cosigned: Transaction[] = [];
-  dropped = 0;
-  refused = 0;
-  cancel = { aborted: false };
-  /** Chain reads by method, with the slot each was made in. */
-  reads: { method: string; slot: bigint }[] = [];
-  constructor(public o: WorldOpts = {}) {}
-
-  readSlots(method: string) {
-    return this.reads.filter((r) => r.method === method).map((r) => r.slot);
-  }
-
-  priceAt(slot: bigint): Res {
-    return (this.o.price ?? (() => up(0)))(slot, this);
-  }
-
-  step() {
-    this.slot += 1n;
-    this.height += this.o.heightPerSlot ?? 1n;
-    if (this.slot > START + 2_000n) throw new Error("the sender never stopped");
-    const due = this.pending.filter((p) => p.at <= this.slot);
-    this.pending = this.pending.filter((p) => p.at > this.slot);
-    due.forEach((p) => p.apply());
-    this.o.onSlot?.(this.slot, this);
-  }
-
-  chain(): Chain {
-    const seen = this.o.anyStatus
-      ? {
-          getSignatureSeen: async (signature: string) => {
-            this.reads.push({ method: "getSignatureSeen", slot: this.slot });
-            const l = this.landed.get(signature);
-            return l !== undefined && l.slot <= this.slot;
-          },
-        }
-      : {};
-    const read = (method: string) => this.reads.push({ method, slot: this.slot });
-    const lag = this.o.confirmedLag ?? 0n;
-    const oneRead = this.o.oneRead
-      ? {
-          getSignatureState: async (signature: string) => {
-            read("getSignatureState");
-            const l = this.landed.get(signature);
-            const landed = l && l.visibleAt <= this.slot ? { slot: l.slot, err: null } : null;
-            const seen = landed !== null || (this.o.anyStatus === true && l !== undefined && l.slot <= this.slot);
-            return { landed, seen };
-          },
-          getConfirmedHeight: async () => {
-            read("getConfirmedHeight");
-            return { slot: this.slot - lag, height: this.height - lag * (this.o.heightPerSlot ?? 1n) };
-          },
-        }
-      : {};
-    return {
-      ...seen,
-      ...oneRead,
-      getSlot: async () => (read("getSlot"), this.slot),
-      getBlockHeight: async () => (read("getBlockHeight"), this.height),
-      getLatestBlockhash: async () => {
-        const lastValidBlockHeight = this.height + (this.o.blockhashAhead ?? 150n);
-        this.lastValid ??= lastValidBlockHeight;
-        return { blockhash: BLOCKHASH, lastValidBlockHeight };
-      },
-      waitForSlotAfter: async (s: bigint) => {
-        // A slot takes real time: whatever is in flight (a relayer answer) gets to run first.
-        await new Promise((resolve) => setImmediate(resolve));
-        while (this.slot <= s) this.step();
-        return this.slot;
-      },
-      readReserves: async () => (read("readReserves"), this.o.oneRead ? { ...this.priceAt(this.slot), slot: this.slot } : this.priceAt(this.slot)),
-      readReference: async (refKey: PublicKey) => (read("readReference"), this.record && this.record.refKey === refKey.toBase58() ? { ...this.record } : null),
-      getSignatureStatus: async (signature: string) => {
-        read("getSignatureStatus");
-        const l = this.landed.get(signature);
-        return l && l.visibleAt <= this.slot ? { slot: l.slot, err: null } : null;
-      },
-      getTransactionLogs: async (signature: string) => this.landed.get(signature)?.logs ?? null,
-    };
-  }
-
-  /** `buy_direct` at the current slot, as the program decides it. */
-  private runBuy(buy: Transaction, level: number | undefined): boolean {
-    const ix = buyIxOf(buy);
-    if (!ix) throw new Error("no buy_direct in the buy transaction");
-    const a = decodeArgs(ix);
-    if (this.slot > a.validUntilSlot || this.slot < a.signSlot) return false;
-    if (this.lastValid !== undefined && this.height > this.lastValid) return false;
-    const rec = this.record;
-    const lvl = level ?? rec?.level;
-    if (rec && lvl === LEVEL_CANCELLED) return false;
-    const usable = rec !== null && lvl !== undefined && lvl <= 2 && rec.slot >= a.signSlot && rec.slot < this.slot && rec.mint.equals(MINT);
-    const ref = usable ? { quoteReserve: rec.quoteReserve, baseReserve: rec.baseReserve } : { quoteReserve: a.seenQuoteReserve, baseReserve: a.seenBaseReserve };
-    const rung = usable ? (lvl as number) : 0;
-    const minOut = directMinTokensOut(a, ref, rung);
-    const tokens = venueTokens(this.priceAt(this.slot));
-    if (tokens < minOut) return false;
-    if (level !== undefined && rec) rec.level = level;
-    const logs = fillLogs(a, tokens, rung, minOut, usable ? rec.slot : 0n, this.slot);
-    this.landed.set(sigOf(buy), { slot: this.slot, visibleAt: this.slot + BigInt(this.o.fillVisibleDelay ?? 0), logs });
-    return true;
-  }
-
-  transport(): Transport {
-    const pair = this.o.pair ?? true;
-    return {
-      name: "fake",
-      atomicPair: pair,
-      submitBuy: async (txs: Transaction[]) => {
-        if (!pair) assert.equal(txs.length, 1, "a transport that is not atomic for a pair is never handed one");
-        this.buySubmissions.push({ slot: this.slot, txs });
-        const buy = txs[txs.length - 1];
-        assert.ok(buy.verifySignatures(true), "the buy is fully signed");
-        this.buySignatures.add(sigOf(buy));
-        if (this.landed.has(sigOf(buy))) return this.o.refuseLanded ? { accepted: false, detail: "bundle already processed" } : { accepted: true };
-        if (this.refused < (this.o.refuseFirst ?? 0)) {
-          this.refused++;
-          return { accepted: false, detail: "HTTP 429" };
-        }
-        if (this.o.land === "never") return { accepted: true };
-        if (this.dropped < (this.o.dropFirst ?? 0)) {
-          this.dropped++;
-          return { accepted: true };
-        }
-        let level: number | undefined;
-        if (txs.length === 2) {
-          const setLevel = txs[0].instructions[0];
-          assert.ok(isIx(setLevel, DIRECT_IX.setLevel));
-          assert.ok(txs[0].verifySignatures(true), "set_level carries ref_key and relayer signatures");
-          level = setLevel.data[8];
-          if (!this.record || level <= this.record.level) return { accepted: true };
-        }
-        this.runBuy(buy, level);
-        return { accepted: true };
-      },
-      submitRelayed: async (tx: Transaction, opts?: { private?: boolean }) => {
-        this.relayed.push({ slot: this.slot, tx, private: opts?.private === true });
-        assert.ok(tx.verifySignatures(true), "relayed transactions are fully signed");
-        const ix = tx.instructions[0];
-        const refKey = ix.keys[0].pubkey.toBase58();
-        if (isIx(ix, DIRECT_IX.recordReference)) {
-          const initialLevel = ix.data[9];
-          const at = this.slot + BigInt(this.o.recordDelay ?? 1);
-          this.pending.push({
-            at,
-            apply: () => {
-              if (this.record) return; // init fails: one record per ref_key
-              const p = this.priceAt(at);
-              this.record = {
-                refKey,
-                mint: MINT,
-                venue: "Curve",
-                quoteReserve: p.quoteReserve,
-                baseReserve: p.baseReserve,
-                slot: at,
-                level: initialLevel,
-                levelSlot: at,
-                payer: RELAYER.publicKey,
-                bump: 255,
-              };
-            },
-          });
-        } else if (isIx(ix, DIRECT_IX.setLevel)) {
-          const level = ix.data[8];
-          this.pending.push({
-            at: this.slot + BigInt(level === LEVEL_CANCELLED ? (this.o.cancelDelay ?? 1) : (this.o.levelDelay ?? 1)),
-            apply: () => {
-              if (this.record && level > this.record.level) this.record.level = level;
-            },
-          });
-        } else throw new Error("unexpected relayed transaction");
-        return { accepted: true };
-      },
-    };
-  }
-
-  relayer(): Relayer {
-    const inner = keypairRelayer(RELAYER);
-    return {
-      publicKey: RELAYER.publicKey,
-      cosign: async (tx: Transaction) => {
-        this.relayerCalls++;
-        this.cosigned.push(Transaction.from(tx.serialize({ requireAllSignatures: false, verifySignatures: false })));
-        const mode = this.o.relayer ?? "ok";
-        if (mode === "down" || (mode === "down-first" && this.relayerCalls === 1)) throw new Error("relayer down");
-        if (mode === "withholds-later" && this.relayerCalls > 1) throw new Error("relayer withholds");
-        if (mode === "hang") return new Promise<Transaction>(() => undefined);
-        return inner.cosign(tx);
-      },
-    };
-  }
-
-  /**
-   * "reprice": the wallet sets its own compute unit price (100,000 micro-lamports: Solflare's
-   * 0.000025 SOL network fee) and signs its own version; "overprice": the same at 1,000,000
-   * (200,000 lamports of priority fee). `approvalSlots`: slots that pass while the user approves.
-   */
-  signer(kind: "honest" | "alter" | "unsigned" | "reprice" | "overprice" = "honest", approvalSlots = 0, onReturn?: (tx: Transaction) => void): Signer {
-    return {
-      publicKey: USER.publicKey,
-      signTransaction: async (tx: Transaction) => {
-        this.signCalls++;
-        for (let i = 0; i < approvalSlots; i++) this.step();
-        if (kind === "reprice" || kind === "overprice") {
-          const price = kind === "reprice" ? 100_000n : 1_000_000n;
-          const other = new Transaction({ feePayer: USER.publicKey, recentBlockhash: tx.recentBlockhash }).add(
-            computeUnitLimitIx(200_000),
-            computeUnitPriceIx(price),
-            ...tx.instructions.filter((i) => !i.programId.equals(COMPUTE_BUDGET_PROGRAM_ID)),
-          );
-          other.sign(USER);
-          const out = Transaction.from(other.serialize());
-          onReturn?.(out);
-          return out;
-        }
-        if (kind === "alter") {
-          const other = new Transaction({ feePayer: USER.publicKey, recentBlockhash: tx.recentBlockhash }).add(
-            ...tx.instructions,
-            SystemProgram.transfer({ fromPubkey: USER.publicKey, toPubkey: Keypair.generate().publicKey, lamports: 1 }),
-          );
-          other.sign(USER);
-          return other;
-        }
-        if (kind === "unsigned") return tx;
-        tx.partialSign(USER);
-        return tx;
-      },
-    };
-  }
-
-  buyOnlySubmissions() {
-    return this.buySubmissions.filter((s) => s.txs.length === 1);
-  }
-  bundles() {
-    return this.buySubmissions.filter((s) => s.txs.length === 2);
-  }
-}
-
-function params(w: World, over: Partial<DirectRunParams> = {}): DirectRunParams {
-  return {
-    user: w.signer(),
-    relayer: w.relayer(),
-    chain: w.chain(),
-    transport: w.transport(),
-    mint: MINT,
-    tokenProgram: TOKEN_PROGRAM_ID,
-    venue: "Curve",
-    buybackRecipient: BUYBACK,
-    tokenAccountRent: 2_039_280n,
-    amount: AMOUNT,
-    seen: { expectedTokens: EXPECTED, quoteReserve: SEEN_Q, baseReserve: SEEN_B },
-    ladder: { rungsBps: RUNGS, capBps: 5_000 },
-    lifetimeSlots: 40n,
-    cancel: w.cancel,
-    // The pause between passes (oneRead worlds only) takes no real time: the world's slots move only in waitForSlotAfter.
-    clock: { now: () => 0, sleep: () => new Promise<void>((r) => setImmediate(r)) },
-    ...over,
-  };
-}
-
-const actions = (r: DirectRunResult, action: string) => r.log.filter((e) => e.action === action);
-const setLevelsSent = (w: World) =>
-  [...w.relayed.map((x) => x.tx), ...w.bundles().map((b) => b.txs[0])].filter((tx) => isIx(tx.instructions[0], DIRECT_IX.setLevel));
+import {
+  SEEN_Q,
+  SEEN_B,
+  AMOUNT,
+  SEEN,
+  EXPECTED,
+  RUNGS,
+  type Res,
+  up,
+  venueTokens,
+  afterRecord,
+  upFrom,
+  afterRecordFrom,
+  USER,
+  RELAYER,
+  MINT,
+  BUYBACK,
+  TIP_ACCOUNT,
+  BLOCKHASH,
+  START,
+  isIx,
+  buyIxOf,
+  sigOf,
+  decodeArgs,
+  fillLogs,
+  type WorldOpts,
+  type FakeRecord,
+  World,
+  params,
+  actions,
+  setLevelsSent,
+} from "./fake-world";
 
 // --- the pure parts ---------------------------------------------------------------------------
 
@@ -1176,11 +809,20 @@ test("a refused wallet transaction: the log and the reason say which rule failed
     ["alter", new RegExp(SystemProgram.programId.toBase58())],
     ["unsigned", /signature does not verify/],
     ["overprice", /200000 lamports.*above the cap of 100000/],
+    // Solflare's guard (seen on mainnet, 11 Dec 2026): two Lighthouse instructions appended; still refused.
+    ["lighthouse", new RegExp(`3 instructions besides ComputeBudget where 1 were built.*${LIGHTHOUSE.toBase58()}`)],
   ];
   for (const [kind, why] of cases) {
     const w = new World({ price: () => up(50) });
-    const r = await runDirectBuy(params(w, { user: w.signer(kind) }));
+    let returned: Transaction | undefined;
+    const r = await runDirectBuy(params(w, { user: w.signer(kind, 0, (tx) => (returned = tx)) }));
     assert.equal(r.outcome, "refused", kind);
+    // The refused message is kept (base64, no signature) to read what the wallet changed.
+    const kept = base64Decode(r.refusedMessageBase64 ?? "");
+    assert.ok(kept.length > 0, kind);
+    // "unsigned" returns the built object itself (no callback); the others hand over what they return.
+    if (returned) assert.deepEqual(kept, Uint8Array.from(returned.serializeMessage()), kind);
+    else assert.equal(Message.from(kept).recentBlockhash, BLOCKHASH, kind);
     assert.match(r.reason, why, kind);
     assert.match(actions(r, "refused")[0].reason, why, kind);
     assert.doesNotMatch(r.reason, /differs from the one built; nothing was sent$/);
@@ -1873,4 +1515,28 @@ test("connectionChain: one getSignatureStatuses answers landed and seen; getEpoc
   assert.deepEqual(await c.getConfirmedHeight!(), { slot: 900n, height: 800n });
   assert.equal(epochCommitment, "confirmed", "the block height stays at confirmed");
   assert.deepEqual(await c.readReserves(MINT, "Curve"), { quoteReserve: SEEN_Q, baseReserve: SEEN_B, slot: 901n });
+});
+
+// --- QA, 11 Dec 2026: a chain read that fails once must not end a buy that is already out ---------
+
+test("a status or record read that fails (HTTP 500) is read again after a short wait: the run goes on and fills", async () => {
+  for (const method of ["getSignatureState", "readReference", "getConfirmedHeight"]) {
+    const w = new World({ oneRead: true, anyStatus: true, dropFirst: 3, readFails: (m, _s, n) => (m === method && n === (method === "getConfirmedHeight" ? 1 : 2) ? new Error("HTTP 500 Internal Server Error") : null) });
+    const r = await runDirectBuy(params(w));
+    assert.equal(r.outcome, "filled", method);
+    assert.ok(r.log.some((e) => e.action === "wait" && /a chain read failed \(\w+\): HTTP 500/.test(e.reason)), method);
+  }
+  // Without the one-read methods: getSignatureStatus and getSlot.
+  for (const method of ["getSignatureStatus", "getSlot"]) {
+    const w = new World({ dropFirst: 3, readFails: (m, _s, n) => (m === method && n === 3 ? new Error("fetch failed") : null) });
+    const r = await runDirectBuy(params(w));
+    assert.equal(r.outcome, "filled", method);
+  }
+});
+
+test(`a read that keeps failing ends the run with that error after ${READ_RETRIES} more tries, spaced ${PASS_LAG_WAIT_MS} ms`, async () => {
+  const sleeps: number[] = [];
+  const w = new World({ oneRead: true, anyStatus: true, land: "never", readFails: (m, s) => (m === "getSignatureState" && s >= START + 3n ? new Error("HTTP 502") : null) });
+  await assert.rejects(runDirectBuy(params(w, { minPassIntervalMs: 0, clock: { now: () => 0, sleep: async (ms) => void sleeps.push(ms) } })), /HTTP 502/);
+  assert.equal(sleeps.filter((ms) => ms === PASS_LAG_WAIT_MS).length, READ_RETRIES);
 });

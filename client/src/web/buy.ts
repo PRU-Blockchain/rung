@@ -17,6 +17,7 @@ import {
   type DirectLogEntry,
   type DirectRunParams,
   type DirectRunResult,
+  type PassClock,
   type Relayer,
   type Transport,
   connectionChain,
@@ -127,6 +128,9 @@ export interface RunHooks {
   onSigned?: (r: SignReport) => void;
   /** Right before the wallet is asked. */
   onAsk?: () => void;
+  /** Tests only: the clock of the pause between passes, and its length (). */
+  clock?: PassClock;
+  minPassIntervalMs?: number;
 }
 
 /**
@@ -161,6 +165,8 @@ export function buyWithMarket(o: MarketRun & RunHooks & { relayer: Relayer; tran
     cancel: o.cancel,
     onRefKey: o.onRefKey,
     onLog: o.onLog,
+    clock: o.clock,
+    minPassIntervalMs: o.minPassIntervalMs,
   };
   return runDirectBuy(params);
 }
@@ -202,11 +208,36 @@ export type BuyState =
   | { state: "sending" }
   /** A higher level's set_level left the device (it is treated as open from then on). */
   | { state: "level-opened"; level: number }
+  /**
+   * What the running buy does now, from the sender's log (sent on a change only): `trying` the buy
+   * is being submitted; `above-open` the price is past the open level (no buy is sent while it
+   * stays there); `above-levels` past level 3; `above-cap` past the max slippage; `landing` the
+   * chain shows the buy, not yet confirmed.
+   */
+  | { state: "progress"; now: BuyProgress }
+  /** No level can be raised for this buy: the reference record was not written in time. */
+  | { state: "no-raise" }
   | { state: "filled"; result: DirectRunResult }
   /** Expired without a landing, the buy landed and failed, the wallet refused (`refused`), or the run could not start (`error`). */
   | { state: "not-bought"; reason: string; refused?: boolean; error?: boolean; result?: DirectRunResult }
   /** The chain shows the cancel (level 255), or `cancel()` came before the wallet was asked. */
   | { state: "cancelled"; reason: string; result?: DirectRunResult };
+
+/** Log actions that do not mean the buy is out. */
+const NOT_SENT = new Set<DirectLogEntry["action"]>(["signed", "wallet-changed", "refused", "not-bought", "cancel-requested", "cancel-sent", "cancelled"]);
+
+export type BuyProgress ="trying" | "above-open" | "above-levels" | "above-cap" | "landing";
+
+/** The progress a log entry tells, or null when it tells none. */
+export function progressOf(e: Pick<DirectLogEntry, "action" | "reason">): BuyProgress | null {
+  if (e.action === "submit-buy" || e.action === "submit-bundle") return "trying";
+  if (e.action !== "wait") return null;
+  if (e.reason === "beyond-open-level") return "above-open";
+  if (e.reason === "beyond-rung-2") return "above-levels";
+  if (e.reason === "beyond-cap") return "above-cap";
+  if (e.reason.startsWith("the buy already has a status on chain")) return "landing";
+  return null;
+}
 
 export interface BuyParams {
   /** The site's origin: the backend answers under `${baseUrl}/api/...`. */
@@ -235,6 +266,8 @@ export interface BuyParams {
   transport?: Transport;
   market?: Market;
   tokenAccountRent?: bigint;
+  clock?: PassClock;
+  minPassIntervalMs?: number;
 }
 
 export interface BuyCallbacks {
@@ -297,6 +330,7 @@ export function buy(params: BuyParams, callbacks: BuyCallbacks = {}): BuyHandle 
     const transport = params.transport ?? (config.network === "mainnet" ? mainnetTransport(base, fetchFn) : devnetTransport(connection));
     let sending = false;
     let released = 0;
+    let now: BuyProgress | null = null;
     return buyWithMarket({
       provider: params.wallet.provider,
       publicKey: params.wallet.publicKey,
@@ -311,19 +345,29 @@ export function buy(params: BuyParams, callbacks: BuyCallbacks = {}): BuyHandle 
       relayedTip,
       cancel,
       onRefKey: callbacks.onRefKey,
+      clock: params.clock,
+      minPassIntervalMs: params.minPassIntervalMs,
       onAsk: () => state({ state: "waiting-for-wallet" }),
       onSigned: (r) => {
         if (!r.unchanged) callbacks.onWalletChange?.(r);
       },
       onLog: (e) => {
         callbacks.onLog?.(e);
-        if (!sending && (e.action === "signed" || e.action === "wallet-changed")) {
+        // "sending" once the loop runs: not on the signature alone (a wallet that returned too late, or a cancel
+        // pressed while the wallet was open, ends with nothing sent).
+        if (!sending && !NOT_SENT.has(e.action)) {
           sending = true;
           state({ state: "sending" });
         }
         if (e.released > released) {
           for (let level = released + 1; level <= e.released; level++) state({ state: "level-opened", level });
           released = e.released;
+        }
+        if (e.action === "no-record") state({ state: "no-raise" });
+        const p = progressOf(e);
+        if (p && p !== now) {
+          now = p;
+          state({ state: "progress", now: p });
         }
       },
     });

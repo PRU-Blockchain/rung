@@ -831,9 +831,50 @@ export function base58Encode(bytes: Uint8Array): string {
 
 const describeErr = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/**
+ * Tries more of a chain read that failed (an RPC answering 500 or 502, a dropped connection), each after
+ * `PASS_LAG_WAIT_MS`: about 3.5 s in all. A signed buy is out from the first pass on, so one failed read must not end the
+ * run (the user would be told it stopped while the buy can still land). Past them the error ends the run as before.
+ */
+export const READ_RETRIES = 16;
+
+/**
+ * The chain with its reads tried again (`READ_RETRIES`). The price read is not wrapped: a pass already goes on without
+ * it ("price could not be read").
+ */
+function steadyChain(chain: Chain, clock: PassClock, onFail: (method: string, error: unknown, attempt: number) => void): Chain {
+  const steady =
+    <A extends unknown[], T>(method: string, read: (...a: A) => Promise<T>) =>
+    async (...a: A): Promise<T> => {
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await read(...a);
+        } catch (e) {
+          if (attempt > READ_RETRIES) throw e;
+          onFail(method, e, attempt);
+          await clock.sleep(PASS_LAG_WAIT_MS);
+        }
+      }
+    };
+  const c = chain;
+  return {
+    getSlot: steady("getSlot", () => c.getSlot()),
+    getBlockHeight: steady("getBlockHeight", () => c.getBlockHeight()),
+    getLatestBlockhash: steady("getLatestBlockhash", () => c.getLatestBlockhash()),
+    waitForSlotAfter: steady("waitForSlotAfter", (s: bigint) => c.waitForSlotAfter(s)),
+    readReserves: (mint, venue) => c.readReserves(mint, venue),
+    readReference: steady("readReference", (k: PublicKey) => c.readReference(k)),
+    getSignatureStatus: steady("getSignatureStatus", (s: string) => c.getSignatureStatus(s)),
+    getTransactionLogs: steady("getTransactionLogs", (s: string) => c.getTransactionLogs(s)),
+    ...(c.getSignatureSeen ? { getSignatureSeen: steady("getSignatureSeen", (s: string) => c.getSignatureSeen!(s)) } : {}),
+    ...(c.getSignatureState ? { getSignatureState: steady("getSignatureState", (s: string) => c.getSignatureState!(s)) } : {}),
+    ...(c.getConfirmedHeight ? { getConfirmedHeight: steady("getConfirmedHeight", () => c.getConfirmedHeight!()) } : {}),
+  };
+}
+
 /** Runs one direct buy from signing to a fill, expiry or a confirmed cancel. See the module notes. */
 export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult> {
-  const { chain, transport, relayer } = p;
+  const { transport, relayer } = p;
   const log: DirectLogEntry[] = [];
   let released = 0;
   const note = (e: Omit<DirectLogEntry, "released">) => {
@@ -841,6 +882,12 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     log.push(full);
     p.onLog?.(full);
   };
+  const clock: PassClock = p.clock ?? { now: () => Date.now(), sleep };
+  /** The newest slot known, for the log line of a failed read. */
+  let logSlot = 0n;
+  const chain = steadyChain(p.chain, clock, (method, e, attempt) =>
+    note({ slot: logSlot, action: "wait", reason: `a chain read failed (${method}): ${describeErr(e)}; reading again (${attempt} of ${READ_RETRIES})` }),
+  );
 
   // (a) the one-time key, to the caller before anything else.
   const refKey = p.refKey ?? Keypair.generate();
@@ -848,6 +895,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
 
   // (b) the buy.
   const signSlot = await chain.getSlot();
+  logSlot = signSlot;
   /** The confirmed block height and its slot, as last read (chains with `getConfirmedHeight`). */
   let heightRead = chain.getConfirmedHeight ? await chain.getConfirmedHeight() : undefined;
   const blockHeight = heightRead ? heightRead.height : await chain.getBlockHeight();
@@ -942,6 +990,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
   }
   const returnedSlot = await chain.getSlot();
   result.walletReturnedSlot = returnedSlot;
+  logSlot = returnedSlot;
   const verdict = checkWalletSignedBuy({
     builtMessage: message,
     returned: signed,
@@ -1187,7 +1236,6 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     return entry;
   };
   const passInterval = Math.max(0, p.minPassIntervalMs ?? DEFAULT_MIN_PASS_INTERVAL_MS);
-  const clock: PassClock = p.clock ?? { now: () => Date.now(), sleep };
   /** When this pass's buy submission was accepted (`clock` ms), for the pause's one status read. */
   let submittedAt: number | undefined;
   /**
@@ -1293,6 +1341,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
   for (;;) {
     passStart = clock.now();
     submittedAt = undefined;
+    logSlot = slot;
     if (p.cancel?.aborted) {
       const st = await signatureState();
       if (st.landed) return landed(st.landed, slot);

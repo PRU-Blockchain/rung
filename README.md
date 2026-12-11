@@ -221,9 +221,9 @@ RUNG_RELAYER_EPHEMERAL=1          # a throwaway relayer: ladders and replays wor
 
 ```bash
 cargo build-sbf --arch v3 --tools-version v1.58 && cargo +stable test -p rung   # 310 Rust tests of the program (LiteSVM), 7 of them attack tests
-(cd client && npm ci && npm test)       # 333 client tests
+(cd client && npm ci && npm test)       # 380 client tests
 (cd service && npm ci && npm test)      # 228 service tests
-(cd web && npm ci && npm test)          # 56 web tests
+(cd web && npm ci && npm test)          # 69 web tests
 ```
 
 ## Risk controls

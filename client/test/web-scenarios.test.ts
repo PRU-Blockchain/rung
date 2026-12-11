@@ -1,0 +1,381 @@
+// The buy card through whole buys: each scenario runs the site's real entry (`buy()` in
+// client/src/web/buy.ts, which runs the real `runDirectBuy`) against the fake world of
+// fake-world.ts, and feeds every state it emits through the card's own pure logic
+// (web/lib/app-logic.ts: `nextLive`, `statusText`, `stepStates`, `levelOpenedLine`, `paidLine`,
+// `notBoughtWhy`, `receipt`). A "frame" is what the card shows after a state: the headline, the
+// three bars' labels and the lines under them, as app/buy/buy-card.tsx `LiveStatus` draws them.
+// Each test asserts the frames in order, so the scenario table comes from passing tests.
+//
+// The fake world plays a Jito-style mainnet road (no atomic pair; one read per pass, the price
+// read carries its slot); slots move only when the sender waits for one (see fake-world.ts).
+
+import assert from "node:assert/strict";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { after, test } from "node:test";
+
+import { Transaction } from "@solana/web3.js";
+
+import { PASS_LAG_WAIT_MS, RUNG_PROGRAM_ID, TOKEN_PROGRAM_ID, base64Decode, base64Encode, type DirectRunResult } from "../src/index";
+import { buy, type BuyHandle, type BuyState, type ServiceConfig } from "../src/web/index";
+import { APP } from "../../web/lib/app-copy.ts";
+import * as card from "../../web/lib/app-logic.ts";
+import { AMOUNT, BUYBACK, EXPECTED, MINT, RELAYER, RUNGS, SEEN_B, SEEN_Q, USER, World, up, type Res, type WorldOpts } from "./fake-world";
+
+const B = APP.buy;
+
+const CONFIG: ServiceConfig = {
+  network: "devnet",
+  programId: RUNG_PROGRAM_ID.toBase58(),
+  relayer: RELAYER.publicKey.toBase58(),
+  maxAmountLamports: "10000000000",
+  minTipLamports: "1000",
+  maxTipLamports: "100000",
+  defaultTipLamports: "1000",
+  tipAccounts: [],
+  buyEnabled: true,
+  relayerTipMaxLamports: "5000",
+  relayerTipDefaultLamports: "1000",
+  dataSource: "CoinGecko onchain API",
+};
+
+const answer = (status: number, body: unknown) => ({ ok: status >= 200 && status < 300, status, json: async () => body });
+
+/** The backend's /api/relayer and /api/cosign over the world's relayer (its refusals become HTTP 403). */
+function backend(w: World) {
+  const relayer = w.relayer();
+  return async (url: string, init?: { body?: string }) => {
+    if (url.endsWith("/api/relayer")) return answer(200, { publicKey: RELAYER.publicKey.toBase58() });
+    if (url.endsWith("/api/cosign")) {
+      const tx = Transaction.from(base64Decode(String(JSON.parse(init?.body ?? "{}").transaction)));
+      try {
+        const out = await relayer.cosign(tx);
+        return answer(200, { transaction: base64Encode(Uint8Array.from(out.serialize())) });
+      } catch (e) {
+        return answer(403, { error: e instanceof Error ? e.message : String(e) });
+      }
+    }
+    throw new Error(`unexpected request ${url}`);
+  };
+}
+
+/** What `LiveStatus` (app/buy/buy-card.tsx) shows for a live state, line by line. */
+function cardLines(live: card.Live, rungs: readonly number[], walletLine: string | null): string[] {
+  const lines: string[] = [];
+  const opened = card.levelOpenedLine(live, rungs);
+  if (opened) lines.push(opened);
+  if (walletLine) lines.push(walletLine);
+  if (live.phase === "not-bought" || live.phase === "cancelled") {
+    if (!live.refused) lines.push(card.paidLine(live));
+    const why = card.notBoughtWhy(live, rungs);
+    if (why) lines.push(why);
+    if (live.slowApproval) lines.push(B.slowApproval);
+    if (live.reason) lines.push(`${B.rWhy}: ${live.reason}`);
+  }
+  return lines;
+}
+
+interface Frame {
+  slot: bigint;
+  state: string;
+  text: string;
+}
+
+interface Scenario {
+  world?: WorldOpts;
+  rungs?: [number, number, number];
+  capBps?: number;
+  /** Slots the wallet takes to approve. */
+  approvalSlots?: number;
+  wallet?: "honest" | "rejects" | "other-account" | "lighthouse";
+  /** The balance read before the buy (the page's funds check, \`fundsCheck\`); absent: not read. */
+  balance?: bigint;
+  /** Press Cancel when this returns true (checked at every slot and while the wallet is open). */
+  cancelWhen?: (slot: bigint, w: World, where: "slot" | "wallet") => boolean;
+  /** The same world for a second run (scenario 22). */
+  w?: World;
+}
+
+interface Run {
+  frames: Frame[];
+  result: DirectRunResult | null;
+  error: unknown;
+  w: World;
+  live: card.Live;
+  receipt: card.Receipt | null;
+  states: BuyState[];
+}
+
+/** One buy through the site's entry; every state through the card's logic. */
+async function drive(s: Scenario): Promise<Run> {
+  const w = s.w ?? new World({ oneRead: true, anyStatus: true, pair: false, ...s.world });
+  const rungs = s.rungs ?? RUNGS;
+  let live: card.Live = card.IDLE;
+  // The page's own start (app/buy/buy-app.tsx): the balance read, then the funds check.
+  const funds = card.fundsCheck({ balance: s.balance ?? null, amount: AMOUNT });
+  if (funds.kind === "short") {
+    live = card.startLive(funds);
+    const text = `${card.statusText(live, s.rungs ?? RUNGS)} [${card.stepStates(live).map((x) => B.steps[x]).join(" / ")}] ${cardLines(live, s.rungs ?? RUNGS, null).map((l) => `<${l}>`).join(" ")}`;
+    return { frames: [{ slot: w.slot, state: "funds-short", text }], result: null, error: null, w, live, receipt: null, states: [] };
+  }
+  live = card.startLive(funds);
+  let walletLine: string | null = null;
+  const frames: Frame[] = [];
+  const states: BuyState[] = [];
+  const show = (state: string) => {
+    const bars = card.stepStates(live).map((x) => B.steps[x]).join(" / ");
+    const lines = cardLines(live, rungs, walletLine);
+    const text = `${card.statusText(live, rungs)} [${bars}]${lines.length ? ` ${lines.map((l) => `<${l}>`).join(" ")}` : ""}`;
+    if (frames.at(-1)?.text !== text) frames.push({ slot: w.slot, state, text });
+  };
+  let handle: BuyHandle | null = null;
+  let pressed = false;
+  const press = () => {
+    if (pressed || !handle) return;
+    pressed = true;
+    handle.cancel();
+    live = card.askCancel(live);
+    show("cancel pressed");
+  };
+  const honest = w.signer(s.wallet === "lighthouse" ? "lighthouse" : "honest", s.approvalSlots ?? 0);
+  const provider = {
+    signTransaction: async (tx: Transaction) => {
+      if (s.cancelWhen?.(w.slot, w, "wallet")) press();
+      if (s.wallet === "rejects") throw new Error("User rejected the request.");
+      const out = await honest.signTransaction(tx);
+      if (s.wallet === "other-account") {
+        // The account was switched in the wallet: the message is signed by another key.
+        const t = Transaction.from(out.serialize({ requireAllSignatures: false, verifySignatures: false }));
+        t.signatures[0].signature = Buffer.alloc(64, 7);
+        return t;
+      }
+      return out;
+    },
+  };
+  const onSlot = w.o.onSlot;
+  w.o.onSlot = (slot, world) => {
+    onSlot?.(slot, world);
+    if (s.cancelWhen?.(slot, world, "slot")) press();
+  };
+  handle = buy(
+    {
+      baseUrl: "http://rung.test",
+      wallet: { provider, publicKey: USER.publicKey },
+      mint: MINT,
+      amountLamports: AMOUNT,
+      rungsBps: rungs,
+      capBps: s.capBps ?? 5_000,
+      config: CONFIG,
+      fetch: backend(w),
+      chain: w.chain(),
+      transport: w.transport(),
+      market: { venue: "Curve", tokenProgram: TOKEN_PROGRAM_ID, buybackRecipient: BUYBACK, seen: { expectedTokens: EXPECTED, quoteReserve: SEEN_Q, baseReserve: SEEN_B } },
+      tokenAccountRent: 2_039_280n,
+      // A wait of a slot's length (a read tried again, a node behind) lets a slot pass in the world; the pause's short steps do not.
+      clock: { now: () => 0, sleep: (ms) => (ms >= PASS_LAG_WAIT_MS && w.step(), new Promise<void>((r) => setImmediate(r))) },
+    },
+    {
+      onState: (st) => {
+        states.push(st);
+        live = card.nextLive(live, st);
+        show(st.state === "progress" ? `progress:${st.now}` : st.state === "level-opened" ? `level-opened:${st.level}` : st.state);
+      },
+      onWalletChange: (r) => {
+        walletLine = card.walletChangeText(r);
+      },
+    },
+  );
+  let error: unknown;
+  const result = await handle.result.catch((e) => ((error = e), null));
+  const receipt = result && live.phase === "filled" ? card.receipt({ result, amountLamports: AMOUNT, seenExpectedTokens: EXPECTED, rungsBps: rungs, network: "devnet" }) : null;
+  return { frames, result, error, w, live, receipt, states };
+}
+
+/** The receipt's rows as the card shows them (labels from app-copy). */
+function receiptRows(r: card.Receipt | null): string[] {
+  if (!r) return [];
+  const rows: [string, string | null][] = [
+    [B.rBoughtOn, r.level],
+    [B.rTokens, r.tokens],
+    [B.rVsSeen, r.vsSeen],
+    [B.rSpent, r.spent],
+    [B.rTx, r.txUrl ? "explorer link" : null],
+  ];
+  return rows.filter(([, v]) => v !== null).map(([k, v]) => `${k}: ${v}`);
+}
+
+/** The run as lines: each frame (slot since the start, the state, what the card shows), the receipt, the end. */
+function lines(r: Run): string[] {
+  return [
+    ...r.frames.map((f) => `+${f.slot - 1_000n} ${f.state} | ${f.text}`),
+    ...receiptRows(r.receipt).map((row) => `receipt | ${row}`),
+    `end | ${r.result?.outcome ?? (r.error ? `error: ${r.error instanceof Error ? r.error.message : String(r.error)}` : "stopped before the wallet")}`,
+  ];
+}
+
+/**
+ * The card's rules (QA brief, 11 Dec 2026), checked on every frame of every run: no "bought" without a landed buy; at
+ * most one bar "open"; no "nothing was sent" once the buy went out; no "nothing was paid" when a fee was paid; never
+ * still running at the end; a "not bought" or "cancelled" card carries a plain line besides the technical Reason row.
+ */
+function violations(r: Run): string[] {
+  const v: string[] = [];
+  const head = (t: string) => t.split(" [")[0];
+  for (const f of r.frames) {
+    if (/^Bought on level/.test(head(f.text)) && r.result?.outcome !== "filled") v.push(`bought without a landed buy: ${f.text}`);
+    const bars = /\[(.*?)\]/.exec(f.text)?.[1].split(" / ") ?? [];
+    if (bars.filter((b) => b === B.steps.open).length > 1) v.push(`two bars read "open": ${f.text}`);
+  }
+  const out = r.frames.findIndex((f) => f.state === "sending");
+  if (out >= 0) for (const f of r.frames.slice(out)) if (/[Nn]othing was sent/.test(f.text)) v.push(`"nothing was sent" after the buy went out: ${f.text}`);
+  if (r.result?.log.some((e) => e.action === "landed-failed") && r.frames.some((f) => f.text.includes(B.nothingPaid))) v.push("nothing paid, yet a fee was paid");
+  if (card.isRunning(r.live)) v.push("still running at the end");
+  if (r.live.phase === "not-bought" || r.live.phase === "cancelled") {
+    const last = r.frames.at(-1)!.text;
+    const plain = [...last.matchAll(/<([^>]*)>/g)].map((m) => m[1]).filter((l) => !l.startsWith(`${B.rWhy}:`));
+    if (plain.length === 0 && !/[Nn]othing was paid/.test(head(last))) v.push(`no plain line: ${last}`);
+  }
+  return v;
+}
+
+/** The frames of every scenario, as the tests last produced them (RUNG_UPDATE_FRAMES=1 writes them). */
+const FRAMES_FILE = new URL("./web-scenarios.frames.json", import.meta.url);
+const UPDATE = process.env.RUNG_UPDATE_FRAMES === "1";
+const pinned: Record<string, string[]> = existsSync(FRAMES_FILE) ? JSON.parse(readFileSync(FRAMES_FILE, "utf8")) : {};
+const produced: Record<string, string[]> = {};
+after(() => {
+  if (UPDATE) writeFileSync(FRAMES_FILE, `${JSON.stringify(produced, null, 1)}\n`);
+});
+
+function check(name: string, r: Run) {
+  const got = lines(r);
+  produced[name] = got;
+  for (const l of got) console.log(`FRAME ${name} | ${l}`);
+  assert.deepEqual(violations(r), [], name);
+  if (!UPDATE) assert.deepEqual(got, pinned[name], `${name}: the card's frames (run with RUNG_UPDATE_FRAMES=1 after a deliberate change)`);
+}
+
+/** The record's slot once written (the world writes it one slot after it is sent). */
+const recSlot = (w: World) => w.record?.slot;
+/** `bps` above the price seen, from `after` slots past the record on; the seen price before. */
+const afterRecordBy = (after: number, bps: number, before = 0) => (s: bigint, w: World): Res => {
+  const r = recSlot(w);
+  return r !== undefined && s >= r + BigInt(after) ? up(bps) : up(before);
+};
+
+// "D4": the first four buy submissions do not land (lost auctions), so the price can move before the buy fills.
+const D4 = { dropFirst: 4 };
+
+const SCENARIOS: Record<string, Scenario> = {
+  "01 calm: fills on level 1 at once": {},
+  "01b calm: fills on level 1 four slots after the record": { world: { dropFirst: 4 } },
+  "02 price passes level 1 only: raise to level 2, fills there": { world: { ...D4, price: afterRecordBy(1, 200) } },
+  "03 price passes levels 1 and 2 at once: one raise to level 3, fills there": { world: { ...D4, price: afterRecordBy(1, 400) } },
+  "04 vertical: past level 3 two slots after the record, until expiry (the owner's case)": {
+    world: { ...D4, price: (s, w) => (recSlot(w) === undefined || s <= recSlot(w)! ? up(0) : s === recSlot(w)! + 1n ? up(400) : up(900)) },
+  },
+  "05 past the max slippage (10%) from the price signed, inside level 2 from the reference": {
+    capBps: 1_000,
+    world: { price: (s, w) => (recSlot(w) !== undefined && s >= recSlot(w)! + 1n ? up(1_160) : up(950)) },
+  },
+  "06a spike past level 1, back inside before the raise lands": {
+    world: { ...D4, levelDelay: 6, price: (s, w) => (recSlot(w) !== undefined && s >= recSlot(w)! + 1n && s < recSlot(w)! + 4n ? up(200) : up(50)) },
+  },
+  "06b spike past level 1, back inside after the raise landed": {
+    world: { dropFirst: 4, price: (s, w) => (recSlot(w) !== undefined && s >= recSlot(w)! + 1n && s < recSlot(w)! + 4n ? up(200) : up(50)) },
+  },
+  "07 price falls after signing": { world: { price: () => up(-300) } },
+  "08 the wallet rejects": { wallet: "rejects" },
+  "09a the wallet approves after 20 s (93 slots)": { approvalSlots: 93 },
+  "09b the wallet approves after 28 s (131 slots), fills 2 slots later": { approvalSlots: 131, world: D4 },
+  "09c the wallet approves after 40 s (187 slots)": { approvalSlots: 187 },
+  "10a cancel pressed while the wallet is open, then approved": { cancelWhen: (_s, _w, where) => where === "wallet" },
+  "10b cancel pressed while level 1 is open": { world: { land: "never" }, cancelWhen: (s) => s === 1_010n },
+  "10c cancel pressed while a raise is in flight": { world: { ...D4, levelNeverLands: true, price: afterRecordBy(1, 200) }, cancelWhen: (s) => s === 1_006n },
+  "10d cancel pressed, the buy lands anyway": { world: { fillVisibleDelay: 3, cancelDelay: 5 }, cancelWhen: (s) => s === 1_001n },
+  "11a record co-sign fails once (never asked again), price inside level 1": { world: { relayer: "down-first" } },
+  "11b record co-sign fails once, price past level 1": { world: { ...D4, relayer: "down-first", price: (s) => (s >= 1_002n ? up(200) : up(0)) } },
+  "11c record lands late (after 40 slots), price past level 1": { world: { ...D4, recordDelay: 45, price: (s) => (s >= 1_002n ? up(200) : up(0)) } },
+  "11d the buy lands in the record's own slot (fallback)": { world: { dropFirst: 1 } },
+  "12a the raise is sent and never lands": { world: { ...D4, levelNeverLands: true, price: afterRecordBy(1, 200) } },
+  "12b the raise lands late (12 slots)": { world: { ...D4, levelDelay: 12, price: afterRecordBy(1, 200) } },
+  "12c the relayer refuses to co-sign the raise": { world: { ...D4, relayer: "refuses-levels", price: afterRecordBy(1, 200) } },
+  "13 the buy lands and fails on chain": { world: { landFails: true } },
+  "14 the buy is seen at processed, then dropped (fork)": { world: { forkDropAfter: 2 } },
+  "15a one failed status read (HTTP 500)": { world: { dropFirst: 5, readFails: (m, _s, n) => (m === "getSignatureState" && n === 3 ? new Error("HTTP 500 Internal Server Error") : null) } },
+  "15b status reads fail for 14 slots (a 3 s burst of 429s)": {
+    world: { dropFirst: 30, readFails: (m, s) => (m === "getSignatureState" && s >= 1_004n && s < 1_018n ? new Error("429 Too Many Requests") : null) },
+  },
+  "15c one failed record read (HTTP 500)": { world: { readFails: (m, _s, n) => (m === "readReference" && n === 2 ? new Error("HTTP 500") : null), dropFirst: 5 } },
+  "15d a price node stuck behind from the 3rd slot": { world: { priceStuckFrom: 1_003n, dropFirst: 2 } },
+  "15f status reads fail for good from the 4th slot": { world: { land: "never", readFails: (m, s) => (m === "getSignatureState" && s >= 1_004n ? new Error("HTTP 502 Bad Gateway") : null) } },
+  "16a the block engine refuses every buy": { world: { refuseFirst: 1_000_000 } },
+  "16b the relay road is down (HTTP 503), price inside level 1": { world: { relayDown: true } },
+  "16c the relay road is down (HTTP 503), price past level 1": { world: { ...D4, relayDown: true, price: (s) => (s >= 1_002n ? up(200) : up(0)) } },
+  "17a expiry by valid_until_slot (nothing lands)": { world: { land: "never" } },
+  "17b expiry by the blockhash (block height ahead of the slots)": { world: { land: "never", oneRead: false, heightPerSlot: 2n } },
+  "18 a balance that may not cover a first buy's rent, and the buy never lands": { balance: AMOUNT + 1_000_000n, world: { land: "never" } },
+  "18b a balance below the amount: stopped before the wallet": { balance: AMOUNT - 1n },
+  "19 a young curve's wide fixed ladder (15/30/50%): price 20% up, fills on level 2": { rungs: [1_500, 3_000, 5_000], world: { ...D4, price: afterRecordBy(1, 2_000) } },
+  "20 the wallet signs with another account (switched in the wallet)": { wallet: "other-account" },
+  "23 the wallet adds its Lighthouse guard (Solflare, young curves)": { wallet: "lighthouse" },
+};
+
+for (const [name, s] of Object.entries(SCENARIOS)) {
+  test(`scenario ${name}`, async () => check(name, await drive(s)));
+}
+
+// The owner's case and the two other level questions of the brief, spelled out beyond the pinned frames.
+test("the owner's case: once the price is past level 3 the card says so, levels 1 and 2 read 'tried', and 'not bought' says why in words", async () => {
+  const r = await drive(SCENARIOS["04 vertical: past level 3 two slots after the record, until expiry (the owner's case)"]);
+  const above = r.frames.find((f) => f.state === "progress:above-levels")!;
+  assert.ok(above.text.startsWith(`${B.state.aboveLevels("6%")} [${B.steps.tried} / ${B.steps.tried} / ${B.steps.open}]`), above.text);
+  assert.equal(r.live.phase, "not-bought");
+  assert.equal(card.notBoughtWhy(r.live, RUNGS), B.notBoughtAllLevels("6%"));
+});
+
+test("level 1 does not fill: the card moves to level 2 and level 1 no longer reads 'open'", async () => {
+  const r = await drive(SCENARIOS["02 price passes level 1 only: raise to level 2, fills there"]);
+  const raised = r.frames.find((f) => f.state === "level-opened:1")!;
+  assert.ok(raised.text.startsWith(`${B.state.level(2)} [${B.steps.tried} / ${B.steps.open} / ${B.steps.pending}]`), raised.text);
+  assert.equal(r.result?.fill?.rungIndex, 1);
+});
+
+test("scenario 22 a second buy of the same token right after the first: its own record, fills", async () => {
+  const first = await drive({});
+  const w = first.w;
+  const second = await drive({ w });
+  check("22 a second buy of the same token", second);
+  assert.equal(first.result?.outcome, "filled");
+  assert.equal(second.result?.outcome, "filled");
+  assert.notEqual(first.result?.refKey.publicKey.toBase58(), second.result?.refKey.publicKey.toBase58());
+});
+
+test("scenario 15e a status read that never answers (an RPC that hangs): the run waits on it, the card keeps its last line", async () => {
+  // Not fixed here: no read has a timeout (client or /api/rpc proxy); see the QA report.
+  let frames = 0;
+  const hang = new World({ oneRead: true, anyStatus: true, pair: false, land: "never" });
+  const chain = hang.chain();
+  const stuck = { ...chain, getSignatureState: async (sig: string) => (hang.slot >= 1_004n ? new Promise<never>(() => undefined) : chain.getSignatureState!(sig)) };
+  const h = buy(
+    {
+      baseUrl: "http://rung.test",
+      wallet: { provider: hang.signer(), publicKey: USER.publicKey },
+      mint: MINT,
+      amountLamports: AMOUNT,
+      rungsBps: RUNGS,
+      capBps: 5_000,
+      config: CONFIG,
+      fetch: backend(hang),
+      chain: stuck,
+      transport: hang.transport(),
+      market: { venue: "Curve", tokenProgram: TOKEN_PROGRAM_ID, buybackRecipient: BUYBACK, seen: { expectedTokens: EXPECTED, quoteReserve: SEEN_Q, baseReserve: SEEN_B } },
+      tokenAccountRent: 2_039_280n,
+      clock: { now: () => 0, sleep: () => new Promise<void>((r) => setImmediate(r)) },
+    },
+    { onState: () => frames++ },
+  );
+  const settled = await Promise.race([h.result.then(() => "ended", () => "ended"), new Promise((r) => setTimeout(() => r("still running"), 300))]);
+  console.log(`FRAME 15e hang | end | ${settled} after 300 ms of real time at slot +${hang.slot - 1_000n}`);
+  assert.equal(settled, "still running");
+  assert.ok(frames > 0);
+});
