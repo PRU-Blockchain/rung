@@ -852,6 +852,44 @@ test("a wallet guard that fails on chain: landed and failed, and the log and the
   assert.equal(ok.outcome, "filled", ok.reason);
 });
 
+// --- second review, 11 Dec 2026 ----------------------------------------------------------------
+
+test("the buy's submission is told at the moment it is attempted, whatever the road answers (onBuySubmit)", async () => {
+  const w = new World({ refuseFirst: 1_000_000, refuseDetail: "HTTP 502", land: "never" });
+  const order: string[] = [];
+  const inner = w.transport();
+  const transport: Transport = { ...inner, submitBuy: async (txs) => ((order.push("transport")), inner.submitBuy(txs)) };
+  const r = await runDirectBuy(params(w, { transport, onBuySubmit: () => order.push("told") }));
+  assert.equal(r.outcome, "not-bought");
+  assert.deepEqual(order.slice(0, 2), ["told", "transport"], "told before the road answers");
+  assert.equal(order.filter((x) => x === "told").length, order.filter((x) => x === "transport").length);
+});
+
+test("a wallet check that would fail where failing buys are dropped: from the road's simulation error, or from the last price and the balance before", async () => {
+  // The road names Lighthouse in its refusal.
+  const sim = new World({ refuseFirst: 1_000_000, refuseDetail: "simulation failed: Lighthouse: error (6001)" });
+  const a = await runDirectBuy(params(sim, { user: sim.signer("lighthouse") }));
+  assert.equal(a.outcome, "not-bought");
+  assert.deepEqual(a.walletGuardWouldFail, { source: "simulation" });
+  assert.match(a.reason, /the wallet's own guard \(Lighthouse\) would have cancelled the buy/);
+  // Dropped bundles: at the last price, the balance before plus what the buy returns is below the floor.
+  const price = (s: bigint) => (s >= START + 1n ? up(50) : up(0));
+  const dropped = new World({ bundleOnly: true, dropFirst: 1, price });
+  const b = await runDirectBuy(params(dropped, { user: dropped.signer("lighthouse-tight"), tokenBalanceBefore: 0n }));
+  assert.equal(b.outcome, "not-bought");
+  assert.equal(b.walletGuardWouldFail?.source, "price");
+  assert.equal(b.walletGuardWouldFail?.requiredTokens, b.walletGuards?.minTokens);
+  assert.match(actions(b, "not-bought")[0].reason, /the wallet's own guard \(Lighthouse\) would have cancelled the buy: at the last price it returns about \d+ tokens, \d+ must arrive/);
+  // The balance before not known: nothing is concluded.
+  const unknown = new World({ bundleOnly: true, dropFirst: 1, price });
+  const c = await runDirectBuy(params(unknown, { user: unknown.signer("lighthouse-tight") }));
+  assert.equal(c.walletGuardWouldFail, undefined);
+  // A balance before that covers the floor: nothing is concluded either.
+  const rich = new World({ land: "never" });
+  const d = await runDirectBuy(params(rich, { user: rich.signer("lighthouse-tight"), tokenBalanceBefore: EXPECTED }));
+  assert.equal(d.walletGuardWouldFail, undefined);
+});
+
 test("wallet's buy: refused when the message lists an account no instruction uses, or no longer fits in 1232 bytes", () => {
   const built = builtBuy();
   // An unused account appended to the message (a legacy message signed as such).

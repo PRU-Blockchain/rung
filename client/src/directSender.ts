@@ -447,6 +447,16 @@ export interface DirectRunParams {
   refKey?: Keypair;
   /** Called with the ref_key before anything is signed or sent. */
   onRefKey?: (refKey: Keypair) => void;
+  /**
+   * Called right before each submission of the buy to the transport, whatever the transport then answers: from the
+   * first call on, the signed buy may be out (a road can forward it and still answer with an error).
+   */
+  onBuySubmit?: () => void;
+  /**
+   * The user's balance of the token (raw units) before the buy, 0 for an account that does not exist; undefined: not
+   * known. With it, a buy that ends not bought behind the wallet's own token floor says so (`walletGuardWouldFail`).
+   */
+  tokenBalanceBefore?: bigint;
   onLog?: (entry: DirectLogEntry) => void;
   /** Set `aborted` to cancel (an `AbortSignal` fits). */
   cancel?: { readonly aborted: boolean };
@@ -566,6 +576,13 @@ export interface DirectRunResult {
   walletGuards?: WalletGuardSummary;
   /** The buy landed and failed in one of the wallet's own guards (the failing program is Lighthouse). */
   walletGuardFailed?: boolean;
+  /**
+   * Not bought, nothing landed, and the wallet's own guard would have cancelled the buy (a road that drops a failing
+   * buy, as Jito's bundles): `simulation` when the road's refusal named Lighthouse; `price` when, at the last price
+   * read, the balance before plus what the buy returns stays below the guard's floor (`requiredTokens`: what had to
+   * arrive).
+   */
+  walletGuardWouldFail?: { source: "price" | "simulation"; requiredTokens?: bigint };
   signSlot: bigint;
   validUntilSlot: bigint;
   lastValidBlockHeight: bigint;
@@ -925,8 +942,8 @@ export const READ_RETRIES = 16;
 export const READ_RETRY_BUDGET_MS = 3_500;
 
 /**
- * The chain with its reads tried again (`READ_RETRIES`). The price read is not wrapped: a pass already goes on without
- * it ("price could not be read").
+ * The chain with its reads tried again (`READ_RETRIES`, `READ_RETRY_BUDGET_MS`). The price read too; past the budget a
+ * pass goes on without it ("price could not be read").
  */
 function steadyChain(
   chain: Chain,
@@ -964,7 +981,9 @@ function steadyChain(
     getBlockHeight: steady("getBlockHeight", () => c.getBlockHeight()),
     getLatestBlockhash: steady("getLatestBlockhash", () => c.getLatestBlockhash()),
     waitForSlotAfter: steady("waitForSlotAfter", (s: bigint) => c.waitForSlotAfter(s)),
-    readReserves: (mint, venue) => c.readReserves(mint, venue),
+    // The price too (second review, 11 Dec 2026): one 429 must not cost the turn. Past the budget its error reaches the
+    // loop, which goes on without a price that turn as before.
+    readReserves: steady("readReserves", (mint: PublicKey, venue: Venue) => c.readReserves(mint, venue)),
     readReference: steady("readReference", (k: PublicKey) => c.readReference(k)),
     getSignatureStatus: steady("getSignatureStatus", (s: string) => c.getSignatureStatus(s)),
     getTransactionLogs: steady("getTransactionLogs", (s: string) => c.getTransactionLogs(s)),
@@ -972,6 +991,27 @@ function steadyChain(
     ...(c.getSignatureState ? { getSignatureState: steady("getSignatureState", (s: string) => c.getSignatureState!(s)) } : {}),
     ...(c.getConfirmedHeight ? { getConfirmedHeight: steady("getConfirmedHeight", () => c.getConfirmedHeight!()) } : {}),
   };
+}
+
+/**
+ * One read tried again as the run's chain reads are (`steadyChain`): every `PASS_LAG_WAIT_MS`, at most `READ_RETRIES`
+ * more times and within `READ_RETRY_BUDGET_MS` of `clock`, stopping at the next try once `cancel` is pressed. For the
+ * reads before a run (the market, the rent, the token balance). Past them the read's error is thrown.
+ */
+export async function readWithRetry<T>(read: () => Promise<T>, o: { clock?: PassClock; cancel?: { readonly aborted: boolean } } = {}): Promise<T> {
+  const clock = o.clock ?? { now: () => Date.now(), sleep };
+  const startedAt = clock.now();
+  const cancelledAtStart = Boolean(o.cancel?.aborted);
+  const stop = () => !cancelledAtStart && Boolean(o.cancel?.aborted);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await read();
+    } catch (e) {
+      if (attempt > READ_RETRIES || clock.now() - startedAt + PASS_LAG_WAIT_MS > READ_RETRY_BUDGET_MS || stop()) throw e;
+      await clock.sleep(PASS_LAG_WAIT_MS);
+      if (stop()) throw e;
+    }
+  }
 }
 
 /** Runs one direct buy from signing to a fill, expiry or a confirmed cancel. See the module notes. */
@@ -1268,6 +1308,31 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     return finish("filled", event ? `filled at rung ${event.rungIndex}` : "filled");
   };
 
+  /** What the buy returns at the last price read (`estimate`). */
+  let lastTokensNow: bigint | undefined;
+  /** A road refused the buy with an error that names Lighthouse (a simulation that failed in the wallet's guard). */
+  let guardRefused = false;
+  const noteGuardRefusal = (detail?: string) => {
+    if (detail && (detail.includes("Lighthouse") || detail.includes(LIGHTHOUSE.programId.toBase58()))) guardRefused = true;
+  };
+  /**
+   * At a "not bought" without a landing, with the wallet's guards accepted: whether they would have cancelled the buy
+   * (`walletGuardWouldFail`), in words for the reason; null when that cannot be told.
+   */
+  const guardWouldFail = (): string | null => {
+    const g = result.walletGuards;
+    if (!g) return null;
+    if (guardRefused) {
+      result.walletGuardWouldFail = { source: "simulation" };
+      return "the wallet's own guard (Lighthouse) would have cancelled the buy: the road's simulation failed in it";
+    }
+    if (g.minTokens === undefined || p.tokenBalanceBefore === undefined || lastTokensNow === undefined) return null;
+    const need = g.minTokens - p.tokenBalanceBefore;
+    if (need <= 0n || lastTokensNow >= need) return null;
+    result.walletGuardWouldFail = { source: "price", requiredTokens: need };
+    return `the wallet's own guard (Lighthouse) would have cancelled the buy: at the last price it returns about ${lastTokensNow} tokens, ${need} must arrive`;
+  };
+
   /**
    * After expiry: a landing from the last valid slots can still show up. Looks once per slot
    * for `settleSlots` slots, then makes one last status check; only that decides "not bought".
@@ -1283,8 +1348,10 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     }
     const last = await chain.getSignatureStatus(buySignature);
     if (last) return landed(last, slot);
-    note({ slot, action: "not-bought", reason: why });
-    return finish("not-bought", why);
+    const guard = guardWouldFail();
+    const reason = guard ? `${why}; ${guard}` : why;
+    note({ slot, action: "not-bought", reason });
+    return finish("not-bought", reason);
   };
 
   /** Cancel: level 255 through the relayer; "cancelled" only once the chain shows it; a fill still counts. */
@@ -1395,7 +1462,9 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
       note({ ...e, action: "wait", reason: "the buy already has a status on chain (not yet confirmed): not submitted again" });
       return;
     }
+    p.onBuySubmit?.();
     const r = await transport.submitBuy([buy]);
+    if (!r.accepted) noteGuardRefusal(r.detail);
     if (r.accepted) {
       note({ ...e, action: "submit-buy" });
       submittedAt = clock.now();
@@ -1626,6 +1695,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     try {
       if (!price.reserves) throw price.error;
       tokensNow = estimate(price.reserves);
+      lastTokensNow = tokensNow;
     } catch (e) {
       note({ slot, action: "wait", reference: reference.kind, reason: `price could not be read: ${describeErr(e)}` });
       await nextSlot();
@@ -1682,7 +1752,9 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
       if (!entry) entry = handLevel(d.level);
       const t = entry.t;
       if (t.done && t.value) {
+        p.onBuySubmit?.();
         const r = await transport.submitBuy([t.value, buy]);
+        if (!r.accepted) noteGuardRefusal(r.detail);
         note({
           ...base,
           action: r.accepted ? "submit-bundle" : "transport-refused",

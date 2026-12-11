@@ -161,6 +161,8 @@ export type SignVerdict =
 export type SignGuards = WalletGuardSummary & {
   /** The fewest tokens the buy itself accepts at the max slippage (`minTokensAt(expected_tokens_seen, cap_bps)`). */
   capFloorTokens?: bigint;
+  /** The user's balance of the token before the buy (the guard's floor is the balance after it); undefined: not known. */
+  balanceBeforeTokens?: bigint;
 };
 
 export interface SignReport {
@@ -194,6 +196,8 @@ export function signReport(input: {
   maxPriorityFeeLamports?: bigint;
   /** The user's token account for the mint: a wallet guard's token floor is read from it. */
   userTokenAccount?: PublicKey;
+  /** Its balance before the buy (raw units); undefined: not known. */
+  userTokenBalance?: bigint;
 }): SignReport {
   const { builtMessage, builtSignerCount, signed, user, maxPriorityFeeLamports } = input;
   const signedMessage = Uint8Array.from(signed.serializeMessage());
@@ -220,6 +224,7 @@ export function signReport(input: {
         .instructions.map((i) => (i.programId.equals(RUNG_PROGRAM_ID) ? decodeBuyDirectData(Uint8Array.from(i.data)) : null))
         .find((x) => x !== null);
       if (args) guards.capFloorTokens = minTokensAt(args.expectedTokensSeen, args.capBps);
+      if (input.userTokenBalance !== undefined) guards.balanceBeforeTokens = input.userTokenBalance;
       verdict.guards = guards;
     }
   }

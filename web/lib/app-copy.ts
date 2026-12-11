@@ -261,7 +261,11 @@ export const APP = {
     walletGuardsAdded: (tokens: string) => `Your wallet added its own safety checks: it cancels the buy if your balance of this token would end below ${tokens}.`,
     walletGuardsTight: "That is tighter than your max slippage.",
     walletGuardsPlain: "Your wallet added its own safety checks: it cancels the buy if one of them fails.",
-    walletGuardFailed: "Your wallet's own safety check cancelled the buy: fewer tokens would have arrived than it requires. The network fee was paid; nothing else.",
+    // Which of the wallet's checks failed is not known (a token floor or a SOL floor): the text does not guess (second review, 11 Dec 2026).
+    walletGuardFailed: "One of your wallet's own safety checks failed, so the buy was cancelled on chain. The network fee was paid; nothing else.",
+    walletGuardWouldFail: (tokens: string) =>
+      `Your wallet's own safety check would have cancelled the buy: at the price then, fewer tokens would have arrived than it requires (${tokens}). Nothing was paid.`,
+    walletGuardWouldFailPlain: "Your wallet's own safety check would have cancelled the buy, so the network never included it. Nothing was paid.",
     logHeading: "Details",
     logEmpty: "No log lines yet.",
 

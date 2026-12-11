@@ -344,11 +344,19 @@ test("the wallet's own checks accepted: one plain line with its token floor, tig
   const B = APP.buy;
   const fees = { accepted: true as const, changed: true as const, priorityFeeLamportsBefore: 1_000n, priorityFeeLamportsAfter: 1_000n };
   const floor = 259_030_974_482n;
-  assert.equal(walletChangeText({ verdict: { ...fees, guards: { count: 2, minTokens: floor, capFloorTokens: 300_000_000_000n } } }), B.walletGuardsAdded("259,030.97"));
+  assert.equal(walletChangeText({ verdict: { ...fees, guards: { count: 2, minTokens: floor, capFloorTokens: 300_000_000_000n, balanceBeforeTokens: 0n } } }), B.walletGuardsAdded("259,030.97"));
   assert.equal(
-    walletChangeText({ verdict: { ...fees, guards: { count: 2, minTokens: floor, capFloorTokens: 172_687_337_654n } } }),
+    walletChangeText({ verdict: { ...fees, guards: { count: 2, minTokens: floor, capFloorTokens: 172_687_337_654n, balanceBeforeTokens: 0n } } }),
     `${B.walletGuardsAdded("259,030.97")} ${B.walletGuardsTight}`,
   );
+  // Second review, 11 Dec 2026: the floor is the account's balance after the buy. "Tighter" compares what must arrive
+  // (floor - balance before) with the buy's own floor, and is not said when the balance before is not known.
+  assert.equal(walletChangeText({ verdict: { ...fees, guards: { count: 2, minTokens: floor, capFloorTokens: 172_687_337_654n } } }), B.walletGuardsAdded("259,030.97"));
+  assert.equal(
+    walletChangeText({ verdict: { ...fees, guards: { count: 2, minTokens: floor, capFloorTokens: 172_687_337_654n, balanceBeforeTokens: 200_000_000_000n } } }),
+    B.walletGuardsAdded("259,030.97"),
+  );
+  assert.match(B.walletGuardsAdded("X"), /balance of this token would end below X/);
   assert.equal(walletChangeText({ verdict: { ...fees, guards: { count: 1 } } }), B.walletGuardsPlain);
   // The fee changed as well: both, in one line.
   assert.equal(
@@ -366,6 +374,15 @@ test("the wallet's own checks accepted: one plain line with its token floor, tig
   assert.equal(notBoughtWhy(failed, rungs), B.landedFailedNext);
   const plain = nextLive(nextLive(IDLE, { state: "sending" }), { state: "not-bought", reason: "x", result: result({ outcome: "not-bought", log: [{ action: "landed-failed", reason: "x" }] }) });
   assert.equal(paidLine(plain), B.landedFailed);
+  // Which check failed on chain is not known: the text does not say it was the token amount.
+  assert.doesNotMatch(B.walletGuardFailed, /fewer tokens/);
+  // Mainnet's road drops a failing buy: the check that would have cancelled it, from the price or the road's simulation.
+  const would = (w: object) => nextLive(nextLive(IDLE, { state: "sending" }), { state: "not-bought", reason: "expired", result: result({ outcome: "not-bought", walletGuardWouldFail: w, log: [] }) });
+  const byPrice = would({ source: "price", requiredTokens: floor });
+  assert.equal(paidLine(byPrice), B.walletGuardWouldFail("259,030.97"));
+  assert.match(paidLine(byPrice), /Nothing was paid\.$/);
+  assert.equal(notBoughtWhy(byPrice, rungs), B.landedFailedNext);
+  assert.equal(paidLine(would({ source: "simulation" })), B.walletGuardWouldFailPlain);
 });
 
 test("cancel: the headline says it is cancelling; a buy that filled anyway says so", () => {

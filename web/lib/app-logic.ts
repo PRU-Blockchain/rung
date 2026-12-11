@@ -317,6 +317,8 @@ export interface Live {
   landedFailed?: boolean;
   /** It failed in the wallet's own safety check (Lighthouse), not in the buy. */
   guardFailed?: boolean;
+  /** Nothing landed and the wallet's own check would have cancelled the buy (`DirectRunResult.walletGuardWouldFail`). */
+  guardWouldFail?: { source: "price" | "simulation"; requiredTokens?: bigint };
   /** Not bought because the wallet approval used up the buy's lifetime. */
   slowApproval?: boolean;
   /** What the running buy does now (`BuyState` "progress"): submitting, or waiting because of the price, or its landing seen. */
@@ -417,14 +419,21 @@ export interface WalletGuardsSeen {
   minTokens?: bigint;
   /** The fewest tokens the buy itself accepts at the max slippage. */
   capFloorTokens?: bigint;
+  /** The user's balance of the token before the buy; undefined: not known. */
+  balanceBeforeTokens?: bigint;
 }
 
-/** One line for the wallet's own safety checks: its token floor in tokens, and whether it is tighter than the max slippage. */
+/**
+ * One line for the wallet's own safety checks: its token floor as it is (the balance after the buy), and whether it is
+ * tighter than the max slippage: what must arrive (floor - balance before) against the buy's own floor. Without the
+ * balance before, that is not said.
+ */
 export function walletGuardsLine(g: WalletGuardsSeen): string {
   const B = APP.buy;
   if (g.minTokens === undefined) return B.walletGuardsPlain;
   const line = B.walletGuardsAdded(tokensText(g.minTokens));
-  return g.capFloorTokens !== undefined && g.minTokens > g.capFloorTokens ? `${line} ${B.walletGuardsTight}` : line;
+  const tighter = g.capFloorTokens !== undefined && g.balanceBeforeTokens !== undefined && g.minTokens - g.balanceBeforeTokens > g.capFloorTokens;
+  return tighter ? `${line} ${B.walletGuardsTight}` : line;
 }
 
 /** The line under the status for what the wallet did to the transaction (null: nothing to say). */
@@ -493,6 +502,7 @@ export function nextLive(prev: Live, s: BuyState): Live {
         error: s.error,
         landedFailed: landedFailed(s.result),
         guardFailed: guardFailed(s.result),
+        guardWouldFail: s.result?.walletGuardWouldFail,
         slowApproval: slowApproval(s.result),
         // An error once the buy was submitted: it may still land. Not before (review, 11 Dec 2026): a run that never
         // handed the buy to the network has nothing out, whatever phase the card was in.
@@ -568,6 +578,10 @@ export function rungSourceText(r: { source?: string | null; horizonSlots: number
 export function paidLine(l: Live): string {
   if (l.lostTrack) return APP.buy.noContactPaid;
   if (l.guardFailed) return APP.buy.walletGuardFailed;
+  if (l.guardWouldFail) {
+    const need = l.guardWouldFail.requiredTokens;
+    return need !== undefined ? APP.buy.walletGuardWouldFail(tokensText(need)) : APP.buy.walletGuardWouldFailPlain;
+  }
   return l.landedFailed ? APP.buy.landedFailed : APP.buy.nothingPaid;
 }
 
@@ -577,7 +591,7 @@ export function notBoughtWhy(l: Live, rungsBps: readonly number[]): string | nul
   if (l.phase !== "not-bought" || l.slowApproval || l.lostTrack) return null;
   if (l.refused) return l.walletGuard ? B.walletGuardNext : l.walletTxRefused ? B.walletTxRefusedNext : null;
   if (l.error) return l.fundsShort ? null : B.errorNext;
-  if (l.landedFailed) return B.landedFailedNext;
+  if (l.landedFailed || l.guardWouldFail) return B.landedFailedNext;
   const open = Math.max(1, l.open);
   let why: string;
   if (l.endWhy === "above-cap") why = B.notBoughtCap;

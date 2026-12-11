@@ -15,7 +15,7 @@ import { after, test } from "node:test";
 
 import { Transaction } from "@solana/web3.js";
 
-import { PASS_LAG_WAIT_MS, RUNG_PROGRAM_ID, TOKEN_PROGRAM_ID, base64Decode, base64Encode, type DirectRunResult } from "../src/index";
+import { PASS_LAG_WAIT_MS, READ_RETRY_BUDGET_MS, RUNG_PROGRAM_ID, TOKEN_PROGRAM_ID, base64Decode, base64Encode, type DirectRunResult } from "../src/index";
 import { buy, type BuyHandle, type BuyState, type ServiceConfig } from "../src/web/index";
 import { APP } from "../../web/lib/app-copy.ts";
 import * as card from "../../web/lib/app-logic.ts";
@@ -93,7 +93,23 @@ interface Scenario {
   cancelWhen?: (slot: bigint, w: World, where: "slot" | "wallet") => boolean;
   /** The same world for a second run (scenario 22). */
   w?: World;
+  /** The user's balance of the token before the buy (raw units; default 0: a first buy). */
+  tokenBalance?: bigint;
+  /** The market and the rent reads answer HTTP 429 this many times first (review 2, 11 Dec 2026). */
+  marketFails?: number;
+  rentFails?: number;
 }
+
+/** The market the scenarios buy against. */
+const MARKET = { venue: "Curve" as const, tokenProgram: TOKEN_PROGRAM_ID, buybackRecipient: BUYBACK, seen: { expectedTokens: EXPECTED, quoteReserve: SEEN_Q, baseReserve: SEEN_B } };
+/** A read that answers HTTP 429 `n` times, then `value`. */
+const failing = <T>(n: number, value: T) => {
+  let left = n;
+  return async () => {
+    if (left-- > 0) throw new Error("429 Too Many Requests");
+    return value;
+  };
+};
 
 interface Run {
   frames: Frame[];
@@ -168,8 +184,9 @@ async function drive(s: Scenario): Promise<Run> {
       fetch: backend(w),
       chain: w.chain(),
       transport: w.transport(),
-      market: { venue: "Curve", tokenProgram: TOKEN_PROGRAM_ID, buybackRecipient: BUYBACK, seen: { expectedTokens: EXPECTED, quoteReserve: SEEN_Q, baseReserve: SEEN_B } },
-      tokenAccountRent: 2_039_280n,
+      ...(s.marketFails ? { loadMarket: failing(s.marketFails, MARKET) } : { market: MARKET }),
+      ...(s.rentFails ? { readTokenAccountRent: failing(s.rentFails, 2_039_280n) } : { tokenAccountRent: 2_039_280n }),
+      tokenBalanceBefore: s.tokenBalance ?? 0n,
       // A wait of a slot's length (a read tried again, a node behind) lets a slot pass in the world; the pause's short steps do not.
       clock: { now: () => 0, sleep: (ms) => (ms >= PASS_LAG_WAIT_MS && w.step(), new Promise<void>((r) => setImmediate(r))) },
     },
@@ -335,6 +352,24 @@ const SCENARIOS: Record<string, Scenario> = {
     cancelWhen: (_s, _w, where) => where === "wallet",
     world: { readFails: (m) => (m === "getSignatureState" ? new Error("HTTP 502 Bad Gateway") : null) },
   },
+  // Second review, 11 Dec 2026.
+  "25a the relay answers 502 to the buy's bundle, then the reads fail for good: the buy may still fill": {
+    world: { refuseFirst: 1_000_000, refuseDetail: "HTTP 502", readFails: (m, s) => (m === "getSignatureState" && s >= 1_001n ? new Error("429 Too Many Requests") : null) },
+  },
+  "25b one 429 on the market, the rent and the price reads: fills as if nothing happened": {
+    marketFails: 1,
+    rentFails: 1,
+    world: { readFails: (m, _s, n) => (m === "readReserves" && n === 2 ? new Error("429 Too Many Requests") : null) },
+  },
+  "25c a continuous 429 on the market read: could not start, nothing was sent": { marketFails: 1_000 },
+  "23e mainnet's road: the wallet's check would fail, the bundle is dropped until the buy expires": {
+    wallet: "lighthouse-tight",
+    world: { bundleOnly: true, dropFirst: 1, price: (s) => (s >= 1_001n ? up(50) : up(0)) },
+  },
+  "23f the user already holds the token: the wallet's floor is shown as a balance, no 'tighter' sentence": {
+    wallet: "lighthouse",
+    tokenBalance: 5_000_000_000_000n,
+  },
 };
 
 for (const [name, s] of Object.entries(SCENARIOS)) {
@@ -395,6 +430,66 @@ test("review 11 Dec: a failed read before the wallet keeps the wallet step and '
   assert.equal(cancelled.w.buySubmissions.length, 0);
   assert.equal(cancelled.live.lostTrack, false);
   assert.ok(!cancelled.frames.at(-1)!.text.includes(B.noContactPaid), cancelled.frames.at(-1)!.text);
+});
+
+test("second review 11 Dec: a refused submission still counts as out; one 429 does not stop a buy; a continuous one ends plainly", async () => {
+  const S = B.state;
+  const head = (t: string) => t.split(" [")[0];
+  const out = await drive(SCENARIOS["25a the relay answers 502 to the buy's bundle, then the reads fail for good: the buy may still fill"]);
+  assert.ok(out.w.buySubmissions.length > 0);
+  assert.equal(out.live.lostTrack, true);
+  assert.equal(head(out.frames.at(-1)!.text), S.noContact);
+  assert.ok(out.frames.at(-1)!.text.includes(B.noContactPaid));
+  const once = await drive(SCENARIOS["25b one 429 on the market, the rent and the price reads: fills as if nothing happened"]);
+  assert.equal(once.result?.outcome, "filled");
+  assert.ok(!once.result!.log.some((e) => /price could not be read/.test(e.reason)), "the price turn was not lost");
+  const stuck = await drive(SCENARIOS["25c a continuous 429 on the market read: could not start, nothing was sent"]);
+  assert.equal(head(stuck.frames.at(-1)!.text), S.error);
+  assert.ok(stuck.frames.at(-1)!.text.includes(B.errorNext));
+  assert.equal(stuck.w.signCalls, 0);
+});
+
+test("second review 11 Dec: a continuous 429 before the run gives up within the read budget of the injected clock", async () => {
+  const clock = { t: 0, now: () => clock.t, sleep: async (ms: number) => void (clock.t += ms) };
+  let tries = 0;
+  const w = new World({ oneRead: true, anyStatus: true, pair: false });
+  const h = buy(
+    {
+      baseUrl: "http://rung.test",
+      wallet: { provider: w.signer(), publicKey: USER.publicKey },
+      mint: MINT,
+      amountLamports: AMOUNT,
+      rungsBps: RUNGS,
+      capBps: 5_000,
+      config: CONFIG,
+      fetch: backend(w),
+      chain: w.chain(),
+      transport: w.transport(),
+      loadMarket: async () => {
+        tries++;
+        throw new Error("429 Too Many Requests");
+      },
+      tokenAccountRent: 2_039_280n,
+      clock,
+    },
+    {},
+  );
+  await assert.rejects(h.result, /429/);
+  assert.ok(clock.t <= READ_RETRY_BUDGET_MS, `${clock.t} ms`);
+  assert.ok(tries >= 2 && tries <= Math.floor(READ_RETRY_BUDGET_MS / PASS_LAG_WAIT_MS) + 1, `${tries} tries`);
+  assert.equal(w.signCalls, 0);
+});
+
+test("second review 11 Dec: on mainnet's road a wallet check that would fail is named; the floor reads as a balance", async () => {
+  const gone = await drive(SCENARIOS["23e mainnet's road: the wallet's check would fail, the bundle is dropped until the buy expires"]);
+  assert.equal(gone.result?.outcome, "not-bought");
+  assert.equal(gone.result?.walletGuardWouldFail?.source, "price");
+  const need = card.tokensText(gone.result!.walletGuardWouldFail!.requiredTokens!);
+  assert.ok(gone.frames.at(-1)!.text.includes(`<${B.walletGuardWouldFail(need)}>`), gone.frames.at(-1)!.text);
+  const held = await drive(SCENARIOS["23f the user already holds the token: the wallet's floor is shown as a balance, no 'tighter' sentence"]);
+  assert.equal(held.result?.outcome, "filled");
+  const floor = card.tokensText((EXPECTED * 75n) / 100n);
+  assert.ok(held.frames.at(-1)!.text.includes(`<${B.walletGuardsAdded(floor)}>`), held.frames.at(-1)!.text);
 });
 
 test("scenario 22 a second buy of the same token right after the first: its own record, fills", async () => {

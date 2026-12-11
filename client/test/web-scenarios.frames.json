@@ -335,7 +335,7 @@
  "16a the block engine refuses every buy": [
   "+0 building | Building the buy… [waiting / waiting / waiting]",
   "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
-  "+1 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting]",
+  "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting]",
   "+183 not-bought | Not bought. [tried / not used / not used] <Nothing was paid.> <The network's block engine did not accept the buy, so it never reached the chain. Try again in a moment.> <Reason: slot 1151 is past valid_until_slot 1150>",
   "end | not-bought"
  ],
@@ -433,7 +433,7 @@
   "+0 building | Building the buy… [waiting / waiting / waiting]",
   "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
   "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting] <Your wallet added its own safety checks: it cancels the buy if your balance of this token would end below 3,525,607.07. That is tighter than your max slippage.>",
-  "+1 not-bought | Not bought. [tried / not used / not used] <Your wallet added its own safety checks: it cancels the buy if your balance of this token would end below 3,525,607.07. That is tighter than your max slippage.> <Your wallet's own safety check cancelled the buy: fewer tokens would have arrived than it requires. The network fee was paid; nothing else.> <You can buy again at the current price.> <Reason: the buy landed and failed: the wallet's own guard (Lighthouse) failed: Lighthouse: error (6001)>",
+  "+1 not-bought | Not bought. [tried / not used / not used] <Your wallet added its own safety checks: it cancels the buy if your balance of this token would end below 3,525,607.07. That is tighter than your max slippage.> <One of your wallet's own safety checks failed, so the buy was cancelled on chain. The network fee was paid; nothing else.> <You can buy again at the current price.> <Reason: the buy landed and failed: the wallet's own guard (Lighthouse) failed: Lighthouse: error (6001)>",
   "end | not-bought"
  ],
  "23d the wallet adds a Lighthouse instruction that is not a check: refused, nothing sent": [
@@ -465,6 +465,49 @@
   "+0 cancel pressed | Cancelling. Reject the request in your wallet: the buy will not be sent even if you approve it. [waiting / waiting / waiting]",
   "+16 not-bought | The buy could not start. Nothing was sent. [not used / not used / not used] <Nothing was paid.> <Try again in a moment. If it keeps failing, reload the page.> <Reason: HTTP 502 Bad Gateway>",
   "end | error: HTTP 502 Bad Gateway"
+ ],
+ "25a the relay answers 502 to the buy's bundle, then the reads fail for good: the buy may still fill": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
+  "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting]",
+  "+17 not-bought | The connection to the Solana network dropped while your buy was out. [tried / not used / not used] <Your signed buy may still fill until it expires, about 30 seconds after you approved. Check your wallet's activity before you buy again.> <Reason: 429 Too Many Requests>",
+  "end | error: 429 Too Many Requests"
+ ],
+ "25b one 429 on the market, the rent and the price reads: fills as if nothing happened": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+2 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
+  "+2 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting]",
+  "+3 filled | Bought on level 1. [filled / not used / not used]",
+  "receipt | Filled on: level 1 (up to 1%)",
+  "receipt | Tokens received: 3,529,136.21",
+  "receipt | Against the price you saw: the same price",
+  "receipt | Spent on the token: 0.1 SOL",
+  "receipt | Transaction: explorer link",
+  "end | filled"
+ ],
+ "25c a continuous 429 on the market read: could not start, nothing was sent": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+16 not-bought | The buy could not start. Nothing was sent. [not used / not used / not used] <Nothing was paid.> <Try again in a moment. If it keeps failing, reload the page.> <Reason: 429 Too Many Requests>",
+  "end | error: 429 Too Many Requests"
+ ],
+ "23e mainnet's road: the wallet's check would fail, the bundle is dropped until the buy expires": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
+  "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting] <Your wallet added its own safety checks: it cancels the buy if your balance of this token would end below 3,525,607.07. That is tighter than your max slippage.>",
+  "+183 not-bought | Not bought. [tried / not used / not used] <Your wallet added its own safety checks: it cancels the buy if your balance of this token would end below 3,525,607.07. That is tighter than your max slippage.> <Your wallet's own safety check would have cancelled the buy: at the price then, fewer tokens would have arrived than it requires (3,525,607.07). Nothing was paid.> <You can buy again at the current price.> <Reason: slot 1151 is past valid_until_slot 1150; the wallet's own guard (Lighthouse) would have cancelled the buy: at the last price it returns about 3511636363635 tokens, 3525607076411 must arrive>",
+  "end | not-bought"
+ ],
+ "23f the user already holds the token: the wallet's floor is shown as a balance, no 'tighter' sentence": [
+  "+0 building | Building the buy… [waiting / waiting / waiting]",
+  "+0 waiting-for-wallet | Approve the transaction in your wallet. [waiting / waiting / waiting]",
+  "+0 sending | Sent. Trying level 1, up to 1%… [open / waiting / waiting] <Your wallet added its own safety checks: it cancels the buy if your balance of this token would end below 2,646,852.15.>",
+  "+1 filled | Bought on level 1. [filled / not used / not used] <Your wallet added its own safety checks: it cancels the buy if your balance of this token would end below 2,646,852.15.>",
+  "receipt | Filled on: level 1 (up to 1%)",
+  "receipt | Tokens received: 3,529,136.21",
+  "receipt | Against the price you saw: the same price",
+  "receipt | Spent on the token: 0.1 SOL",
+  "receipt | Transaction: explorer link",
+  "end | filled"
  ],
  "22 a second buy of the same token": [
   "+1 building | Building the buy… [waiting / waiting / waiting]",

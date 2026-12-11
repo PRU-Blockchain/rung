@@ -188,6 +188,10 @@ export interface WorldOpts {
   refuseLanded?: boolean;
   /** The first N buy submissions are refused by the transport (and do not land). */
   refuseFirst?: number;
+  /** The transport's answer to those refusals (default "HTTP 429"). */
+  refuseDetail?: string;
+  /** Mainnet's road (`bundleOnly=true`): a buy that would fail (a wallet guard short of its floor) is dropped, not landed. */
+  bundleOnly?: boolean;
   onSlot?: (slot: bigint, w: World) => void;
   /**
    * A chain read that fails: return an error to throw it (an RPC answering 429 or 500, a node
@@ -348,6 +352,7 @@ export class World {
     // receive at least the floor or the whole transaction fails. The error code is not Lighthouse's real one; the
     // sender reads only which program failed.
     const guardAt = buy.instructions.findIndex((i) => (tokenFloorOf(i) ?? 0n) > tokens);
+    if (guardAt >= 0 && this.o.bundleOnly) return false;
     if (guardAt >= 0) {
       const l = LIGHTHOUSE_PROGRAM.toBase58();
       const id = RUNG_PROGRAM_ID.toBase58();
@@ -387,7 +392,7 @@ export class World {
         if (this.landed.has(sigOf(buy))) return this.o.refuseLanded ? { accepted: false, detail: "bundle already processed" } : { accepted: true };
         if (this.refused < (this.o.refuseFirst ?? 0)) {
           this.refused++;
-          return { accepted: false, detail: "HTTP 429" };
+          return { accepted: false, detail: this.o.refuseDetail ?? "HTTP 429" };
         }
         if (this.o.land === "never") return { accepted: true };
         if (this.dropped < (this.o.dropFirst ?? 0)) {
