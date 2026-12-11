@@ -271,3 +271,20 @@ test("GET /api/replay: many empty replays within a minute share one megafilter c
   await getFrom(env, `/api/replay?mint=${c.v.mint}`);
   assert.equal(w.seen.megafilter, 2);
 });
+
+test("GET /api/active: one token that is trading now, from the same kept megafilter answer; null without a key", async () => {
+  const c = olderCurve();
+  const w = world({ ...c, rows: c.v.rows, megafilter: LIVE_PAGE });
+  let now = (c.newest + 7200) * 1000;
+  const env = envOf(w, 0, { coingeckoApiKey: CG_KEY, now: () => now, state: memoryState({ now: () => now }) });
+  const first = await json(await getFrom(env, "/api/active"));
+  assert.equal(first.status, 200);
+  assert.equal(first.body.token.mint, LIVE_MINT);
+  // An empty replay right after uses the kept answer: still one megafilter call.
+  assert.equal((await json(await getFrom(env, `/api/replay?mint=${c.v.mint}`))).body.suggestion.mint, LIVE_MINT);
+  await getFrom(env, "/api/active");
+  assert.equal(w.seen.megafilter, 1);
+  const noKey = await json(await getFrom(envOf(world({ ...c, rows: c.v.rows, megafilter: LIVE_PAGE }), 0, {}), "/api/active"));
+  assert.equal(noKey.status, 200);
+  assert.equal(noKey.body.token, null);
+});

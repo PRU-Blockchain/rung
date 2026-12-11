@@ -30,7 +30,7 @@ A ladder instead of one try already removes about 60% of the room for bots. Meas
 
 1. [rungbot.xyz/demo](https://rungbot.xyz/demo) plays a real mainnet buy in the buy card, step by step, and ends on its receipt with the transaction link.
 2. [rungbot.xyz/replay](https://rungbot.xyz/replay): paste any pump.fun token address and see its ladder and its last buys re-checked under two rules. If the token has not traded in the last hour, the page suggests one that is trading now.
-3. [rungbot.xyz](https://rungbot.xyz): paste a token address and see its ladder before you connect anything.
+3. [rungbot.xyz](https://rungbot.xyz), **Try the demo**: one click fills in a token that is trading now and shows its measured ladder; change the token or the amount and press Buy (demo). The result is worked out from three live mainnet price reads, the way the program compares them. Nothing is sent.
 
 **With a wallet (Phantom or Solflare):** connect, press Buy and approve one transaction in your wallet within about 30 seconds. Free during the hackathon. *Data by CoinGecko API.*
 
@@ -63,7 +63,7 @@ Rung placed 2nd overall at the Dev3pack Global Hackathon (Nov 27–29, 2026), ou
 | CoinGecko onchain endpoint | What it feeds | Code |
 |---|---|---|
 | `/networks/solana/pools/{address}/trades/range` (pool trades by range) | **In the product, on every ladder:** the token's latest trades (up to 600 per refresh; the rule weighs the latest buys, up to 100 per level) set the three levels on the buy card and on the replay page. In the measurements: the trade lists of the November windows and of the 8 Dec window | [`coingecko.ts`](service/src/ladder/coingecko.ts); [`collect.mjs`](measure/coingecko/collect.mjs), [`live-window.mjs`](measure/coingecko/live-window.mjs) |
-| `/pools/megafilter` (networks=solana, dexes=pump-fun,pumpswap) | **In the product:** when a token has not traded in the last hour, the replay page suggests a pump.fun token that is trading now: the busiest one on CoinGecko's 5-minute trending page (one call, kept 60 s). In the measurements: finding the curves and pools that trade during a window; picking active pools for the delay measurement | [`coingecko.ts`](service/src/ladder/coingecko.ts); [`live-window.mjs`](measure/coingecko/live-window.mjs), [`live-lag.mjs`](measure/coingecko/live-lag.mjs) |
+| `/pools/megafilter` (networks=solana, dexes=pump-fun,pumpswap) | **In the product:** when a token has not traded in the last hour, the replay page suggests a pump.fun token that is trading now: the busiest one on CoinGecko's 5-minute trending page (one call, kept 60 s). The site's demo starts with the same token. In the measurements: finding the curves and pools that trade during a window; picking active pools for the delay measurement | [`coingecko.ts`](service/src/ladder/coingecko.ts); [`live-window.mjs`](measure/coingecko/live-window.mjs), [`live-lag.mjs`](measure/coingecko/live-lag.mjs) |
 | `/networks/solana/new_pools` (new pools) | Pools created during the window | [`live-window.mjs`](measure/coingecko/live-window.mjs) |
 | `/networks/solana/pools/{address}/trades` (recent pool trades) | The delay measurement: the list ran a median 11 s behind the chain in a 30-minute run | [`live-lag.mjs`](measure/coingecko/live-lag.mjs) |
 | `/networks/solana/pools/multi/{addresses}` (pool details) | Pool attributes (creation time, composition and others) of the window's venues | [`collect.mjs`](measure/coingecko/collect.mjs), [`live-window.mjs`](measure/coingecko/live-window.mjs) |
@@ -221,8 +221,8 @@ RUNG_RELAYER_EPHEMERAL=1          # a throwaway relayer: ladders and replays wor
 ```bash
 cargo build-sbf --arch v3 --tools-version v1.58 && cargo +stable test -p rung   # 310 Rust tests of the program (LiteSVM), 7 of them attack tests
 (cd client && npm ci && npm test)       # 317 client tests
-(cd service && npm ci && npm test)      # 225 service tests
-(cd web && npm ci && npm test)          # 49 web tests
+(cd service && npm ci && npm test)      # 226 service tests
+(cd web && npm ci && npm test)          # 56 web tests
 ```
 
 ## Risk controls
