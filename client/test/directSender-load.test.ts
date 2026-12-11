@@ -27,6 +27,7 @@ import {
   PASS_PAUSE_STOP_SLOTS,
   PASS_PROBE_AFTER_SUBMIT_MS,
   PASS_LAG_WAIT_MS,
+  READ_RETRIES,
   REFERENCE_RECORD_DISCRIMINATOR,
   RUNG_EVENT,
   RUNG_PROGRAM_ID,
@@ -194,8 +195,9 @@ interface Script {
   transportMs?: number;
   /** From this slot on the node answering the price read is stuck there (its slot and its state). */
   priceStuckAt?: bigint;
-  /** The n-th price read (1-based) fails. */
+  /** The n-th price read (1-based) fails, and the `priceFailsFor - 1` after it (default 1). */
   priceFailsAt?: number;
+  priceFailsFor?: number;
   /** The status read made in a pause after a submission (the probe) fails. */
   probeFails?: boolean;
   /** The user presses cancel while the first probe read is in flight. */
@@ -322,7 +324,8 @@ class FakeNet {
       getAccountInfoAndContext: (pk: PublicKey, commitment: string) => {
         const n = ++this.priceReads;
         return this.rpc("getAccountInfo", () => {
-          if (n === this.s.priceFailsAt) throw new Error("price node error");
+          const from = this.s.priceFailsAt;
+          if (from !== undefined && n >= from && n < from + (this.s.priceFailsFor ?? 1)) throw new Error("price node error");
           const stuck = this.s.priceStuckAt !== undefined && this.processed() >= this.s.priceStuckAt;
           const at = stuck ? this.s.priceStuckAt! : commitment === "processed" ? this.processed() : this.confirmed();
           return { context: { slot: Number(at) }, value: stuck ? this.accountAt(pk, at) : this.account(pk, commitment) };
@@ -671,8 +674,9 @@ test("the pause ends before the last slots even when the pass before it took lon
   assert.deepEqual(late, [], "no pause runs into the last slots");
 });
 
+// Second review, 11 Dec 2026: the price read is tried again too, so here it fails for longer than its retries.
 test("a price read that fails in price-slot mode: the pass reads a fresh slot, and the loop still ends at valid_until_slot", async () => {
-  const m = await measure({ price: () => up(0), acceptFromSlot: 1n << 60n, approvalMs: APPROVAL_MS, priceFailsAt: 8 });
+  const m = await measure({ price: () => up(0), acceptFromSlot: 1n << 60n, approvalMs: APPROVAL_MS, priceFailsAt: 8, priceFailsFor: READ_RETRIES + 1 });
   assert.equal(m.result.outcome, "not-bought");
   assert.match(m.result.reason, /valid_until_slot/);
   const failed = m.net.log.find((x) => /price could not be read/.test(x.e.reason))!;
@@ -683,13 +687,15 @@ test("a price read that fails in price-slot mode: the pass reads a fresh slot, a
   assert.ok(slotReads.some((c) => c.t < failed.t && c.t > failed.t - 500), "read right after the failed price read");
 });
 
-test("the pause's status read failing: the error surfaces as in a pass (the run rejects)", async () => {
+// Changed 11 Dec 2026 (QA): a failed read is read again (READ_RETRIES) instead of ending a run whose buy is already
+// out; before, the run rejected here and the card said the buy "could not start".
+test("the pause's status read failing: it is read again after a short wait, and the run goes on to its end", async () => {
   let net: FakeNet | undefined;
-  await assert.rejects(
-    measure({ price: () => up(0), acceptFromSlot: 1n << 60n, approvalMs: APPROVAL_MS, probeFails: true }, undefined, (n) => (net = n)),
-    /status node error/,
-  );
+  const m = await measure({ price: () => up(0), acceptFromSlot: 1n << 60n, approvalMs: APPROVAL_MS, probeFails: true }, undefined, (n) => (net = n));
   assert.ok(net!.calls.some((c) => c.probe), "it was the pause's status read");
+  assert.equal(m.result.outcome, "not-bought");
+  assert.match(m.result.reason, /valid_until_slot/);
+  assert.ok(m.result.log.some((e) => /a chain read failed \(getSignatureState\): status node error/.test(e.reason)));
 });
 
 test("a cancel pressed while the pause's status read is in flight goes out right after it", async () => {

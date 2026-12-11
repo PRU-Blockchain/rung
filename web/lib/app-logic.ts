@@ -315,11 +315,142 @@ export interface Live {
   error?: boolean;
   /** The buy landed and failed: its network fee was paid. */
   landedFailed?: boolean;
+  /** It failed in the wallet's own safety check (Lighthouse), not in the buy. */
+  guardFailed?: boolean;
+  /** Nothing landed and the wallet's own check would have cancelled the buy (`DirectRunResult.walletGuardWouldFail`). */
+  guardWouldFail?: { source: "price" | "simulation"; requiredTokens?: bigint };
   /** Not bought because the wallet approval used up the buy's lifetime. */
   slowApproval?: boolean;
+  /** What the running buy does now (`BuyState` "progress"): submitting, or waiting because of the price, or its landing seen. */
+  now?: BuyProgress;
+  /** No level can be raised for this buy (its reference record was not written in time). */
+  noRaise?: boolean;
+  /** The user pressed Cancel (`askCancel`). */
+  cancelAsked?: boolean;
+  /** The run stopped with an error after the buy was submitted: it may still land. */
+  lostTrack?: boolean;
+  /** The buy itself was handed to the network at least once (`BuyState` "submitted"): it may fill even if the run stops. */
+  submitted?: boolean;
+  /** The wallet signed but returned another transaction than the one built (refused by the check, nothing sent). */
+  walletTxRefused?: boolean;
+  /** That other transaction only added the wallet's own Lighthouse guard instructions. */
+  walletGuard?: boolean;
+  /** Not bought: why, read from the run's log (`endWhyOf`). */
+  endWhy?: EndWhy;
+  /** The balance read before the buy may not cover a first buy's account rent (`fundsCheck`). */
+  lowFunds?: boolean;
+  /** The balance read before the buy did not cover it: stopped before the wallet (`fundsCheck`). */
+  fundsShort?: boolean;
 }
 
+/** As `BuyProgress` in @rung/client/web (client/src/web/buy.ts). */
+export type BuyProgress = "trying" | "above-open" | "above-levels" | "above-cap" | "landing";
+export type EndWhy = "above-open" | "above-levels" | "above-cap" | "raise-not-landed" | "network-refused" | "simulation-refused" | "expired";
+
 export const IDLE: Live = { phase: "idle", open: 0 };
+
+/** Cancel pressed: remembered on a running buy (the headline says it is cancelling), ignored otherwise. */
+export const askCancel = (l: Live): Live => (isRunning(l) ? { ...l, cancelAsked: true } : l);
+
+/** The Lighthouse program: a wallet (Solflare) can append its own guard instructions to a transaction. */
+export const LIGHTHOUSE_PROGRAM = "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95";
+
+/**
+ * True when a refusal of the wallet's transaction (`checkWalletSignedBuy`) is about the wallet's own safety checks:
+ * a guard rule refused them ("wallet guard: ..."), or (a run of before 11 Dec 2026) only extra instructions, all of
+ * the Lighthouse program, besides the ones built.
+ */
+export function isWalletGuard(reason: string): boolean {
+  if (/\bwallet guard: /.test(reason)) return true;
+  const m = /instructions besides ComputeBudget where \d+ were built: returned \[([^\]]*)\], built \[([^\]]*)\]/.exec(reason);
+  if (!m) return false;
+  const left = m[1].split(",").map((x) => x.trim()).filter(Boolean);
+  for (const b of m[2].split(",").map((x) => x.trim()).filter(Boolean)) {
+    const i = left.indexOf(b);
+    if (i < 0) return false;
+    left.splice(i, 1);
+  }
+  return left.length > 0 && left.every((x) => x === LIGHTHOUSE_PROGRAM);
+}
+
+const WAIT_WHY: Record<string, EndWhy> = { "beyond-open-level": "above-open", "beyond-rung-2": "above-levels", "beyond-cap": "above-cap" };
+
+/** Why a run ended without a fill, from its log: the last price decision, or a network that refused every submission. */
+export function endWhyOf(r?: Pick<DirectRunResult, "log">): EndWhy | undefined {
+  const log = r?.log;
+  if (!log) return undefined;
+  const accepted = log.some((e) => e.action === "submit-buy" || e.action === "submit-bundle");
+  const refused = log.filter((e) => e.action === "transport-refused");
+  // Devnet's road simulates first and refuses what would fail ("simulation failed"): no block engine was involved.
+  if (!accepted && refused.length > 0) return refused.every((e) => /simulation failed/.test(e.reason)) ? "simulation-refused" : "network-refused";
+  const last = log.filter((e) => e.action === "submit-buy" || e.action === "submit-bundle" || (e.action === "wait" && e.reason in WAIT_WHY)).at(-1);
+  if (last?.action === "wait") return WAIT_WHY[last.reason];
+  // The buy went out while a raise was handed out and the chain did not show it yet (sender: "the price needs level ...").
+  return last?.reason.startsWith("the price needs level") ? "raise-not-landed" : "expired";
+}
+
+/** The receipt's first fee estimate: the 5,000-lamport signature fee and the buy's priority fee, with room. */
+const FEE_ROOM = 10_000n;
+/** Rent of a 165-byte token account: a first buy of a token creates one. */
+const TOKEN_ACCOUNT_RENT = 2_039_280n;
+
+/**
+ * The balance read before a buy against what it needs. `short`: below the amount, the tip and the fee, so the buy cannot
+ * fill: stopped before the wallet opens. `maybe-short`: it may not cover a first buy's token account rent as well.
+ * An unread balance (null) is `ok`: the buy goes on.
+ */
+export function fundsCheck(i: { balance: bigint | null; amount: bigint; tip?: bigint }): { kind: "ok" | "maybe-short" } | { kind: "short"; message: string } {
+  if (i.balance === null) return { kind: "ok" };
+  const need = i.amount + (i.tip ?? 0n) + FEE_ROOM;
+  if (i.balance < need) return { kind: "short", message: APP.buy.notEnoughSol(solText(i.balance), solText(need)) };
+  return { kind: i.balance < need + TOKEN_ACCOUNT_RENT ? "maybe-short" : "ok" };
+}
+
+/** The card's state when Buy is pressed, after the balance read: stopped at once when the funds are short. */
+export function startLive(funds: ReturnType<typeof fundsCheck>): Live {
+  if (funds.kind === "short") return { phase: "not-bought", open: 0, error: true, fundsShort: true, reason: funds.message };
+  return { phase: "building", open: 0, lowFunds: funds.kind === "maybe-short" || undefined };
+}
+
+/** The wallet's own safety checks on an accepted buy (`SignGuards` in @rung/client/web), as far as the card reads them. */
+export interface WalletGuardsSeen {
+  count: number;
+  /** The fewest tokens the wallet requires to arrive. */
+  minTokens?: bigint;
+  /** The fewest tokens the buy itself accepts at the max slippage. */
+  capFloorTokens?: bigint;
+  /** The user's balance of the token before the buy; undefined: not known. */
+  balanceBeforeTokens?: bigint;
+}
+
+/**
+ * One line for the wallet's own safety checks: its token floor as it is (the balance after the buy), and whether it is
+ * tighter than the max slippage: what must arrive (floor - balance before) against the buy's own floor. Without the
+ * balance before, that is not said.
+ */
+export function walletGuardsLine(g: WalletGuardsSeen): string {
+  const B = APP.buy;
+  if (g.minTokens === undefined) return B.walletGuardsPlain;
+  const line = B.walletGuardsAdded(tokensText(g.minTokens));
+  const tighter = g.capFloorTokens !== undefined && g.balanceBeforeTokens !== undefined && g.minTokens - g.balanceBeforeTokens > g.capFloorTokens;
+  return tighter ? `${line} ${B.walletGuardsTight}` : line;
+}
+
+/** The line under the status for what the wallet did to the transaction (null: nothing to say). */
+export function walletChangeText(r: {
+  verdict:
+    | { accepted: false; reason: string }
+    | { accepted: true; changed: false }
+    | { accepted: true; changed: true; priorityFeeLamportsBefore: bigint; priorityFeeLamportsAfter: bigint; guards?: WalletGuardsSeen };
+}): string | null {
+  const v = r.verdict;
+  if (!v.accepted) return isWalletGuard(v.reason) ? null : APP.buy.walletChangeRefused;
+  if (!v.changed) return null;
+  const fee = APP.buy.walletChanged(solText(v.priorityFeeLamportsBefore), solText(v.priorityFeeLamportsAfter));
+  if (!v.guards || v.guards.count === 0) return fee;
+  const guards = walletGuardsLine(v.guards);
+  return v.priorityFeeLamportsBefore === v.priorityFeeLamportsAfter ? guards : `${guards} ${fee}`;
+}
 
 export const isRunning = (l: Live) => l.phase === "building" || l.phase === "wallet" || l.phase === "sending";
 export const isDone = (l: Live) => l.phase === "filled" || l.phase === "not-bought" || l.phase === "cancelled";
@@ -335,25 +466,54 @@ export function slowApproval(r?: { signSlot?: bigint; walletReturnedSlot?: bigin
 }
 
 const landedFailed = (r?: Pick<DirectRunResult, "log">) => Boolean(r?.log?.some((e) => e.action === "landed-failed"));
+const guardFailed = (r?: Pick<DirectRunResult, "walletGuardFailed">) => Boolean(r?.walletGuardFailed);
 
 /** One state of `buy()` applied to the page's live state. */
 export function nextLive(prev: Live, s: BuyState): Live {
   switch (s.state) {
     case "building":
-      return { phase: "building", open: 0 };
+      // A Cancel pressed and the funds flag set by the page before the first state are kept.
+      return { phase: "building", open: 0, cancelAsked: prev.cancelAsked, lowFunds: prev.lowFunds };
     case "waiting-for-wallet":
-      return { ...prev, phase: "wallet" };
+      // Never back to the wallet step once the buy loop runs.
+      return prev.phase === "sending" ? prev : { ...prev, phase: "wallet" };
+    case "submitted":
+      return { ...prev, submitted: true };
     case "sending":
       return { ...prev, phase: "sending", open: Math.max(prev.open, 1) };
     case "level-opened":
       // set_level(1) opens the second level, set_level(2) the third.
-      return { ...prev, phase: "sending", open: Math.min(3, Math.max(prev.open, s.level + 1)) };
+      // The price line was about the level before: cleared until the next one comes.
+      return { ...prev, phase: "sending", open: Math.min(3, Math.max(prev.open, s.level + 1)), now: undefined };
+    case "progress":
+      return isRunning(prev) ? { ...prev, now: s.now } : prev;
+    case "no-raise":
+      return { ...prev, noRaise: true };
     case "filled":
       return { ...prev, phase: "filled", filledLevel: s.result.fill ? s.result.fill.rungIndex + 1 : undefined, reason: s.result.reason };
-    case "not-bought":
-      return { ...prev, phase: "not-bought", reason: s.reason, refused: s.refused, error: s.error, landedFailed: landedFailed(s.result), slowApproval: slowApproval(s.result) };
+    case "not-bought": {
+      const guard = Boolean(s.refused) && isWalletGuard(s.reason);
+      return {
+        ...prev,
+        phase: "not-bought",
+        // The wallet guard's technical reason stays under Details (the log), not on the card.
+        reason: guard ? undefined : s.reason,
+        refused: s.refused,
+        error: s.error,
+        landedFailed: landedFailed(s.result),
+        guardFailed: guardFailed(s.result),
+        guardWouldFail: s.result?.walletGuardWouldFail,
+        slowApproval: slowApproval(s.result),
+        // An error once the buy was submitted: it may still land. Not before (review, 11 Dec 2026): a run that never
+        // handed the buy to the network has nothing out, whatever phase the card was in.
+        lostTrack: Boolean(s.error) && Boolean(prev.submitted),
+        walletTxRefused: Boolean(s.refused) && s.reason.startsWith("the wallet's transaction is refused"),
+        walletGuard: guard,
+        endWhy: s.refused || s.error ? undefined : endWhyOf(s.result),
+      };
+    }
     case "cancelled":
-      return { ...prev, phase: "cancelled", reason: s.reason, landedFailed: landedFailed(s.result) };
+      return { ...prev, phase: "cancelled", reason: s.reason, landedFailed: landedFailed(s.result), guardFailed: guardFailed(s.result) };
     default:
       return prev;
   }
@@ -362,17 +522,26 @@ export function nextLive(prev: Live, s: BuyState): Live {
 /** The status line for the live state. */
 export function statusText(l: Live, rungsBps: readonly number[]): string {
   const S = APP.buy.state;
+  const open = Math.max(1, l.open);
   switch (l.phase) {
     case "building":
-      return S.building;
+      return l.cancelAsked ? S.cancelling : S.building;
     case "wallet":
-      return S.wallet;
+      return l.cancelAsked ? S.cancelWallet : S.wallet;
     case "sending":
+      if (l.cancelAsked) return S.cancelling;
+      if (l.now === "landing") return S.landing;
+      if (l.now === "above-cap") return S.aboveCap;
+      if (l.now === "above-levels") return S.aboveLevels(pctText(rungsBps[2]));
+      if (l.now === "above-open") return (l.noRaise ? S.aboveOpenNoRaise : S.aboveOpen)(open, pctText(rungsBps[open - 1]));
       return l.open <= 1 ? S.sending(pctText(rungsBps[0])) : S.level(l.open);
     case "filled":
-      return l.filledLevel ? S.filled(l.filledLevel) : APP.buy.receiptHeading;
+      if (!l.filledLevel) return APP.buy.receiptHeading;
+      return l.cancelAsked ? S.filledAfterCancel(l.filledLevel) : S.filled(l.filledLevel);
     case "not-bought":
-      return l.refused ? S.refused : l.error ? S.error : S.notBought;
+      if (l.refused) return l.walletGuard ? S.walletGuard : l.walletTxRefused ? S.walletTxRefused : S.refused;
+      if (l.error) return l.lostTrack ? S.noContact : S.error;
+      return S.notBought;
     case "cancelled":
       return S.cancelled;
     default:
@@ -386,7 +555,8 @@ export type StepState = "pending" | "open" | "tried" | "filled" | "unused";
 export function stepStates(l: Live): [StepState, StepState, StepState] {
   return [1, 2, 3].map((n): StepState => {
     if (l.phase === "filled" && l.filledLevel) return n === l.filledLevel ? "filled" : n < l.filledLevel ? "tried" : "unused";
-    if (isRunning(l)) return n <= l.open ? "open" : "pending";
+    // While running: a level the price has passed reads "tried", the one being tried "open".
+    if (isRunning(l)) return n < l.open ? "tried" : n === l.open ? "open" : "pending";
     if (l.phase === "idle") return "pending";
     return n <= l.open ? "tried" : "unused";
   }) as [StepState, StepState, StepState];
@@ -406,13 +576,32 @@ export function rungSourceText(r: { source?: string | null; horizonSlots: number
 
 /** The line for "not bought" / "cancelled": what was paid. */
 export function paidLine(l: Live): string {
+  if (l.lostTrack) return APP.buy.noContactPaid;
+  if (l.guardFailed) return APP.buy.walletGuardFailed;
+  if (l.guardWouldFail) {
+    const need = l.guardWouldFail.requiredTokens;
+    return need !== undefined ? APP.buy.walletGuardWouldFail(tokensText(need)) : APP.buy.walletGuardWouldFailPlain;
+  }
   return l.landedFailed ? APP.buy.landedFailed : APP.buy.nothingPaid;
 }
 
-/** Under "Not bought.": why, in words, when the buy ran out without filling (not for a refusal, an error or a landed failure). */
+/** Under "Not bought.": why, in words, and what to do next. Null where the headline or its own line already says it. */
 export function notBoughtWhy(l: Live, rungsBps: readonly number[]): string | null {
-  if (l.phase !== "not-bought" || l.refused || l.error || l.landedFailed) return null;
-  return l.open >= 3 && rungsBps.length >= 3 ? APP.buy.notBoughtAllLevels(pctText(rungsBps[2])) : APP.buy.notBoughtExpired;
+  const B = APP.buy;
+  if (l.phase !== "not-bought" || l.slowApproval || l.lostTrack) return null;
+  if (l.refused) return l.walletGuard ? B.walletGuardNext : l.walletTxRefused ? B.walletTxRefusedNext : null;
+  if (l.error) return l.fundsShort ? null : B.errorNext;
+  if (l.landedFailed || l.guardWouldFail) return B.landedFailedNext;
+  const open = Math.max(1, l.open);
+  let why: string;
+  if (l.endWhy === "above-cap") why = B.notBoughtCap;
+  else if (l.endWhy === "network-refused") why = B.notBoughtNetwork;
+  else if (l.endWhy === "simulation-refused") why = B.notBoughtSimulation;
+  else if (l.endWhy === "raise-not-landed" && l.open >= 2) why = B.notBoughtRaise(l.open);
+  else if ((l.endWhy === "above-levels" || l.endWhy === "above-open") && l.open < 3) why = B.notBoughtNoRaise(open, pctText(rungsBps[open - 1] ?? 0));
+  else if (l.endWhy === "above-levels" || (l.endWhy === undefined && l.open >= 3)) why = B.notBoughtAllLevels(pctText(rungsBps[2] ?? 0));
+  else why = B.notBoughtExpired;
+  return l.lowFunds && (l.endWhy === "expired" || l.endWhy === "network-refused") ? `${why} ${B.notBoughtLowFunds}` : why;
 }
 
 // --- the receipt -----------------------------------------------------------------------------------

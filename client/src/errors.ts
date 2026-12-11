@@ -4,6 +4,7 @@
 // is read from the logs (the first `Program <id> failed` line is the innermost).
 
 import { PublicKey } from "@solana/web3.js";
+import { LIGHTHOUSE } from "./lighthouse";
 
 import {
   COMPUTE_BUDGET_PROGRAM_ID,
@@ -213,7 +214,9 @@ export function describeFailure(f: Failure): string {
           ? "PumpSwap"
           : f.programId.equals(COMPUTE_BUDGET_PROGRAM_ID)
           ? "compute budget"
-          : f.programId.toBase58()
+          : f.programId.equals(LIGHTHOUSE.programId)
+            ? "Lighthouse"
+            : f.programId.toBase58()
     : "unknown program";
   const what = f.code !== undefined ? `${f.name ?? "error"} (${f.code})` : JSON.stringify(f.raw);
   return `${who}: ${what}`;

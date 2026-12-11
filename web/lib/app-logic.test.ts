@@ -8,6 +8,12 @@ import { getJson } from "./app-api.ts";
 import { APP } from "./app-copy.ts";
 import { COPY } from "./copy.ts";
 import {
+  askCancel,
+  isRunning,
+  startLive,
+  fundsCheck,
+  isWalletGuard,
+  walletChangeText,
   slowApproval,
   testRungsFrom,
   withTestRungs,
@@ -170,8 +176,9 @@ test("buy states: the page's live state and its words", () => {
   assert.deepEqual(stepStates(l), ["open", "pending", "pending"]);
   l = nextLive(l, { state: "level-opened", level: 1 });
   assert.equal(statusText(l, rungs), APP.buy.state.level(2));
-  assert.equal(levelOpenedLine(l, rungs), "Level 2 opened: the buy may now fill up to 25% above the reference until it fills or expires.");
-  assert.deepEqual(stepStates(l), ["open", "open", "pending"]);
+  assert.equal(levelOpenedLine(l, rungs), "Level 2 requested: once the network shows it, the buy may fill up to 25% above the reference.");
+  // A level the price has passed does not look like the one being tried.
+  assert.deepEqual(stepStates(l), ["tried", "open", "pending"]);
   const filled = nextLive(l, { state: "filled", result: result({ fill: { rungIndex: 1 } }) });
   assert.equal(statusText(filled, rungs), APP.buy.state.filled(2));
   assert.equal(levelOpenedLine(filled, rungs), null);
@@ -188,14 +195,237 @@ test("buy states: the page's live state and its words", () => {
   assert.equal(paidLine(expired), APP.buy.nothingPaid);
   // Why, in words: two levels tried -> it expired; all three tried -> the price stayed above level 3.
   assert.equal(notBoughtWhy(expired, rungs), APP.buy.notBoughtExpired);
-  const allTried = nextLive(nextLive(l, { state: "level-opened", level: 2 }), { state: "not-bought", reason: "the blockhash expired", result: result({ outcome: "not-bought" }) });
+  // (Since 11 Dec 2026 the "all three" sentence needs the log's last decision to be the price past level 3.)
+  const allTried = nextLive(nextLive(l, { state: "level-opened", level: 2 }), {
+    state: "not-bought",
+    reason: "the blockhash expired",
+    result: result({ outcome: "not-bought", log: [{ action: "submit-buy", reason: "inside level 2" }, { action: "wait", reason: "beyond-rung-2" }] }),
+  });
   assert.equal(notBoughtWhy(allTried, [50, 69, 190]), APP.buy.notBoughtAllLevels("1.9%"));
   assert.equal(notBoughtWhy(refused, rungs), null);
-  assert.equal(notBoughtWhy(error, rungs), null);
+  assert.equal(notBoughtWhy(error, rungs), APP.buy.errorNext);
   const landed = nextLive(l, { state: "not-bought", reason: "landed and failed", result: result({ outcome: "not-bought", log: [{ action: "landed-failed" }] }) });
   assert.equal(paidLine(landed), APP.buy.landedFailed);
   const cancelled = nextLive(l, { state: "cancelled", reason: "level 255" });
   assert.equal(statusText(cancelled, rungs), APP.buy.state.cancelled);
+});
+
+// QA of 11 Dec 2026 (client/test/web-scenarios.test.ts drives these through whole buys).
+const S = APP.buy.state;
+const wait = (reason: string) => ({ action: "wait", reason });
+const sent = { action: "submit-buy", reason: "inside level 0" };
+
+test("while a buy runs: passed levels read 'tried', and the headline says when the price is past a level, the levels or the max", () => {
+  const rungs = [100, 300, 600] as const;
+  let l: Live = nextLive(nextLive(IDLE, { state: "building" }), { state: "sending" });
+  l = nextLive(nextLive(l, { state: "level-opened", level: 1 }), { state: "level-opened", level: 2 });
+  assert.deepEqual(stepStates(l), ["tried", "tried", "open"]);
+  assert.equal(statusText(l, rungs), S.level(3));
+  assert.equal(statusText(nextLive(l, { state: "progress", now: "above-levels" }), rungs), S.aboveLevels("6%"));
+  assert.equal(statusText(nextLive(l, { state: "progress", now: "above-cap" }), rungs), S.aboveCap);
+  assert.equal(statusText(nextLive(l, { state: "progress", now: "landing" }), rungs), S.landing);
+  const back = nextLive(nextLive(l, { state: "progress", now: "above-levels" }), { state: "progress", now: "trying" });
+  assert.equal(statusText(back, rungs), S.level(3));
+  // Level 1 only, the record not usable yet: the next level opens later; without a record, never.
+  const one = nextLive(nextLive(IDLE, { state: "sending" }), { state: "progress", now: "above-open" });
+  assert.equal(statusText(one, rungs), S.aboveOpen(1, "1%"));
+  assert.equal(statusText(nextLive(one, { state: "no-raise" }), rungs), S.aboveOpenNoRaise(1, "1%"));
+});
+
+test("why a buy was not bought, from its log: past level 3, past the max, levels that could not open, refused by the network", () => {
+  const rungs = [100, 300, 600] as const;
+  const three = nextLive(nextLive(nextLive(IDLE, { state: "sending" }), { state: "level-opened", level: 1 }), { state: "level-opened", level: 2 });
+  const end = (from: Live, log: object[], extra: Partial<Live> = {}) =>
+    nextLive({ ...from, ...extra }, { state: "not-bought", reason: "the blockhash expired (block height 9 > 8)", result: result({ outcome: "not-bought", log }) });
+  assert.equal(notBoughtWhy(end(three, [sent, wait("beyond-rung-2")]), rungs), APP.buy.notBoughtAllLevels("6%"));
+  assert.equal(notBoughtWhy(end(three, [sent, wait("beyond-cap")]), rungs), APP.buy.notBoughtCap);
+  const one = nextLive(IDLE, { state: "sending" });
+  assert.equal(notBoughtWhy(end(one, [sent, wait("beyond-open-level")]), rungs), APP.buy.notBoughtNoRaise(1, "1%"));
+  assert.equal(notBoughtWhy(end(one, [{ action: "transport-refused", reason: "buy refused: HTTP 429" }]), rungs), APP.buy.notBoughtNetwork);
+  assert.equal(notBoughtWhy(end(one, [sent]), rungs), APP.buy.notBoughtExpired);
+  // The price needed level 2, set_level(1) was handed out, and the chain never showed it (not landed, or refused).
+  const two = nextLive(one, { state: "level-opened", level: 1 });
+  const raising = { action: "submit-buy", reason: "the price needs level 1 (open: 0); set_level(1) in flight: the buy fills at it only once the chain shows it" };
+  assert.equal(notBoughtWhy(end(two, [sent, raising]), rungs), APP.buy.notBoughtRaise(2));
+  // A balance that may not cover the first buy's account rent is named.
+  assert.equal(notBoughtWhy(end(one, [sent], { lowFunds: true }), rungs), `${APP.buy.notBoughtExpired} ${APP.buy.notBoughtLowFunds}`);
+  // A landed failure says what to do next; its fee line stays.
+  const failed = nextLive(one, { state: "not-bought", reason: "landed and failed", result: result({ outcome: "not-bought", log: [{ action: "landed-failed", reason: "x" }] }) });
+  assert.equal(paidLine(failed), APP.buy.landedFailed);
+  assert.equal(notBoughtWhy(failed, rungs), APP.buy.landedFailedNext);
+  // A slow approval has its own line: no second "expired" sentence; no level shows as tried.
+  const slow = nextLive(nextLive(IDLE, { state: "waiting-for-wallet" }), {
+    state: "not-bought",
+    reason: "the wallet returned late",
+    result: result({ outcome: "not-bought", signSlot: 1n, walletReturnedSlot: 200n, validUntilSlot: 150n }),
+  });
+  assert.equal(slow.slowApproval, true);
+  assert.equal(notBoughtWhy(slow, rungs), null);
+  assert.deepEqual(stepStates(slow), ["unused", "unused", "unused"]);
+});
+
+test("an error after the buy was signed and sent: the card does not say 'nothing was sent'", () => {
+  const rungs = [100, 300, 600] as const;
+  const before = nextLive(nextLive(IDLE, { state: "waiting-for-wallet" }), { state: "not-bought", reason: "config: HTTP 503", error: true });
+  assert.equal(statusText(before, rungs), S.error);
+  assert.equal(notBoughtWhy(before, rungs), APP.buy.errorNext);
+  const after = nextLive(nextLive(nextLive(IDLE, { state: "sending" }), { state: "submitted" }), { state: "not-bought", reason: "HTTP 500 Internal Server Error", error: true });
+  assert.equal(after.lostTrack, true);
+  assert.equal(statusText(after, rungs), S.noContact);
+  assert.equal(paidLine(after), APP.buy.noContactPaid);
+  assert.equal(notBoughtWhy(after, rungs), null);
+});
+
+test("review 11 Dec: 'may still fill' only once a buy was submitted; the wallet step never undoes 'sending'", () => {
+  const rungs = [100, 300, 600] as const;
+  // The loop ran (sending) but no buy was ever submitted (a cancel while the wallet was open, the price past the
+  // levels): an error then means nothing is out.
+  const notOut = nextLive(nextLive(IDLE, { state: "sending" }), { state: "not-bought", reason: "HTTP 502 Bad Gateway", error: true });
+  assert.equal(notOut.lostTrack, false);
+  assert.equal(statusText(notOut, rungs), S.error);
+  // Submitted, then the wallet step arriving late does not take the card back to "approve in your wallet".
+  const out = nextLive(nextLive(nextLive(IDLE, { state: "building" }), { state: "sending" }), { state: "submitted" });
+  assert.equal(out.submitted, true);
+  const late = nextLive(out, { state: "waiting-for-wallet" });
+  assert.equal(late.phase, "sending");
+  assert.equal(nextLive(late, { state: "not-bought", reason: "HTTP 429", error: true }).lostTrack, true);
+  // A new buy starts clean.
+  assert.equal(nextLive(out, { state: "building" }).submitted, undefined);
+});
+
+test("review 11 Dec: a level opening clears the price line of the level before; a devnet simulation refusal is not blamed on a block engine", () => {
+  const rungs = [100, 300, 600] as const;
+  const above = nextLive(nextLive(IDLE, { state: "sending" }), { state: "progress", now: "above-open" });
+  assert.equal(statusText(above, rungs), S.aboveOpen(1, "1%"));
+  const opened = nextLive(above, { state: "level-opened", level: 1 });
+  assert.equal(opened.now, undefined);
+  assert.equal(statusText(opened, rungs), S.level(2));
+  const one = nextLive(IDLE, { state: "sending" });
+  const sim = nextLive(one, {
+    state: "not-bought",
+    reason: "slot 1041 is past valid_until_slot 1040",
+    result: result({ outcome: "not-bought", log: [{ action: "transport-refused", reason: "buy refused: simulation failed: pump: TooMuchSolRequired (6002)" }] }),
+  });
+  assert.equal(sim.endWhy, "simulation-refused");
+  assert.equal(notBoughtWhy(sim, rungs), APP.buy.notBoughtSimulation);
+});
+
+test("the wallet's refusals: not signed, a changed transaction, and the wallet's own Lighthouse guard in plain words", () => {
+  const rungs = [100, 300, 600] as const;
+  const declined = nextLive(nextLive(IDLE, { state: "waiting-for-wallet" }), { state: "not-bought", reason: "the wallet did not sign; nothing was sent", refused: true });
+  assert.equal(statusText(declined, rungs), S.refused);
+  const changed = nextLive(IDLE, { state: "not-bought", refused: true, reason: "the wallet's transaction is refused (the message is the one built but the user's signature does not verify); nothing was sent" });
+  assert.equal(statusText(changed, rungs), S.walletTxRefused);
+  assert.equal(notBoughtWhy(changed, rungs), APP.buy.walletTxRefusedNext);
+  const L2 = "L2TExMFKdjpN9kozasaurPirfHy9P8sbXoAN1qA3S95";
+  const RUNG = "Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio";
+  const TIP = "11111111111111111111111111111111";
+  const guardReason = `the wallet's transaction is refused (the returned transaction has 4 instructions besides ComputeBudget where 2 were built: returned [${RUNG}, ${TIP}, ${L2}, ${L2}], built [${RUNG}, ${TIP}]); nothing was sent`;
+  assert.equal(isWalletGuard(guardReason), true);
+  assert.equal(isWalletGuard(guardReason.replace(`${L2}, ${L2}`, `${L2}, ${TIP}`)), false);
+  const guard = nextLive(IDLE, { state: "not-bought", refused: true, reason: guardReason });
+  assert.equal(statusText(guard, rungs), S.walletGuard);
+  assert.equal(notBoughtWhy(guard, rungs), APP.buy.walletGuardNext);
+  // The technical reason stays under Details (the log), not on the card twice.
+  assert.equal(guard.reason, undefined);
+  const verdict = (reason: string) => ({ verdict: { accepted: false as const, reason: reason.replace(/^the wallet's transaction is refused \(|\); nothing was sent$/g, "") } });
+  assert.equal(walletChangeText(verdict(guardReason)), null);
+  assert.equal(walletChangeText(verdict("the fee payer is X, not the user Y")), APP.buy.walletChangeRefused);
+  assert.equal(walletChangeText({ verdict: { accepted: true, changed: true, priorityFeeLamportsBefore: 1_000n, priorityFeeLamportsAfter: 20_000n } }), APP.buy.walletChanged("0.000001 SOL", "0.00002 SOL"));
+  assert.equal(walletChangeText({ verdict: { accepted: true, changed: false } }), null);
+  // A guard rule's refusal (checkWalletSignedBuy, 11 Dec 2026) reads as the wallet's own checks too.
+  const memory = "the wallet's transaction is refused (wallet guard: instruction 5: MemoryWrite (0) is not an assertion; only Lighthouse assertions are accepted); nothing was sent";
+  assert.equal(isWalletGuard(memory), true);
+  assert.equal(statusText(nextLive(IDLE, { state: "not-bought", refused: true, reason: memory }), rungs), S.walletGuard);
+  assert.equal(walletChangeText(verdict(memory)), null);
+});
+
+test("the wallet's own checks accepted: one plain line with its token floor, tighter than the max slippage or not; a check that failed on chain says so", () => {
+  const B = APP.buy;
+  const fees = { accepted: true as const, changed: true as const, priorityFeeLamportsBefore: 1_000n, priorityFeeLamportsAfter: 1_000n };
+  const floor = 259_030_974_482n;
+  assert.equal(walletChangeText({ verdict: { ...fees, guards: { count: 2, minTokens: floor, capFloorTokens: 300_000_000_000n, balanceBeforeTokens: 0n } } }), B.walletGuardsAdded("259,030.97"));
+  assert.equal(
+    walletChangeText({ verdict: { ...fees, guards: { count: 2, minTokens: floor, capFloorTokens: 172_687_337_654n, balanceBeforeTokens: 0n } } }),
+    `${B.walletGuardsAdded("259,030.97")} ${B.walletGuardsTight}`,
+  );
+  // Second review, 11 Dec 2026: the floor is the account's balance after the buy. "Tighter" compares what must arrive
+  // (floor - balance before) with the buy's own floor, and is not said when the balance before is not known.
+  assert.equal(walletChangeText({ verdict: { ...fees, guards: { count: 2, minTokens: floor, capFloorTokens: 172_687_337_654n } } }), B.walletGuardsAdded("259,030.97"));
+  assert.equal(
+    walletChangeText({ verdict: { ...fees, guards: { count: 2, minTokens: floor, capFloorTokens: 172_687_337_654n, balanceBeforeTokens: 200_000_000_000n } } }),
+    B.walletGuardsAdded("259,030.97"),
+  );
+  assert.match(B.walletGuardsAdded("X"), /balance of this token would end below X/);
+  assert.equal(walletChangeText({ verdict: { ...fees, guards: { count: 1 } } }), B.walletGuardsPlain);
+  // The fee changed as well: both, in one line.
+  assert.equal(
+    walletChangeText({ verdict: { ...fees, priorityFeeLamportsAfter: 20_000n, guards: { count: 2, minTokens: floor } } }),
+    `${B.walletGuardsAdded("259,030.97")} ${B.walletChanged("0.000001 SOL", "0.00002 SOL")}`,
+  );
+  assert.equal(walletChangeText({ verdict: { ...fees, guards: { count: 0 } } }), B.walletChanged("0.000001 SOL", "0.000001 SOL"));
+  const rungs = [100, 300, 600] as const;
+  const failed = nextLive(nextLive(IDLE, { state: "sending" }), {
+    state: "not-bought",
+    reason: "the buy landed and failed: the wallet's own guard (Lighthouse) failed: Lighthouse: error (6001)",
+    result: result({ outcome: "not-bought", walletGuardFailed: true, log: [{ action: "landed-failed", reason: "x" }] }),
+  });
+  assert.equal(paidLine(failed), B.walletGuardFailed);
+  assert.equal(notBoughtWhy(failed, rungs), B.landedFailedNext);
+  const plain = nextLive(nextLive(IDLE, { state: "sending" }), { state: "not-bought", reason: "x", result: result({ outcome: "not-bought", log: [{ action: "landed-failed", reason: "x" }] }) });
+  assert.equal(paidLine(plain), B.landedFailed);
+  // Which check failed on chain is not known: the text does not say it was the token amount.
+  assert.doesNotMatch(B.walletGuardFailed, /fewer tokens/);
+  // Mainnet's road drops a failing buy: the check that would have cancelled it, from the price or the road's simulation.
+  const would = (w: object) => nextLive(nextLive(IDLE, { state: "sending" }), { state: "not-bought", reason: "expired", result: result({ outcome: "not-bought", walletGuardWouldFail: w, log: [] }) });
+  const byPrice = would({ source: "price", requiredTokens: floor });
+  assert.equal(paidLine(byPrice), B.walletGuardWouldFail("259,030.97"));
+  assert.match(paidLine(byPrice), /Nothing was paid\.$/);
+  assert.equal(notBoughtWhy(byPrice, rungs), B.landedFailedNext);
+  assert.equal(paidLine(would({ source: "simulation" })), B.walletGuardWouldFailPlain);
+});
+
+test("cancel: the headline says it is cancelling; a buy that filled anyway says so", () => {
+  const rungs = [100, 300, 600] as const;
+  const wallet = nextLive(nextLive(IDLE, { state: "building" }), { state: "waiting-for-wallet" });
+  assert.equal(statusText(askCancel(wallet), rungs), S.cancelWallet);
+  assert.equal(statusText(askCancel(nextLive(IDLE, { state: "building" })), rungs), S.cancelling);
+  const running = askCancel(nextLive(wallet, { state: "sending" }));
+  assert.equal(statusText(running, rungs), S.cancelling);
+  assert.equal(askCancel(IDLE), IDLE);
+  const filled = nextLive(running, { state: "filled", result: result({ fill: { rungIndex: 0 } }) });
+  assert.equal(statusText(filled, rungs), S.filledAfterCancel(1));
+  const cancelled = nextLive(running, { state: "cancelled", reason: "cancelled: the record is at level 255" });
+  assert.equal(statusText(cancelled, rungs), S.cancelled);
+  assert.equal(paidLine(cancelled), APP.buy.nothingPaid);
+});
+
+test("funds: a balance below the amount, tip and fee stops the buy before the wallet; one that may not cover a first buy's rent is flagged", () => {
+  assert.equal(fundsCheck({ balance: null, amount: 10_000_000n }).kind, "ok");
+  const short = fundsCheck({ balance: 9_000_000n, amount: 10_000_000n, tip: 1_000n });
+  assert.equal(short.kind, "short");
+  assert.equal(short.kind === "short" && short.message, APP.buy.notEnoughSol("0.009 SOL", "0.010011 SOL"));
+  assert.equal(fundsCheck({ balance: 11_000_000n, amount: 10_000_000n, tip: 1_000n }).kind, "maybe-short");
+  assert.equal(fundsCheck({ balance: 20_000_000n, amount: 10_000_000n, tip: 1_000n }).kind, "ok");
+  // The card at Buy: short stops with the reason in words and no "try again" line; maybe-short is remembered.
+  const stopped = startLive(short);
+  assert.equal(statusText(stopped, [100, 300, 600]), APP.buy.state.error);
+  assert.equal(stopped.reason, APP.buy.notEnoughSol("0.009 SOL", "0.010011 SOL"));
+  assert.equal(notBoughtWhy(stopped, [100, 300, 600]), null);
+  assert.equal(paidLine(stopped), APP.buy.nothingPaid);
+  assert.equal(isRunning(stopped), false);
+  const flagged = nextLive(startLive({ kind: "maybe-short" }), { state: "building" });
+  assert.equal(flagged.lowFunds, true);
+  assert.deepEqual(startLive({ kind: "ok" }), { phase: "building", open: 0, lowFunds: undefined });
+});
+
+test("amounts at the site limit: 10 SOL accepted, above it, 0 and not a number refused", () => {
+  const max = 10_000_000_000n;
+  assert.deepEqual(parseAmount("10", max), { kind: "ok", value: max });
+  assert.deepEqual(parseAmount("10.000000001", max), { kind: "error", message: APP.buy.amountMax("10 SOL") });
+  assert.deepEqual(parseAmount("0", max), { kind: "error", message: APP.buy.amountZero });
+  assert.deepEqual(parseAmount("abc", max), { kind: "error", message: APP.buy.amountInvalid });
+  assert.deepEqual(parseAmount("", max), { kind: "empty" });
 });
 
 test("receipt: level, tokens, price against the seen quote, what was paid", () => {

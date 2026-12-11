@@ -20,6 +20,8 @@ import {
   DIRECT_IX,
   JITO_HOSTS,
   JITO_MIN_TIP_LAMPORTS,
+  LIGHTHOUSE,
+  MAX_WALLET_GUARDS,
   PublicKey,
   REFERENCE_LIFETIME_SLOTS,
   RUNG_PROGRAM_ID,
@@ -30,6 +32,7 @@ import {
   base64Decode,
   buildCloseReferenceTransaction,
   decodeReferenceRecord,
+  guardInstructionProblem,
 } from "@rung/client";
 import {
   RELAYER_TIP_DEFAULT_LAMPORTS,
@@ -219,7 +222,7 @@ function parseLegacy(b64: string) {
   const bytes = base64Decode(b64);
   const vt = VersionedTransaction.deserialize(bytes);
   if (vt.version !== "legacy") throw new Error("not a legacy transaction");
-  return { bytes, tx: Transaction.from(bytes) };
+  return { bytes, tx: Transaction.from(bytes), message: vt.message };
 }
 
 const isBuy = (tx: Transaction) => tx.instructions.some((ix) => ix.programId.equals(RUNG_PROGRAM_ID) && startsWith(Uint8Array.from(ix.data), DIRECT_IX.buyDirect));
@@ -232,8 +235,15 @@ export interface BundleCaps {
   relayerTipMaxLamports?: bigint;
 }
 
-/** The user's buy, within the caps: what the server accepts to forward. */
-function checkBuy(tx: Transaction, { maxAmountLamports, maxTipLamports, tipAccounts }: BundleCaps): string | null {
+/**
+ * The user's buy, within the caps: what the server accepts to forward. Besides the buy's own instructions, the
+ * wallet's own guards are accepted under the same rule as the client's `walletGuards` (client/src/directSender.ts),
+ * as far as one transaction shows it: Lighthouse assertions only (`guardInstructionProblem`, the shared table), all
+ * after the last of the buy's own non-ComputeBudget instructions, at most `MAX_WALLET_GUARDS`, each reading only
+ * accounts the buy's own instructions use, and the Lighthouse program read-only and not a signer. They read
+ * accounts and can only make the buy fail; the caps below are unchanged.
+ */
+function checkBuy(tx: Transaction, message: VersionedTransaction["message"], { maxAmountLamports, maxTipLamports, tipAccounts }: BundleCaps): string | null {
   const tipMax = maxTipLamports < TIP_HARD_MAX_LAMPORTS ? maxTipLamports : TIP_HARD_MAX_LAMPORTS;
   let verifies = false;
   try {
@@ -244,9 +254,19 @@ function checkBuy(tx: Transaction, { maxAmountLamports, maxTipLamports, tipAccou
   if (!verifies) return "the buy's signature does not verify";
   let buys = 0;
   let tips = 0;
+  /** Indexes of the wallet's guards, and of the last of the buy's own instructions besides ComputeBudget. */
+  const guards: number[] = [];
+  let lastOwn = -1;
   for (const [i, ix] of tx.instructions.entries()) {
     const d = Uint8Array.from(ix.data);
     if (ix.programId.equals(COMPUTE_BUDGET_PROGRAM_ID)) continue;
+    if (ix.programId.equals(LIGHTHOUSE.programId)) {
+      const problem = guardInstructionProblem(ix.programId, d);
+      if (problem) return `instruction ${i}: wallet guard: ${problem}; only Lighthouse assertions are accepted`;
+      guards.push(i);
+      continue;
+    }
+    lastOwn = i;
     if (ix.programId.equals(RUNG_PROGRAM_ID)) {
       if (!startsWith(d, DIRECT_IX.buyDirect)) return `instruction ${i}: a Rung instruction other than buy_direct`;
       const amount = u64(d, 9);
@@ -277,6 +297,21 @@ function checkBuy(tx: Transaction, { maxAmountLamports, maxTipLamports, tipAccou
   }
   if (buys !== 1) return "the buy must hold exactly one buy_direct";
   if (tips > 1) return "the buy holds more than one System transfer";
+  if (guards.length > 0) {
+    if (guards.length > MAX_WALLET_GUARDS) return `wallet guard: ${guards.length} Lighthouse instructions; at most ${MAX_WALLET_GUARDS} are accepted`;
+    const early = guards.find((i) => i < lastOwn);
+    if (early !== undefined) return `instruction ${early}: wallet guard: it comes before or between the buy's own instructions; a guard is accepted only after them`;
+    const at = message.staticAccountKeys.findIndex((k) => k.equals(LIGHTHOUSE.programId));
+    if (at < 0 || message.isAccountSigner(at) || message.isAccountWritable(at)) return "wallet guard: the Lighthouse program must be read-only and not a signer";
+    const own = new Set<string>([tx.feePayer?.toBase58() ?? ""]);
+    tx.instructions.forEach((ix, i) => {
+      if (!guards.includes(i)) ix.keys.forEach((k) => own.add(k.pubkey.toBase58()));
+    });
+    for (const i of guards) {
+      const foreign = tx.instructions[i].keys.find((k) => !own.has(k.pubkey.toBase58()));
+      if (foreign) return `instruction ${i}: wallet guard: it reads ${foreign.pubkey.toBase58()}, an account the buy's own instructions do not use`;
+    }
+  }
   return null;
 }
 
@@ -300,9 +335,9 @@ export function checkBundle(list: string[], caps: BundleCaps): BundleVerdict {
   } catch (e) {
     return no(`transaction 0: ${e instanceof Error ? e.message : String(e)}`);
   }
-  const { bytes, tx } = parsed;
+  const { bytes, tx, message } = parsed;
   if (isBuy(tx)) {
-    const reason = checkBuy(tx, caps);
+    const reason = checkBuy(tx, message, caps);
     return reason ? no(reason) : { ok: true, kind: "buy", describe: "buy" };
   }
   const verdict = checkCosign(bytes, caps.relayer, { tipAccounts: caps.tipAccounts, maxTipLamports: caps.relayerTipMaxLamports ?? DEFAULT_RELAYER_TIP_MAX_LAMPORTS });

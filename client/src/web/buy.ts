@@ -17,12 +17,16 @@ import {
   type DirectLogEntry,
   type DirectRunParams,
   type DirectRunResult,
+  type PassClock,
   type Relayer,
   type Transport,
   connectionChain,
+  readWithRetry,
   runDirectBuy,
 } from "../directSender";
+import { tokenAccountAmount } from "../accounts";
 import { type FetchLike, runtimeFetch } from "../jito";
+import { associatedTokenAddress } from "../pdas";
 import { type ServiceConfig, fetchConfig, httpRelayer } from "./api";
 import { type BuyInputs, type VenueChoice, checkMainnetInputs } from "./inputs";
 import { type Market, loadMarket, tokenAccountRentOf } from "./market";
@@ -76,7 +80,7 @@ export async function signOnlyWith(o: MarketRun & { relayerPublicKey?: PublicKey
     publicKey,
     {
       onSigned: (s) => {
-        report = signReport({ ...s, user: publicKey, maxPriorityFeeLamports: inputs.maxWalletPriorityFeeLamports });
+        report = signReport({ ...s, user: publicKey, maxPriorityFeeLamports: inputs.maxWalletPriorityFeeLamports, userTokenAccount: associatedTokenAddress(publicKey, mint, market.tokenProgram) });
         throw new SignOnlyStop();
       },
     },
@@ -127,6 +131,19 @@ export interface RunHooks {
   onSigned?: (r: SignReport) => void;
   /** Right before the wallet is asked. */
   onAsk?: () => void;
+  /** Tests only: the clock of the pause between passes, and its length (). */
+  clock?: PassClock;
+  minPassIntervalMs?: number;
+  /** Right before each submission of the buy, whatever the road then answers (`DirectRunParams.onBuySubmit`). */
+  onBuySubmit?: () => void;
+  /** The user's balance of the token before the buy (raw units); undefined: not known. */
+  tokenBalanceBefore?: bigint;
+}
+
+/** The user's balance of a token (raw units) from its token account; 0 when the account does not exist. */
+export async function tokenBalanceOf(connection: Connection, tokenAccount: PublicKey): Promise<bigint> {
+  const info = await connection.getAccountInfo(tokenAccount, "confirmed");
+  return info ? tokenAccountAmount(Uint8Array.from(info.data)) : 0n;
 }
 
 /**
@@ -139,7 +156,16 @@ export function buyWithMarket(o: MarketRun & RunHooks & { relayer: Relayer; tran
   const params: DirectRunParams = {
     user: walletSigner(provider, publicKey, {
       onAsk: () => o.onAsk?.(),
-      onSigned: (s) => o.onSigned?.(signReport({ ...s, user: publicKey, maxPriorityFeeLamports: inputs.maxWalletPriorityFeeLamports })),
+      onSigned: (s) =>
+        o.onSigned?.(
+          signReport({
+            ...s,
+            user: publicKey,
+            maxPriorityFeeLamports: inputs.maxWalletPriorityFeeLamports,
+            userTokenAccount: associatedTokenAddress(publicKey, o.mint, market.tokenProgram),
+            userTokenBalance: o.tokenBalanceBefore,
+          }),
+        ),
     }),
     relayer: o.relayer,
     chain: o.chain,
@@ -161,6 +187,10 @@ export function buyWithMarket(o: MarketRun & RunHooks & { relayer: Relayer; tran
     cancel: o.cancel,
     onRefKey: o.onRefKey,
     onLog: o.onLog,
+    clock: o.clock,
+    minPassIntervalMs: o.minPassIntervalMs,
+    onBuySubmit: o.onBuySubmit,
+    tokenBalanceBefore: o.tokenBalanceBefore,
   };
   return runDirectBuy(params);
 }
@@ -200,13 +230,42 @@ export type BuyState =
   | { state: "building" }
   | { state: "waiting-for-wallet" }
   | { state: "sending" }
+  /** The buy itself was handed to the network for the first time: from now on it may fill even if this run loses track of it. */
+  | { state: "submitted" }
   /** A higher level's set_level left the device (it is treated as open from then on). */
   | { state: "level-opened"; level: number }
+  /**
+   * What the running buy does now, from the sender's log (sent on a change only): `trying` the buy
+   * is being submitted; `above-open` the price is past the open level (no buy is sent while it
+   * stays there); `above-levels` past level 3; `above-cap` past the max slippage; `landing` the
+   * chain shows the buy, not yet confirmed.
+   */
+  | { state: "progress"; now: BuyProgress }
+  /** No level can be raised for this buy: the reference record was not written in time. */
+  | { state: "no-raise" }
   | { state: "filled"; result: DirectRunResult }
   /** Expired without a landing, the buy landed and failed, the wallet refused (`refused`), or the run could not start (`error`). */
   | { state: "not-bought"; reason: string; refused?: boolean; error?: boolean; result?: DirectRunResult }
   /** The chain shows the cancel (level 255), or `cancel()` came before the wallet was asked. */
   | { state: "cancelled"; reason: string; result?: DirectRunResult };
+
+/** Log actions that do not mean the buy loop runs. */
+const NOT_SENT = new Set<DirectLogEntry["action"]>(["signed", "wallet-changed", "refused", "not-bought", "cancel-requested", "cancel-sent", "cancelled"]);
+/** A read tried again (`READ_RETRIES` in directSender.ts): says nothing about the buy. */
+const isReadRetry = (e: Pick<DirectLogEntry, "action" | "reason">) => e.action === "wait" && e.reason.startsWith("a chain read failed");
+
+export type BuyProgress ="trying" | "above-open" | "above-levels" | "above-cap" | "landing";
+
+/** The progress a log entry tells, or null when it tells none. */
+export function progressOf(e: Pick<DirectLogEntry, "action" | "reason">): BuyProgress | null {
+  if (e.action === "submit-buy" || e.action === "submit-bundle") return "trying";
+  if (e.action !== "wait") return null;
+  if (e.reason === "beyond-open-level") return "above-open";
+  if (e.reason === "beyond-rung-2") return "above-levels";
+  if (e.reason === "beyond-cap") return "above-cap";
+  if (e.reason.startsWith("the buy already has a status on chain")) return "landing";
+  return null;
+}
 
 export interface BuyParams {
   /** The site's origin: the backend answers under `${baseUrl}/api/...`. */
@@ -235,6 +294,13 @@ export interface BuyParams {
   transport?: Transport;
   market?: Market;
   tokenAccountRent?: bigint;
+  /** The market and rent reads themselves (default `loadMarket`, `tokenAccountRentOf`), each tried as `readWithRetry`. */
+  loadMarket?: typeof loadMarket;
+  readTokenAccountRent?: typeof tokenAccountRentOf;
+  /** The user's balance of the token before the buy (otherwise read; unknown when the read fails). */
+  tokenBalanceBefore?: bigint;
+  clock?: PassClock;
+  minPassIntervalMs?: number;
 }
 
 export interface BuyCallbacks {
@@ -286,17 +352,29 @@ export function buy(params: BuyParams, callbacks: BuyCallbacks = {}): BuyHandle 
     } else if (inputs.amount > BigInt(config.maxAmountLamports)) {
       throw new Error(`this server buys at most ${config.maxAmountLamports} lamports; asked ${inputs.amount}`);
     }
-    const connection = params.connection ?? new Connection(`${base}/api/rpc`, "confirmed");
+    // No web3.js 429 back-off of its own (5 tries over about 7.5 s per read): the sender's read retry is the only one
+    // (READ_RETRY_BUDGET_MS in directSender.ts), so a read under 429 gives up in about 3.5 s.
+    const connection = params.connection ?? new Connection(`${base}/api/rpc`, { commitment: "confirmed", disableRetryOnRateLimit: true });
     const relayer = await httpRelayer(base, fetchFn);
     if (relayer.publicKey.toBase58() !== config.relayer) throw new Error("the backend's relayer changed between two answers; reload the page");
-    const market = params.market ?? (await loadMarket(connection, mint, inputs.amount, inputs.venueFlag));
+    // Each read before the run is tried again as the run's own reads are (second review, 11 Dec 2026): one 429 from
+    // the provider must not end a buy that has not started.
+    const retried = <T>(read: () => Promise<T>) => readWithRetry(read, { clock: params.clock, cancel });
+    const market = params.market ?? (await retried(() => (params.loadMarket ?? loadMarket)(connection, mint, inputs.amount, inputs.venueFlag)));
     callbacks.onMarket?.(market);
-    const tokenAccountRent = params.tokenAccountRent ?? (await tokenAccountRentOf(connection));
+    const tokenAccountRent = params.tokenAccountRent ?? (await retried(() => (params.readTokenAccountRent ?? tokenAccountRentOf)(connection)));
+    // The balance before: the wallet's token floor is the balance AFTER the buy. Unknown when it cannot be read.
+    const tokenBalanceBefore =
+      params.tokenBalanceBefore ??
+      (await retried(() => tokenBalanceOf(connection, associatedTokenAddress(params.wallet.publicKey, mint, market.tokenProgram))).catch(() => undefined));
     if (cancel.aborted) throw new CancelledEarly();
     const chain = params.chain ?? connectionChain(connection, { pool: market.pool });
     const transport = params.transport ?? (config.network === "mainnet" ? mainnetTransport(base, fetchFn) : devnetTransport(connection));
     let sending = false;
+    let signed = false;
+    let submitted = false;
     let released = 0;
+    let now: BuyProgress | null = null;
     return buyWithMarket({
       provider: params.wallet.provider,
       publicKey: params.wallet.publicKey,
@@ -311,19 +389,45 @@ export function buy(params: BuyParams, callbacks: BuyCallbacks = {}): BuyHandle 
       relayedTip,
       cancel,
       onRefKey: callbacks.onRefKey,
+      clock: params.clock,
+      minPassIntervalMs: params.minPassIntervalMs,
+      tokenBalanceBefore,
+      // The fact "the buy may be out" is taken at the attempt itself, not from a log line the sender may hold back.
+      onBuySubmit: () => {
+        if (!sending) {
+          sending = true;
+          state({ state: "sending" });
+        }
+        if (!submitted) {
+          submitted = true;
+          state({ state: "submitted" });
+        }
+      },
       onAsk: () => state({ state: "waiting-for-wallet" }),
       onSigned: (r) => {
         if (!r.unchanged) callbacks.onWalletChange?.(r);
       },
       onLog: (e) => {
         callbacks.onLog?.(e);
-        if (!sending && (e.action === "signed" || e.action === "wallet-changed")) {
+        if (e.action === "signed") signed = true;
+        // "sending" once the loop runs after the signature: not on the signature alone (a wallet that returned too
+        // late, or a cancel pressed while the wallet was open, ends with nothing sent), never before it, and never on
+        // a read tried again (review, 11 Dec 2026: one before the wallet opened made the card skip the wallet step).
+        if (signed && !sending && !NOT_SENT.has(e.action) && !isReadRetry(e)) {
           sending = true;
           state({ state: "sending" });
         }
         if (e.released > released) {
           for (let level = released + 1; level <= e.released; level++) state({ state: "level-opened", level });
           released = e.released;
+          // The price line said where the price stood against the level before; the next one says it anew.
+          now = null;
+        }
+        if (e.action === "no-record") state({ state: "no-raise" });
+        const p = progressOf(e);
+        if (p && p !== now) {
+          now = p;
+          state({ state: "progress", now: p });
         }
       },
     });

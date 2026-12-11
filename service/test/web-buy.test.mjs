@@ -126,10 +126,13 @@ test("buy(): building -> waiting for the wallet -> sending -> level 1 opened -> 
   const w = world();
   const states = [];
   const logs = [];
-  const handle = buy(params(w), { onState: (s) => states.push(s.state === "level-opened" ? `level-opened ${s.level}` : s.state), onLog: (e) => logs.push(e) });
+  const handle = buy(params(w), { onState: (s) => states.push(s.state === "level-opened" ? `level-opened ${s.level}` : s.state === "progress" ? `progress ${s.now}` : s.state), onLog: (e) => logs.push(e) });
   const result = await handle.result;
   assert.equal(result.outcome, "filled", `${result.reason}\n${logs.map((e) => `${e.slot} ${e.action} ${e.reason}`).join("\n")}`);
-  assert.deepEqual(states, ["building", "waiting-for-wallet", "sending", "level-opened 1", "filled"]);
+  // "progress" (11 Dec 2026): what the buy does now, from the sender's log, sent on a change only. Here the first
+  // pass waits (the price is past level 1, the record not usable yet), then the buy goes out with the raise and fills.
+  // "submitted" (review, 11 Dec 2026): the first time the buy itself is handed to the network.
+  assert.deepEqual(states, ["building", "waiting-for-wallet", "sending", "progress above-open", "submitted", "level-opened 1", "progress trying", "filled"]);
   assert.deepEqual(logs, result.log, "onLog saw every entry of the sender's log, in order");
   assert.equal(result.highestLevelReleased, 1);
   assert.ok(w.relayed.length >= 2, "the record and the set_level went on the relayed road");

@@ -11,8 +11,10 @@
 //      or what the blockhash allows);
 //  (c) the user's wallet signs it; `checkWalletSignedBuy` accepts the message
 //      byte-for-byte as built, or the wallet's own version when ONLY its fee
-//      settings (ComputeBudget limit and price, within a cap) changed; then the
-//      wallet's bytes are the ones sent and tracked. Anything else: nothing is
+//      settings (ComputeBudget limit and price, within a cap) changed and/or it
+//      appended its own guards (Lighthouse assertions after the buy,
+//      `walletGuards`); then the wallet's bytes are the ones sent and tracked.
+//      Anything else: nothing is
 //      sent at all. If the wallet returns after valid_until_slot, nothing is sent;
 //  (d) the relayer is asked to write the reference record at level 0. The buy
 //      does NOT wait for it: until the record is confirmed the loop decides
@@ -62,7 +64,8 @@ import { classifyFailure, describeFailure } from "./errors";
 import { findEvent } from "./events";
 import type { PoolAccounts } from "./instructions";
 import type { FetchLike } from "./jito";
-import { bondingCurvePda } from "./pdas";
+import { LIGHTHOUSE, MAX_WALLET_GUARDS, type WalletGuard, type WalletGuardSummary, decodeWalletGuard, guardInstructionProblem, summarizeWalletGuards } from "./lighthouse";
+import { associatedTokenAddress, bondingCurvePda } from "./pdas";
 import { minTokensAt, poolReserves, rawQuote } from "./quote";
 
 // --- interfaces ---------------------------------------------------------------------------------
@@ -444,6 +447,16 @@ export interface DirectRunParams {
   refKey?: Keypair;
   /** Called with the ref_key before anything is signed or sent. */
   onRefKey?: (refKey: Keypair) => void;
+  /**
+   * Called right before each submission of the buy to the transport, whatever the transport then answers: from the
+   * first call on, the signed buy may be out (a road can forward it and still answer with an error).
+   */
+  onBuySubmit?: () => void;
+  /**
+   * The user's balance of the token (raw units) before the buy, 0 for an account that does not exist; undefined: not
+   * known. With it, a buy that ends not bought behind the wallet's own token floor says so (`walletGuardWouldFail`).
+   */
+  tokenBalanceBefore?: bigint;
   onLog?: (entry: DirectLogEntry) => void;
   /** Set `aborted` to cancel (an `AbortSignal` fits). */
   cancel?: { readonly aborted: boolean };
@@ -557,8 +570,19 @@ export interface DirectRunResult {
    * changed can be read afterwards. Public data only.
    */
   refusedMessageBase64?: string;
-  /** Set when the wallet changed only the fee settings and its transaction was sent instead. */
+  /** Set when the wallet changed the fee settings and/or added its guards, and its transaction was sent instead. */
   walletChange?: WalletFeeChange;
+  /** Set when the wallet appended its own guards (Lighthouse assertions) and its transaction was sent: how many, and the floors read. */
+  walletGuards?: WalletGuardSummary;
+  /** The buy landed and failed in one of the wallet's own guards (the failing program is Lighthouse). */
+  walletGuardFailed?: boolean;
+  /**
+   * Not bought, nothing landed, and the wallet's own guard would have cancelled the buy (a road that drops a failing
+   * buy, as Jito's bundles): `simulation` when the road's refusal named Lighthouse; `price` when, at the last price
+   * read, the balance before plus what the buy returns stays below the guard's floor (`requiredTokens`: what had to
+   * arrive).
+   */
+  walletGuardWouldFail?: { source: "price" | "simulation"; requiredTokens?: bigint };
   signSlot: bigint;
   validUntilSlot: bigint;
   lastValidBlockHeight: bigint;
@@ -663,8 +687,11 @@ export interface WalletFeeChange {
 export type WalletBuyVerdict =
   /** The message is byte-for-byte the one built and the user's signature verifies: `tx` is the wallet's object. */
   | { accepted: true; changed: false; tx: Transaction }
-  /** Only the fee settings changed: `tx` holds exactly the wallet's bytes; every submission must carry them. */
-  | { accepted: true; changed: true; tx: Transaction; change: WalletFeeChange }
+  /**
+   * Only the fee settings changed and/or the wallet appended its own guards (`guards`, empty when none): `tx` holds
+   * exactly the wallet's bytes; every submission must carry them.
+   */
+  | { accepted: true; changed: true; tx: Transaction; change: WalletFeeChange; guards: WalletGuard[] }
   | { accepted: false; reason: string };
 
 const budgetText = (s: ComputeBudgetSettings) =>
@@ -674,23 +701,106 @@ const keysText = (keys: TransactionInstruction["keys"]) =>
 const programsText = (ixs: readonly TransactionInstruction[]) => `[${ixs.map((i) => i.programId.toBase58()).join(", ")}]`;
 const shortvecLength = (n: number) => (n < 0x80 ? 1 : n < 0x4000 ? 2 : 3);
 
+export type WalletGuardsVerdict = { ok: true; guards: WalletGuard[] } | { ok: false; reason: string };
+
+/**
+ * The instructions of a wallet's returned buy besides ComputeBudget, against the built ones: the built ones
+ * unchanged and in order, then at most the wallet's own guards. Accepted (`guards`, empty when none) only if ALL
+ * of these hold; otherwise `reason` names the first that failed ("wallet guard: ..." when it is about a guard):
+ *  1. every built instruction is there byte for byte (program, accounts with their signer and writable flags,
+ *     data) in the same order, and every extra one comes after the last of them;
+ *  2. every extra instruction is of the Lighthouse program (`LIGHTHOUSE`);
+ *  3. every extra instruction is a Lighthouse assertion (`guardInstructionProblem`: not memory, not empty, known);
+ *  4. every account an extra instruction reads is in the built message, and the signer set and the writable set
+ *     of the returned message equal the built one's (so the only new key is the Lighthouse program, read-only);
+ *  5. at most `MAX_WALLET_GUARDS` extra instructions.
+ * A Lighthouse assertion only reads accounts and can only make the transaction fail: the buy itself, its
+ * payer, its signers and every account it writes are those built. Pure.
+ */
+export function walletGuards(builtMessage: Message, returnedMessage: Message): WalletGuardsVerdict {
+  const refuse = (reason: string): WalletGuardsVerdict => ({ ok: false, reason });
+  const isBudget = (i: TransactionInstruction) => i.programId.equals(COMPUTE_BUDGET_PROGRAM_ID);
+  const isLighthouse = (i: TransactionInstruction) => i.programId.equals(LIGHTHOUSE.programId);
+  // Signer and writable flags come from the message header, for both sides alike.
+  const a = Transaction.populate(builtMessage).instructions.filter((i) => !isBudget(i));
+  const bIndexed = Transaction.populate(returnedMessage)
+    .instructions.map((ix, index) => ({ ix, index }))
+    .filter(({ ix }) => !isBudget(ix));
+  const b = bIndexed.map(({ ix }) => ix);
+  const label = (x: { ix: TransactionInstruction; index: number }) =>
+    `instruction ${x.index} (Lighthouse ${LIGHTHOUSE.instructions[x.ix.data[0]] ?? `discriminator ${x.ix.data[0]}`})`;
+
+  // Rule 2: anything but Lighthouse added (or an instruction missing) is refused as before.
+  if (b.filter((i) => !isLighthouse(i)).length !== a.length) {
+    return refuse(`the returned transaction has ${b.length} instructions besides ComputeBudget where ${a.length} were built: returned ${programsText(b)}, built ${programsText(a)}`);
+  }
+  const extra = bIndexed.slice(a.length);
+  if (extra.length > 0) {
+    // Rule 1: nothing inserted before or between ours.
+    const early = bIndexed.slice(0, a.length).find(({ ix }) => isLighthouse(ix));
+    if (early) return refuse(`wallet guard: ${label(early)} comes before or between the instructions built; a guard is accepted only after them`);
+    // Rule 5.
+    if (extra.length > MAX_WALLET_GUARDS) return refuse(`wallet guard: ${extra.length} Lighthouse instructions; at most ${MAX_WALLET_GUARDS} are accepted`);
+    // Rule 3.
+    for (const x of extra) {
+      const problem = guardInstructionProblem(x.ix.programId, Uint8Array.from(x.ix.data));
+      if (problem) return refuse(`wallet guard: instruction ${x.index}: ${problem}; only Lighthouse assertions are accepted`);
+    }
+  }
+  // Rule 1: ours, unchanged and in order.
+  for (let i = 0; i < a.length; i++) {
+    const where = `instruction ${bIndexed[i].index} (program ${b[i].programId.toBase58()})`;
+    if (!a[i].programId.equals(b[i].programId)) return refuse(`${where}: the built one at that place is program ${a[i].programId.toBase58()}`);
+    const sameKeys =
+      a[i].keys.length === b[i].keys.length &&
+      a[i].keys.every((k, n) => k.pubkey.equals(b[i].keys[n].pubkey) && k.isSigner === b[i].keys[n].isSigner && k.isWritable === b[i].keys[n].isWritable);
+    if (!sameKeys) return refuse(`${where}: its accounts differ from the built ones: returned [${keysText(b[i].keys)}], built [${keysText(a[i].keys)}]`);
+    if (!sameBytes(Uint8Array.from(a[i].data), Uint8Array.from(b[i].data))) return refuse(`${where}: its data differ from the built one's`);
+  }
+  // Rule 4.
+  const builtKeys = new Set(builtMessage.accountKeys.map((k) => k.toBase58()));
+  for (const x of extra) {
+    const foreign = x.ix.keys.find((k) => !builtKeys.has(k.pubkey.toBase58()));
+    if (foreign) return refuse(`wallet guard: ${label(x)} reads ${foreign.pubkey.toBase58()}, an account the built transaction does not have`);
+  }
+  const prefix = extra.length > 0 ? "wallet guard: " : "";
+  const setOf = (m: Message, keep: (i: number) => boolean) => new Set(m.accountKeys.filter((_, i) => keep(i)).map((k) => k.toBase58()));
+  for (const [what, of] of [
+    ["signer", (m: Message) => setOf(m, (i) => m.isAccountSigner(i))],
+    ["writable", (m: Message) => setOf(m, (i) => m.isAccountWritable(i))],
+  ] as const) {
+    const before = of(builtMessage);
+    const after = of(returnedMessage);
+    const added = [...after].filter((k) => !before.has(k));
+    const removed = [...before].filter((k) => !after.has(k));
+    if (added.length || removed.length) return refuse(`${prefix}the ${what} accounts differ from the built ones: added [${added.join(", ")}], removed [${removed.join(", ")}]`);
+  }
+  return {
+    ok: true,
+    guards: extra.map(({ ix, index }) => ({ index, accounts: ix.keys.map((k) => k.pubkey.toBase58()), ...decodeWalletGuard(Uint8Array.from(ix.data)) })),
+  };
+}
+
 /**
  * Whether the transaction a wallet returned for the user's buy may be sent instead of the
  * one built. Accepted when it is byte-for-byte the built message with a valid user
- * signature (as before), or when ONLY its fee settings changed. Precisely, all of:
+ * signature (as before), or when ONLY its fee settings changed and/or the wallet appended
+ * its own guards (Lighthouse assertions after the buy, `walletGuards`). Precisely, all of:
  *  1. a legacy transaction whose fee payer is the user, requiring the same signers as the
  *     built one (only the user) and whose user signature verifies;
  *  2. the same recent blockhash;
  *  3. without the ComputeBudget instructions, the same instructions in the same order:
- *     program id, accounts (keys, signer and writable flags) and data bytes; and no account
- *     in the message that no instruction uses;
+ *     program id, accounts (keys, signer and writable flags) and data bytes, then at most
+ *     the wallet's guards (`walletGuards`); and no account in the message that no
+ *     instruction uses;
  *  4. ComputeBudget: only SetComputeUnitLimit and SetComputeUnitPrice, each at most once;
  *     the limit not below the built one (nor removed); the priority fee
  *     ceil(limit x price / 1e6) at most `maxPriorityFeeLamports` (default 100,000);
  *  5. at most 1,232 bytes on the wire.
  * The program checks only `buy_direct` (its arguments carry the order) and ignores the
  * budget instructions, so such a transaction buys exactly what the built one buys; it only
- * pays a different fee. Refused: `reason` names the first rule that failed. Pure.
+ * pays a different fee, and the wallet's guards can only make it fail. Refused: `reason`
+ * names the first rule that failed. Pure.
  */
 export function checkWalletSignedBuy(input: {
   /** The built buy's message, serialized BEFORE the wallet saw the object (a wallet may change it in place). */
@@ -749,7 +859,7 @@ export function checkWalletSignedBuy(input: {
     return refuse(`the recent blockhash changed from ${builtMsg.recentBlockhash} to ${message.recentBlockhash}`);
   }
 
-  // 3. Everything but the budget, unchanged.
+  // 3. Everything but the budget unchanged, plus at most the wallet's own guards after it.
   const used = new Set<number>([0]);
   for (const ix of message.instructions) {
     used.add(ix.programIdIndex);
@@ -757,24 +867,9 @@ export function checkWalletSignedBuy(input: {
   }
   const unused = message.accountKeys.filter((_, i) => !used.has(i));
   if (unused.length > 0) return refuse(`the returned message lists ${unused.map((k) => k.toBase58()).join(", ")}, which no instruction uses`);
-  // Signer and writable flags come from the message header, for both sides alike.
   const ours = Transaction.populate(message).instructions;
-  const isBudget = (i: TransactionInstruction) => i.programId.equals(COMPUTE_BUDGET_PROGRAM_ID);
-  const a = built.instructions.filter((i) => !isBudget(i));
-  const bIndexed = ours.map((ix, index) => ({ ix, index })).filter(({ ix }) => !isBudget(ix));
-  const b = bIndexed.map(({ ix }) => ix);
-  if (a.length !== b.length) {
-    return refuse(`the returned transaction has ${b.length} instructions besides ComputeBudget where ${a.length} were built: returned ${programsText(b)}, built ${programsText(a)}`);
-  }
-  for (let i = 0; i < a.length; i++) {
-    const where = `instruction ${bIndexed[i].index} (program ${b[i].programId.toBase58()})`;
-    if (!a[i].programId.equals(b[i].programId)) return refuse(`${where}: the built one at that place is program ${a[i].programId.toBase58()}`);
-    const sameKeys =
-      a[i].keys.length === b[i].keys.length &&
-      a[i].keys.every((k, n) => k.pubkey.equals(b[i].keys[n].pubkey) && k.isSigner === b[i].keys[n].isSigner && k.isWritable === b[i].keys[n].isWritable);
-    if (!sameKeys) return refuse(`${where}: its accounts differ from the built ones: returned [${keysText(b[i].keys)}], built [${keysText(a[i].keys)}]`);
-    if (!sameBytes(Uint8Array.from(a[i].data), Uint8Array.from(b[i].data))) return refuse(`${where}: its data differ from the built one's`);
-  }
+  const guarded = walletGuards(builtMsg, message);
+  if (!guarded.ok) return refuse(guarded.reason);
 
   // 4. The budget.
   const before = readComputeBudget(built.instructions);
@@ -809,6 +904,7 @@ export function checkWalletSignedBuy(input: {
     changed: true,
     tx,
     change: { before: settings(before), after: settings(after), priorityFeeLamportsBefore: feeOf(before), priorityFeeLamportsAfter: feeAfter },
+    guards: guarded.guards,
   };
 }
 
@@ -831,9 +927,96 @@ export function base58Encode(bytes: Uint8Array): string {
 
 const describeErr = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
+/**
+ * Tries more of a chain read that failed (an RPC answering 500 or 502, a dropped connection), each after
+ * `PASS_LAG_WAIT_MS`: about 3.5 s in all. A signed buy is out from the first pass on, so one failed read must not end the
+ * run (the user would be told it stopped while the buy can still land). Past them the error ends the run as before.
+ */
+export const READ_RETRIES = 16;
+/**
+ * The most time (ms, on the run's clock) one read is tried for, whatever each try costs: past it the read's error ends
+ * the run. A browser's web3.js Connection is built without its own 429 back-off (`disableRetryOnRateLimit`, web/buy.ts),
+ * so this is the only retry: under a continuous 429 one read is tried at most once per `PASS_LAG_WAIT_MS` (under 5
+ * requests a second) for about 3.5 s.
+ */
+export const READ_RETRY_BUDGET_MS = 3_500;
+
+/**
+ * The chain with its reads tried again (`READ_RETRIES`, `READ_RETRY_BUDGET_MS`). The price read too; past the budget a
+ * pass goes on without it ("price could not be read").
+ */
+function steadyChain(
+  chain: Chain,
+  clock: PassClock,
+  o: {
+    onFail: (method: string, error: unknown, attempt: number) => void;
+    /** True when a retry must stop now (a cancel pressed since it began, the pause's read at the order's last slots). */
+    stop: (cancelledAtStart: boolean) => boolean;
+    cancelled: () => boolean;
+    /** Counts every failed try that is tried again. */
+    tries: { count: number };
+  },
+): Chain {
+  const steady =
+    <A extends unknown[], T>(method: string, read: (...a: A) => Promise<T>) =>
+    async (...a: A): Promise<T> => {
+      const startedAt = clock.now();
+      const cancelledAtStart = o.cancelled();
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await read(...a);
+        } catch (e) {
+          // Not tried again past READ_RETRIES, past the time budget (whatever one try cost), or once it must stop.
+          if (attempt > READ_RETRIES || clock.now() - startedAt + PASS_LAG_WAIT_MS > READ_RETRY_BUDGET_MS || o.stop(cancelledAtStart)) throw e;
+          o.onFail(method, e, attempt);
+          o.tries.count++;
+          await clock.sleep(PASS_LAG_WAIT_MS);
+          if (o.stop(cancelledAtStart)) throw e;
+        }
+      }
+    };
+  const c = chain;
+  return {
+    getSlot: steady("getSlot", () => c.getSlot()),
+    getBlockHeight: steady("getBlockHeight", () => c.getBlockHeight()),
+    getLatestBlockhash: steady("getLatestBlockhash", () => c.getLatestBlockhash()),
+    waitForSlotAfter: steady("waitForSlotAfter", (s: bigint) => c.waitForSlotAfter(s)),
+    // The price too (second review, 11 Dec 2026): one 429 must not cost the turn. Past the budget its error reaches the
+    // loop, which goes on without a price that turn as before.
+    readReserves: steady("readReserves", (mint: PublicKey, venue: Venue) => c.readReserves(mint, venue)),
+    readReference: steady("readReference", (k: PublicKey) => c.readReference(k)),
+    getSignatureStatus: steady("getSignatureStatus", (s: string) => c.getSignatureStatus(s)),
+    getTransactionLogs: steady("getTransactionLogs", (s: string) => c.getTransactionLogs(s)),
+    ...(c.getSignatureSeen ? { getSignatureSeen: steady("getSignatureSeen", (s: string) => c.getSignatureSeen!(s)) } : {}),
+    ...(c.getSignatureState ? { getSignatureState: steady("getSignatureState", (s: string) => c.getSignatureState!(s)) } : {}),
+    ...(c.getConfirmedHeight ? { getConfirmedHeight: steady("getConfirmedHeight", () => c.getConfirmedHeight!()) } : {}),
+  };
+}
+
+/**
+ * One read tried again as the run's chain reads are (`steadyChain`): every `PASS_LAG_WAIT_MS`, at most `READ_RETRIES`
+ * more times and within `READ_RETRY_BUDGET_MS` of `clock`, stopping at the next try once `cancel` is pressed. For the
+ * reads before a run (the market, the rent, the token balance). Past them the read's error is thrown.
+ */
+export async function readWithRetry<T>(read: () => Promise<T>, o: { clock?: PassClock; cancel?: { readonly aborted: boolean } } = {}): Promise<T> {
+  const clock = o.clock ?? { now: () => Date.now(), sleep };
+  const startedAt = clock.now();
+  const cancelledAtStart = Boolean(o.cancel?.aborted);
+  const stop = () => !cancelledAtStart && Boolean(o.cancel?.aborted);
+  for (let attempt = 1; ; attempt++) {
+    try {
+      return await read();
+    } catch (e) {
+      if (attempt > READ_RETRIES || clock.now() - startedAt + PASS_LAG_WAIT_MS > READ_RETRY_BUDGET_MS || stop()) throw e;
+      await clock.sleep(PASS_LAG_WAIT_MS);
+      if (stop()) throw e;
+    }
+  }
+}
+
 /** Runs one direct buy from signing to a fill, expiry or a confirmed cancel. See the module notes. */
 export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult> {
-  const { chain, transport, relayer } = p;
+  const { transport, relayer } = p;
   const log: DirectLogEntry[] = [];
   let released = 0;
   const note = (e: Omit<DirectLogEntry, "released">) => {
@@ -841,6 +1024,30 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     log.push(full);
     p.onLog?.(full);
   };
+  const clock: PassClock = p.clock ?? { now: () => Date.now(), sleep };
+  /** The newest slot known, for the log line of a failed read. */
+  let logSlot = 0n;
+  /** When (`clock` ms) `logSlot` was last set: a retry estimates the slot now from the two. */
+  let logSlotAt = clock.now();
+  /** valid_until_slot once it is known: the pause's status read is not retried into the order's last `PASS_PAUSE_STOP_SLOTS` slots. */
+  let retryUntil: bigint | undefined;
+  /** The pause's status read is in flight (`pause`). */
+  let probing = false;
+  /** The slot now, estimated from the newest slot known and the time since it was read. */
+  const slotEstimate = () => logSlot + BigInt(Math.floor(Math.max(0, clock.now() - logSlotAt) / PASS_SLOT_MS));
+  /** The order's last slots, where the loop makes its last tries without a pause. */
+  const inLastSlots = () => retryUntil !== undefined && slotEstimate() >= retryUntil - PASS_PAUSE_STOP_SLOTS;
+  /** Failed reads tried again so far (a status read that needed more than one try is followed by a fresh price read). */
+  const readTries = { count: 0 };
+  const chain = steadyChain(p.chain, clock, {
+    onFail: (method, e, attempt) =>
+      note({ slot: logSlot, action: "wait", reason: `a chain read failed (${method}): ${describeErr(e)}; reading again (${attempt} of ${READ_RETRIES})` }),
+    cancelled: () => Boolean(p.cancel?.aborted),
+    tries: readTries,
+    // A Cancel pressed while the read is being retried: stop at the next try. The pause's status read also stops
+    // once the order's last slots begin (the pause then ends, and the loop makes its last tries).
+    stop: (cancelledAtStart) => (!cancelledAtStart && Boolean(p.cancel?.aborted)) || (probing && inLastSlots()),
+  });
 
   // (a) the one-time key, to the caller before anything else.
   const refKey = p.refKey ?? Keypair.generate();
@@ -848,6 +1055,8 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
 
   // (b) the buy.
   const signSlot = await chain.getSlot();
+  logSlot = signSlot;
+  logSlotAt = clock.now();
   /** The confirmed block height and its slot, as last read (chains with `getConfirmedHeight`). */
   let heightRead = chain.getConfirmedHeight ? await chain.getConfirmedHeight() : undefined;
   const blockHeight = heightRead ? heightRead.height : await chain.getBlockHeight();
@@ -858,6 +1067,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     blockHeight,
     lastValidBlockHeight,
   });
+  retryUntil = validUntilSlot;
   const args: DirectBuyArgs = {
     venue: p.venue,
     amount: p.amount,
@@ -942,6 +1152,8 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
   }
   const returnedSlot = await chain.getSlot();
   result.walletReturnedSlot = returnedSlot;
+  logSlot = returnedSlot;
+  logSlotAt = clock.now();
   const verdict = checkWalletSignedBuy({
     builtMessage: message,
     returned: signed,
@@ -969,14 +1181,33 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
   if (verdict.changed) {
     const c = verdict.change;
     result.walletChange = c;
-    note({
-      slot: returnedSlot,
-      action: "wallet-changed",
-      reason:
-        `the wallet changed only the fee settings: unit limit ${c.before.unitLimit ?? "not set"} -> ${c.after.unitLimit ?? "not set"}, ` +
-        `unit price ${c.before.unitPriceMicroLamports ?? "not set"} -> ${c.after.unitPriceMicroLamports ?? "not set"} micro-lamports, ` +
-        `priority fee ${c.priorityFeeLamportsBefore} -> ${c.priorityFeeLamportsAfter} lamports; the wallet's transaction is the one sent`,
-    });
+    const feeSame = c.before.unitLimit === c.after.unitLimit && c.before.unitPriceMicroLamports === c.after.unitPriceMicroLamports;
+    if (verdict.guards.length === 0 || !feeSame) {
+      note({
+        slot: returnedSlot,
+        action: "wallet-changed",
+        reason:
+          `the wallet changed ${verdict.guards.length === 0 ? "only " : ""}the fee settings: unit limit ${c.before.unitLimit ?? "not set"} -> ${c.after.unitLimit ?? "not set"}, ` +
+          `unit price ${c.before.unitPriceMicroLamports ?? "not set"} -> ${c.after.unitPriceMicroLamports ?? "not set"} micro-lamports, ` +
+          `priority fee ${c.priorityFeeLamportsBefore} -> ${c.priorityFeeLamportsAfter} lamports; the wallet's transaction is the one sent`,
+      });
+    }
+    if (verdict.guards.length > 0) {
+      const g = summarizeWalletGuards(verdict.guards, { wallet: p.user.publicKey, tokenAccount: associatedTokenAddress(p.user.publicKey, p.mint, p.tokenProgram) });
+      result.walletGuards = g;
+      const floors = [
+        ...(g.minTokens !== undefined ? [`the user's token account must hold at least ${g.minTokens} tokens (raw units) after the buy`] : []),
+        ...(g.minLamports !== undefined ? [`the user's wallet at least ${g.minLamports} lamports`] : []),
+        ...(g.undecoded > 0 ? [`${g.undecoded} not read`] : []),
+      ];
+      note({
+        slot: returnedSlot,
+        action: "wallet-changed",
+        reason:
+          `the wallet added ${g.count} guard instruction${g.count === 1 ? "" : "s"} of its own (Lighthouse ${g.names.join(", ")}) after the buy` +
+          `${floors.length ? `: ${floors.join("; ")}` : ""}; they can only make the buy fail; the wallet's transaction is the one sent`,
+      });
+    }
   }
   // The approval took the order's whole lifetime: the program would refuse the buy.
   const lateBy = expiry(returnedSlot, await heightFor(returnedSlot));
@@ -1037,8 +1268,12 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     flushRefusal(true);
     if (status.err) {
       const failure = classifyFailure(status.err, (await chain.getTransactionLogs(buySignature)) ?? []);
-      note({ slot, action: "landed-failed", reason: `the buy landed in slot ${status.slot} and failed: ${describeFailure(failure)}` });
-      return finish("not-bought", `the buy landed and failed: ${describeFailure(failure)}`);
+      // The wallet's own guard (Lighthouse, after the buy) found the state after the buy short of its floor.
+      const guard = failure.programId?.equals(LIGHTHOUSE.programId) ?? false;
+      if (guard) result.walletGuardFailed = true;
+      const why = `${guard ? "the wallet's own guard (Lighthouse) failed: " : ""}${describeFailure(failure)}`;
+      note({ slot, action: "landed-failed", reason: `the buy landed in slot ${status.slot} and failed: ${why}` });
+      return finish("not-bought", `the buy landed and failed: ${why}`);
     }
     let logs = await chain.getTransactionLogs(buySignature);
     for (let i = 0; i < 3 && !logs; i++) {
@@ -1073,6 +1308,31 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     return finish("filled", event ? `filled at rung ${event.rungIndex}` : "filled");
   };
 
+  /** What the buy returns at the last price read (`estimate`). */
+  let lastTokensNow: bigint | undefined;
+  /** A road refused the buy with an error that names Lighthouse (a simulation that failed in the wallet's guard). */
+  let guardRefused = false;
+  const noteGuardRefusal = (detail?: string) => {
+    if (detail && (detail.includes("Lighthouse") || detail.includes(LIGHTHOUSE.programId.toBase58()))) guardRefused = true;
+  };
+  /**
+   * At a "not bought" without a landing, with the wallet's guards accepted: whether they would have cancelled the buy
+   * (`walletGuardWouldFail`), in words for the reason; null when that cannot be told.
+   */
+  const guardWouldFail = (): string | null => {
+    const g = result.walletGuards;
+    if (!g) return null;
+    if (guardRefused) {
+      result.walletGuardWouldFail = { source: "simulation" };
+      return "the wallet's own guard (Lighthouse) would have cancelled the buy: the road's simulation failed in it";
+    }
+    if (g.minTokens === undefined || p.tokenBalanceBefore === undefined || lastTokensNow === undefined) return null;
+    const need = g.minTokens - p.tokenBalanceBefore;
+    if (need <= 0n || lastTokensNow >= need) return null;
+    result.walletGuardWouldFail = { source: "price", requiredTokens: need };
+    return `the wallet's own guard (Lighthouse) would have cancelled the buy: at the last price it returns about ${lastTokensNow} tokens, ${need} must arrive`;
+  };
+
   /**
    * After expiry: a landing from the last valid slots can still show up. Looks once per slot
    * for `settleSlots` slots, then makes one last status check; only that decides "not bought".
@@ -1088,8 +1348,10 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     }
     const last = await chain.getSignatureStatus(buySignature);
     if (last) return landed(last, slot);
-    note({ slot, action: "not-bought", reason: why });
-    return finish("not-bought", why);
+    const guard = guardWouldFail();
+    const reason = guard ? `${why}; ${guard}` : why;
+    note({ slot, action: "not-bought", reason });
+    return finish("not-bought", reason);
   };
 
   /** Cancel: level 255 through the relayer; "cancelled" only once the chain shows it; a fill still counts. */
@@ -1187,7 +1449,6 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     return entry;
   };
   const passInterval = Math.max(0, p.minPassIntervalMs ?? DEFAULT_MIN_PASS_INTERVAL_MS);
-  const clock: PassClock = p.clock ?? { now: () => Date.now(), sleep };
   /** When this pass's buy submission was accepted (`clock` ms), for the pause's one status read. */
   let submittedAt: number | undefined;
   /**
@@ -1201,7 +1462,9 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
       note({ ...e, action: "wait", reason: "the buy already has a status on chain (not yet confirmed): not submitted again" });
       return;
     }
+    p.onBuySubmit?.();
     const r = await transport.submitBuy([buy]);
+    if (!r.accepted) noteGuardRefusal(r.detail);
     if (r.accepted) {
       note({ ...e, action: "submit-buy" });
       submittedAt = clock.now();
@@ -1270,7 +1533,17 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     while (left > 0 && !p.cancel?.aborted) {
       if (at >= probeAt) {
         probeAt = Infinity;
-        const st = await signatureState();
+        let st: { landed: LandedStatus | null; seen: boolean };
+        probing = true;
+        try {
+          st = await signatureState();
+        } catch (e) {
+          // Retried into the order's last slots: the pause ends without it; the next pass reads the status again.
+          if (inLastSlots() && !p.cancel?.aborted) return null;
+          throw e;
+        } finally {
+          probing = false;
+        }
         if (st.landed) return st.landed;
         at = clock.now() > at ? clock.now() : at;
         // Seen but not yet confirmed: read the status again shortly (only the status).
@@ -1293,6 +1566,8 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
   for (;;) {
     passStart = clock.now();
     submittedAt = undefined;
+    logSlot = slot;
+    logSlotAt = clock.now();
     if (p.cancel?.aborted) {
       const st = await signatureState();
       if (st.landed) return landed(st.landed, slot);
@@ -1335,6 +1610,8 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
       staleSlotReads = 0;
       slot = at;
       slotReadAt = clock.now();
+      logSlot = slot;
+      logSlotAt = slotReadAt;
       // The bound above was for the slot before the reads; check it for this one.
       if (height === null) height = await heightFor(slot);
     } else if (priceSlotMode && !price.reserves) {
@@ -1342,13 +1619,21 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
       // so the expiry, the record's deadline and the resend spacing use a fresh one.
       slot = await chain.getSlot();
       slotReadAt = clock.now();
+      logSlot = slot;
+      logSlotAt = slotReadAt;
       if (height === null) height = await heightFor(slot);
     }
 
     // The status, read after the price: a landing ends the run, and a refusal held from the
     // last slot is dropped if it was only a duplicate of the landed buy.
+    const triesBefore = readTries.count;
     const st = await signatureState();
     if (st.landed) return landed(st.landed, slot);
+    // The status needed more than one try: time passed since the price read, so the price is read again (next pass).
+    if (readTries.count > triesBefore) {
+      await nextSlot();
+      continue;
+    }
     flushRefusal(false);
     const why = expiry(slot, height);
     if (why) return settle(slot, why);
@@ -1410,6 +1695,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     try {
       if (!price.reserves) throw price.error;
       tokensNow = estimate(price.reserves);
+      lastTokensNow = tokensNow;
     } catch (e) {
       note({ slot, action: "wait", reference: reference.kind, reason: `price could not be read: ${describeErr(e)}` });
       await nextSlot();
@@ -1466,7 +1752,9 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
       if (!entry) entry = handLevel(d.level);
       const t = entry.t;
       if (t.done && t.value) {
+        p.onBuySubmit?.();
         const r = await transport.submitBuy([t.value, buy]);
+        if (!r.accepted) noteGuardRefusal(r.detail);
         note({
           ...base,
           action: r.accepted ? "submit-bundle" : "transport-refused",
