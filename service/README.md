@@ -262,6 +262,7 @@ signature must verify).
 | --- | --- |
 | `NETWORK` | `devnet` (default) or `mainnet` |
 | `RPC_URL` | devnet: default the public devnet RPC, refused if it names mainnet; mainnet: required, https, not on this machine, not devnet |
+| `RPC_URL_FALLBACK` | optional: a second RPC of the same network, checked as `RPC_URL`, used only once its genesis hash matches (checked again after 30 s if it did not). A call that `RPC_URL` answers with HTTP 429, a 5xx or not within 2 s is asked of it once; after a 429 the other is asked first for 2 s. Never sent, logged or quoted |
 | `RELAYER_KEYPAIR` | path of the relayer keypair file (a JSON array of 64 numbers) |
 | `RELAYER_SECRET_KEY` | the same array as text, for hosts without files |
 | `RELAYER_EPHEMERAL` | `1`: a throwaway in-memory relayer with no SOL (local tests; mainnet buying is then off) |

@@ -33,7 +33,7 @@ import type { LadderDeps } from "./ladder/types.ts";
 import { checkBundle, checkJitoRequest, describeCosigned, makeJitoForwarder, parseTipAccounts } from "./mainnet.ts";
 import { PRIORS } from "./priors.ts";
 import { closeExpired, closeIfDue } from "./records.ts";
-import { MAINNET_RPC_METHODS, RPC_METHODS, RpcBusyError, TIMED_OUT, checkGenesis, checkRpcRequest, genesisHashVia, hideRpc, makeForwarder, rpcCall, withDeadline } from "./rpc.ts";
+import { MAINNET_RPC_METHODS, RPC_METHODS, RpcBusyError, TIMED_OUT, checkGenesis, checkRpcRequest, genesisHashVia, hideRpc, makeFailoverForwarder, makeForwarder, rpcCall, withDeadline } from "./rpc.ts";
 import { exclusive, rateLimiter } from "./state.ts";
 
 export const MAX_BODY = { rpc: 256 * 1024, cosign: 8 * 1024, relay: 8 * 1024, jito: 32 * 1024, close: 1024 } as const;
@@ -63,8 +63,9 @@ class HttpError extends Error {
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Removes from a text everything secret this env knows: the RPC URL and its key-like pieces, the CoinGecko key. */
-export function scrub(text: string, env: Pick<ServiceEnv, "rpcUrl" | "coingeckoApiKey">): string {
+export function scrub(text: string, env: Pick<ServiceEnv, "rpcUrl" | "coingeckoApiKey" | "rpcFallbackUrl">): string {
   let out = hideRpc(text.split(env.rpcUrl).join("(rpc)"), env.rpcUrl);
+  if (env.rpcFallbackUrl) out = hideRpc(out.split(env.rpcFallbackUrl).join("(rpc)"), env.rpcFallbackUrl);
   const key = env.coingeckoApiKey;
   if (key && key.length >= 4) out = out.split(key).join("[REDACTED]");
   return out;
@@ -101,7 +102,21 @@ async function readBody(request: Request, limit: number): Promise<string> {
 
 // --- per-env helpers -------------------------------------------------------------------------------
 
-const forwarderOf = (env: ServiceEnv) => makeForwarder(env.rpcUrl, env.fetch, env.network === "mainnet" ? "mainnet RPC" : "devnet RPC", { timer: env.timer });
+const rpcLabel = (env: ServiceEnv) => (env.network === "mainnet" ? "mainnet RPC" : "devnet RPC");
+/** The primary RPC alone (its own network check). */
+const primaryOf = (env: ServiceEnv) => makeForwarder(env.rpcUrl, env.fetch, rpcLabel(env), { timer: env.timer });
+/**
+ * Every upstream RPC call: the primary, and the fallback (RUNG_RPC_URL_FALLBACK) once when the primary is busy, after a
+ * 429 the other first for a short cool-down. The fallback only once its genesis hash matched (`fallbackReady`).
+ */
+const forwarderOf = (env: ServiceEnv) =>
+  makeFailoverForwarder({
+    primary: primaryOf(env),
+    fallback: env.rpcFallbackUrl ? makeForwarder(env.rpcFallbackUrl, env.fetch, rpcLabel(env), { timer: env.timer }) : undefined,
+    fallbackUsable: () => fallbackReady(env),
+    now: env.now,
+    state: env.state,
+  });
 const jitoOf = (env: ServiceEnv) => makeJitoForwarder({ hosts: env.jitoHosts, fetchFn: env.fetch, now: env.now, state: env.state, timer: env.timer });
 /** Jito's tip floor (a GET, for the default tip): at most this long, then the minimum tip. */
 const TIP_FLOOR_TIMEOUT_MS = 2_000;
@@ -126,13 +141,50 @@ async function genesisWithRetries(env: ServiceEnv): Promise<string> {
   const sleep = env.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
   for (let attempt = 0; ; attempt += 1) {
     try {
-      return await genesisHashVia(forwarderOf(env));
+      return await genesisHashVia(primaryOf(env));
     } catch (e) {
       if (!(e instanceof RpcBusyError) || attempt >= GENESIS_RETRY_WAITS_MS.length) throw e;
       await sleep(GENESIS_RETRY_WAITS_MS[attempt]);
     }
   }
 }
+/**
+ * The fallback RPC's network, checked like the primary's (one genesis read, shared by requests that arrive together),
+ * at the first request together with the primary's check. A fallback that fails it is not used for
+ * `WRONG_NETWORK_HOLD_MS` (30 s), then checked again in the background; meanwhile the server works on the primary alone.
+ * Its errors are never shown.
+ */
+const fallbackKey = (env: ServiceEnv) => `fallback|${env.network}|${env.rpcFallbackUrl}`;
+function checkFallback(env: ServiceEnv): Promise<void> {
+  const url = env.rpcFallbackUrl;
+  if (!url) return Promise.resolve();
+  let m = verified.get(env.state);
+  if (!m) verified.set(env.state, (m = new Map()));
+  const table = m;
+  const key = fallbackKey(env);
+  const known = table.get(key);
+  if (known && "pending" in known) return known.pending;
+  if (known?.ok || (known && !known.ok && env.now() < known.until)) return Promise.resolve();
+  const pending = (async () => {
+    try {
+      checkGenesis(env.network, await genesisHashVia(makeForwarder(url, env.fetch, rpcLabel(env), { timer: env.timer })));
+      table.set(key, { ok: true });
+    } catch {
+      table.set(key, { ok: false, until: env.now() + WRONG_NETWORK_HOLD_MS, error: "" });
+    }
+  })();
+  table.set(key, { pending });
+  return pending;
+}
+/** True once the fallback's network matched. Never waits: a check that is due starts in the background. */
+async function fallbackReady(env: ServiceEnv): Promise<boolean> {
+  if (!env.rpcFallbackUrl) return false;
+  const known = verified.get(env.state)?.get(fallbackKey(env));
+  if (known && "ok" in known && known.ok) return true;
+  void checkFallback(env);
+  return false;
+}
+
 async function ensureNetwork(env: ServiceEnv): Promise<void> {
   let m = verified.get(env.state);
   if (!m) verified.set(env.state, (m = new Map()));
@@ -143,8 +195,11 @@ async function ensureNetwork(env: ServiceEnv): Promise<void> {
   if (known?.ok) return;
   if (known && !known.ok && env.now() < known.until) throw new HttpError(503, known.error);
   const pending = (async () => {
+    // The fallback is checked alongside, never failing this check.
+    const fallback = checkFallback(env);
     try {
       checkGenesis(env.network, await genesisWithRetries(env));
+      await fallback;
       table.set(key, { ok: true });
     } catch (e) {
       const error = `the RPC could not be confirmed as ${env.network}: ${scrub(errText(e), env)}`;

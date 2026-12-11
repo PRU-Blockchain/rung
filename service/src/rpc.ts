@@ -154,6 +154,46 @@ export function makeForwarder(url: string | URL, fetchFn: FetchFn = fetch, label
   };
 }
 
+/** How long an upstream that answered HTTP 429 is asked second, not first (ms). */
+export const RPC_COOL_DOWN_MS = 2_000;
+
+/** An answer worth asking the other upstream for: a 429, a 5xx (502: not reached; 504: no answer in time). */
+const busy = (status: number) => status === 429 || status >= 500;
+
+/**
+ * One forwarder over two upstreams of the same network. A call goes to the preferred upstream (the primary, unless it
+ * answered 429 within `RPC_COOL_DOWN_MS` and the fallback did not); when that one answers busy, it is asked once of the
+ * other (sends too: the same signed bytes, so sending twice is harmless). One request is at most two upstream calls. A
+ * JSON-RPC error inside an HTTP 200 is an answer, not a reason to ask the other. Without a usable fallback (none given,
+ * or `fallbackUsable` false: not verified on this network) it is the primary alone, as before.
+ */
+export function makeFailoverForwarder(o: {
+  primary: Forwarder;
+  fallback?: Forwarder;
+  fallbackUsable: () => Promise<boolean>;
+  now: () => number;
+  /** Cool-down marks (`rpc:cool:primary`, `rpc:cool:fallback`): a state shared by the requests of one instance. */
+  state: { get<T>(key: string): Promise<T | undefined>; set(key: string, value: unknown, ttlMs?: number): Promise<void> };
+}): Forwarder {
+  const cooling = async (name: string) => ((await o.state.get<number>(`rpc:cool:${name}`)) ?? 0) > o.now();
+  const cool = (name: string) => o.state.set(`rpc:cool:${name}`, o.now() + RPC_COOL_DOWN_MS, RPC_COOL_DOWN_MS);
+  return async (bodyText) => {
+    const fallback = o.fallback && (await o.fallbackUsable()) ? o.fallback : undefined;
+    if (!fallback) return o.primary(bodyText);
+    const both = [
+      { name: "primary", forward: o.primary },
+      { name: "fallback", forward: fallback },
+    ];
+    if ((await cooling("primary")) && !(await cooling("fallback"))) both.reverse();
+    const first = await both[0].forward(bodyText);
+    if (!busy(first.status)) return first;
+    if (first.status === 429) await cool(both[0].name);
+    const second = await both[1].forward(bodyText);
+    if (second.status === 429) await cool(both[1].name);
+    return busy(second.status) ? (second.status === 429 || first.status !== 429 ? second : first) : second;
+  };
+}
+
 /** The RPC was busy or unreachable (HTTP 429 or 5xx): worth asking again, and says nothing about its network. */
 export class RpcBusyError extends Error {}
 

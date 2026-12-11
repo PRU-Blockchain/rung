@@ -32,6 +32,11 @@ export interface ServiceEnv {
   network: Network;
   /** Never sent to the browser, never logged, never in an error. */
   rpcUrl: string;
+  /**
+   * A second RPC of the same network (optional): a call the primary answers with HTTP 429 or 5xx, or not in time, is
+   * asked of it once. Used only once its genesis hash matches. Never sent, logged or quoted, like `rpcUrl`.
+   */
+  rpcFallbackUrl?: string;
   relayer: RelayerSigner;
   /** A throwaway relayer with no SOL: co-signing works; mainnet buying is disabled. */
   relayerEphemeral: boolean;
@@ -90,6 +95,7 @@ function positiveInt(text: string | undefined, fallback: number, name: string): 
  * The variables (names below without the prefix):
  *   NETWORK                    devnet (default) or mainnet
  *   RPC_URL                    devnet: default the public devnet RPC; mainnet: required, https, not local
+ *   RPC_URL_FALLBACK           optional: a second RPC, checked as RPC_URL; asked when RPC_URL is busy (429, 5xx, no answer)
  *   COINGECKO_API_KEY          optional; without it /api/ladder answers without history ("history-unavailable")
  *   MAX_AMOUNT_LAMPORTS        default 10000000000 (10 SOL), at most 10 SOL
  *   RELAYER_TIP_MAX_LAMPORTS   default 5000 (1000..100000)
@@ -109,12 +115,16 @@ export function serviceEnvFromVars(vars: EnvVars, deps: EnvDeps): ServiceEnv {
   const network = networkOf(v("NETWORK"));
   const rpcName = `${p}RPC_URL`;
   const rpcUrl = network === "mainnet" ? String(checkMainnetRpcUrl(v("RPC_URL"), rpcName)) : String(checkRpcUrl(v("RPC_URL") || PUBLIC_DEVNET_RPC, rpcName));
+  const fallbackName = `${p}RPC_URL_FALLBACK`;
+  const fallbackText = v("RPC_URL_FALLBACK");
+  const rpcFallbackUrl = fallbackText ? String(network === "mainnet" ? checkMainnetRpcUrl(fallbackText, fallbackName) : checkRpcUrl(fallbackText, fallbackName)) : undefined;
   const prior = (v("LADDER_PRIOR") || "CG1") as PriorName;
   if (!["CG1", "W1", "W2", "W3"].includes(prior)) throw new Error(`${p}LADDER_PRIOR must be CG1, W1, W2 or W3`);
   const key = v("COINGECKO_API_KEY");
   return {
     network,
     rpcUrl,
+    ...(rpcFallbackUrl ? { rpcFallbackUrl } : {}),
     relayer: deps.relayer,
     relayerEphemeral: deps.relayerEphemeral ?? false,
     coingeckoApiKey: key ? key : undefined,
