@@ -346,7 +346,17 @@ function BuyForm({ config }: { config: ServiceConfig }) {
           config,
         },
         {
-          onState: (s) => setLive((prev) => nextLive(prev, s)),
+          onState: (s) => {
+            // A refused wallet transaction is kept in this browser (its message only, no signature), to read what the wallet changed.
+            if (s.state === "not-bought" && s.refused && s.result?.refusedMessageBase64) {
+              try {
+                window.localStorage.setItem("rung-auto:last-refused:v1", JSON.stringify({ at: new Date().toISOString(), reason: s.reason, message: s.result.refusedMessageBase64 }));
+              } catch {
+                // Storage full or unavailable: nothing to keep.
+              }
+            }
+            setLive((prev) => nextLive(prev, s));
+          },
           onLog: (e) => setLogs((prev) => [...prev, formatEntry(e)]),
           onWalletChange: (r: SignReport) => setWalletLine(walletChangeText(r)),
           onMarket: (m) => {

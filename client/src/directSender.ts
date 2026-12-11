@@ -552,6 +552,11 @@ export interface DirectRunResult {
   buySignature?: string;
   /** The slot read when the wallet returned. */
   walletReturnedSlot?: bigint;
+  /**
+   * When the wallet's transaction was refused: the returned message (base64, no signature), so that what the wallet
+   * changed can be read afterwards. Public data only.
+   */
+  refusedMessageBase64?: string;
   /** Set when the wallet changed only the fee settings and its transaction was sent instead. */
   walletChange?: WalletFeeChange;
   signSlot: bigint;
@@ -944,6 +949,11 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     maxPriorityFeeLamports: p.maxWalletPriorityFeeLamports,
   });
   if (!verdict.accepted) {
+    try {
+      if (signed instanceof Transaction) result.refusedMessageBase64 = base64Encode(Uint8Array.from(signed.serializeMessage()));
+    } catch {
+      // Not readable: the reason already says so.
+    }
     note({ slot: returnedSlot, action: "refused", reason: `the wallet's transaction is refused: ${verdict.reason}` });
     return finish("refused", `the wallet's transaction is refused (${verdict.reason}); nothing was sent`);
   }
