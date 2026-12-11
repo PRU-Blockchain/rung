@@ -1,5 +1,5 @@
 // The ladder drawn small: three rising steps under the max slippage line. The same drawing shows the
-// levels before a buy and plays the buy on them (trying, filled, not used).
+// levels before a buy and plays the buy on them (trying, passed, paused, filled, not used).
 
 import type { CSSProperties } from "react";
 
@@ -23,6 +23,14 @@ function Check() {
   );
 }
 
+function Pause() {
+  return (
+    <svg viewBox="0 0 16 16" aria-hidden="true">
+      <path d="M5.5 4v8M10.5 4v8" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 export function LadderSteps(p: {
   mode: "ghost" | "loading" | "ready";
   rungsBps?: readonly number[];
@@ -30,6 +38,10 @@ export function LadderSteps(p: {
   states?: readonly StepState[] | null;
   /** Changes when a new ladder arrives, so the steps rise again. */
   drawKey?: string;
+  /** The buy is still running: a "tried" level is one the price has passed, not one of a finished buy. */
+  running?: boolean;
+  /** The price is past every level or the max slippage: the open level sends nothing while it stays there. */
+  held?: boolean;
 }) {
   const rungs = p.rungsBps ?? [0, 0, 0];
   const heights = p.mode === "ready" ? stepHeights(rungs) : [0.34, 0.59, 0.84];
@@ -45,16 +57,21 @@ export function LadderSteps(p: {
       <ol aria-label={B.ladderHeading}>
         {[0, 1, 2].map((i) => {
           const state = p.states?.[i];
+          // The look and the label: a passed level and a held one are drawn apart from the level being tried.
+          const look = state === "tried" && p.running ? "passed" : state === "open" && p.held ? "held" : state;
           const style = { "--h": heights[i], "--i": i } as CSSProperties;
           return (
-            <li key={i} className={state ? `ls ls-${state}` : "ls"} style={style}>
+            <li key={i} className={look ? `ls ls-${look}` : "ls"} style={style}>
               <span className="ls-pct">{p.mode === "ready" ? pctText(rungs[i]) : " "}</span>
               <span className="ls-col" aria-hidden="true">
-                <span className="ls-bar">{state === "filled" && <Check />}</span>
+                <span className="ls-bar">
+                  {state === "filled" && <Check />}
+                  {look === "held" && <Pause />}
+                </span>
               </span>
               <span className="ls-n">
                 {B.rung(i + 1)}
-                {state && <span className="ls-state"> · {B.steps[state]}</span>}
+                {look && <span className="ls-state"> · {B.steps[look]}</span>}
               </span>
             </li>
           );

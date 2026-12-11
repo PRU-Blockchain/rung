@@ -4,7 +4,7 @@
 // real buy). Nothing here fetches, connects a wallet or sends anything: every action is a no-op.
 
 import { APP } from "@/lib/app-copy";
-import { type LadderResult, type Live, type Parsed, type ReplayAnswer, capFieldText, receipt } from "@/lib/app-logic";
+import { type LadderResult, type Live, type Parsed, type ReplayAnswer, capFieldText, receipt, walletGuardsLine } from "@/lib/app-logic";
 import { atLeastTokens } from "@/lib/min-tokens";
 
 import { BuyCard, type BuyCardProps, type LadderState } from "../../buy/buy-card";
@@ -148,7 +148,9 @@ const STATES: { name: string; props: Partial<BuyCardProps> }[] = [
   { name: "Waiting for the wallet", props: running({ phase: "wallet", open: 0 }) },
   { name: "Trying level 1", props: running({ phase: "sending", open: 1 }) },
   { name: "Trying level 2", props: { ...running({ phase: "sending", open: 2 }), logs: ["14:03:25 level 1: price above the limit, waiting", "14:03:26 set_level(1) sent"] } },
-  { name: "Trying level 3", props: { ...running({ phase: "sending", open: 3 }), cancelAsked: true } },
+  { name: "Trying level 3", props: running({ phase: "sending", open: 3 }) },
+  { name: "Trying level 1, the wallet added its own checks", props: { ...running({ phase: "sending", open: 1 }), walletLine: walletGuardsLine({ count: 2, minTokens: 2_380_000_000_000n }) } },
+  { name: "Cancelling (Cancel pressed, not yet on chain)", props: { ...running({ phase: "sending", open: 2, cancelAsked: true }), cancelAsked: true } },
   // QA, 11 Dec 2026: the states client/test/web-scenarios.test.ts found (lib/app-logic.ts).
   { name: "Price past level 3, waiting (the owner's case)", props: running({ phase: "sending", open: 3, now: "above-levels" }) },
   { name: "Price past level 1, no higher level for this buy", props: running({ phase: "sending", open: 1, now: "above-open", noRaise: true }) },
@@ -158,6 +160,11 @@ const STATES: { name: string; props: Partial<BuyCardProps> }[] = [
   { name: "Not bought: past level 3 until expiry", props: { ...running({ phase: "not-bought", open: 3, endWhy: "above-levels", reason: "slot 1151 is past valid_until_slot 1150" }), canBuy: true } },
   { name: "Connection dropped while the buy was out", props: { ...running({ phase: "not-bought", open: 1, error: true, lostTrack: true, reason: "HTTP 502 Bad Gateway" }), canBuy: true } },
   { name: "Wallet added its Lighthouse guard", props: { ...running({ phase: "not-bought", open: 0, refused: true, walletTxRefused: true, walletGuard: true }), canBuy: true } },
+  { name: "The wallet's own check cancelled the buy on chain", props: { ...running({ phase: "not-bought", open: 1, landedFailed: true, guardFailed: true, endWhy: "expired" }), canBuy: true } },
+  {
+    name: "The wallet's own check would have cancelled the buy",
+    props: { ...running({ phase: "not-bought", open: 1, guardWouldFail: { source: "price", requiredTokens: 2_380_000_000_000n }, endWhy: "expired" }), canBuy: true },
+  },
   { name: "Filled on level 2, receipt", props: { ...running({ phase: "filled", open: 2, filledLevel: 2 }), receipt: RECEIPT, canBuy: true } },
   { name: "Not bought", props: { ...running({ phase: "not-bought", open: 3, reason: "the price stayed above level 3 until the buy expired" }), canBuy: true } },
   { name: "Not bought: slow approval", props: { ...running({ phase: "not-bought", open: 0, slowApproval: true, reason: "slot 1152 is past valid_until_slot 1147" }), canBuy: true } },

@@ -251,7 +251,8 @@ export const APP = {
       walletTxRefused: "Your wallet returned a different transaction, so nothing was sent and nothing was paid.",
       walletGuard: "Your wallet added its own safety checks to the transaction. Nothing was sent and nothing was paid.",
     },
-    steps: { pending: "waiting", open: "open", tried: "tried", filled: "filled", unused: "not used" } as Record<string, string>,
+    // passed: a level the price moved past while the buy runs; paused: the open level while nothing is sent (price too high).
+    steps: { pending: "waiting", open: "open", tried: "tried", filled: "filled", unused: "not used", passed: "passed", held: "paused" } as Record<string, string>,
     above: (pct: string) => `${pct} above`,
     below: (pct: string) => `${pct} below`,
     same: "the same price",

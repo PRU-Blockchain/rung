@@ -614,6 +614,8 @@ function LadderPanel(
           rungsBps={showLive && p.liveRungs ? p.liveRungs : data?.rungsBps}
           capBps={data?.capBps}
           states={states}
+          running={running}
+          held={isHeld(p.live)}
           drawKey={data ? data.rungsBps.join("-") + "|" + data.capBps : mode}
         />
       )}
@@ -761,7 +763,7 @@ function DemoLadder({ live, run }: { live: Live; run: number }) {
   const states = live.phase !== "idle" ? stepStates(live) : null;
   return (
     <div className="ladder">
-      <LadderSteps mode="ready" rungsBps={DEMO_BUY.rungsBps} capBps={DEMO_BUY.capBps} states={states} drawKey={`demo-${run}`} />
+      <LadderSteps mode="ready" rungsBps={DEMO_BUY.rungsBps} capBps={DEMO_BUY.capBps} states={states} running={isRunning(live)} held={isHeld(live)} drawKey={`demo-${run}`} />
       <p className="at-least">{C.atLeast(tokensText(DEMO_AT_LEAST, DEMO_BUY.decimals))}</p>
       <div className="cap-row">
         <span>{B.capLabel}</span>
@@ -770,6 +772,16 @@ function DemoLadder({ live, run }: { live: Live; run: number }) {
     </div>
   );
 }
+
+/** A running buy that sends nothing while the price stays past every level or the max slippage. */
+const isHeld = (l: Live) => isRunning(l) && !l.cancelAsked && (l.now === "above-levels" || l.now === "above-cap");
+
+/**
+ * A finished buy whose end asks for a look: the connection dropped while it was out (check the wallet), or the wallet's
+ * own safety check stopped it (or would have). Drawn in the caution tone, not the error red.
+ */
+const needsLook = (l: Live) =>
+  (l.phase === "not-bought" || l.phase === "cancelled") && (paidLine(l) === B.noContactPaid || Boolean(l.walletGuard || l.guardFailed || l.guardWouldFail));
 
 function PlayIcon() {
   return (
@@ -800,8 +812,10 @@ function LiveStatus(p: {
   const running = isRunning(live);
   const opened = levelOpenedLine(live, rungsBps);
   if (p.trial) return <TrialStatus live={live} rungsBps={rungsBps} logs={p.logs} trial={p.trial} opened={opened} />;
+  const cancelling = running && (p.cancelAsked || Boolean(live.cancelAsked));
+  const tone = needsLook(live) ? " is-caution" : cancelling ? " is-cancelling" : isHeld(live) ? " is-held" : "";
   return (
-    <div className={`status status-${live.phase}`}>
+    <div className={`status status-${live.phase}${tone}`}>
       <h3 className="sr-only">{done ? B.receiptHeading : B.statusHeading}</h3>
       <p className="status-line" role="status" aria-live="polite">
         <span className="status-dot" aria-hidden="true" />
@@ -814,7 +828,8 @@ function LiveStatus(p: {
 
       {running && !p.replay && (
         <div className="cancel-row">
-          <button type="button" className="btn small" onClick={p.onCancel} disabled={p.cancelAsked} aria-describedby="cancel-note">
+          <button type="button" className={`btn small${cancelling ? " is-busy" : ""}`} onClick={p.onCancel} disabled={cancelling} aria-busy={cancelling} aria-describedby="cancel-note">
+            {cancelling && <span className="busy-ring" aria-hidden="true" />}
             {B.cancel}
           </button>
           <p id="cancel-note" className="field-help">
