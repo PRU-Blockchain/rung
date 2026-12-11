@@ -48,6 +48,7 @@ import { DEMO_FIELDS, demoEnded, isDemoPath, typedOverDemo } from "@/lib/demo-pl
 import { atLeastTokens } from "@/lib/min-tokens";
 import { type QuoteRead, type TryOutcome, levelsOpened, referenceStage, tryHeadline, tryOutcome, tryReceipt } from "@/lib/try-demo";
 import { type InjectedWallet, type WalletName, connectWallet, findWallet, installedWallets, offWallet } from "@/lib/wallet";
+import { buyPageUrl, buyQueryInputs, isMobileBrowser, walletBrowseUrl } from "@/lib/mobile-wallet";
 import { SILENT_TIMEOUT_MS, WALLET_KEY, rememberedWallet, silentConnect, silentTarget, walletMemoryText } from "@/lib/wallet-memory";
 
 const noSubscribe = () => () => undefined;
@@ -170,8 +171,11 @@ function BuyForm({ config }: { config: ServiceConfig }) {
   const ranges = tipRanges(config);
 
   const [remembered] = useState(readStore);
-  const [mintText, setMintText] = useState("");
-  const [amountText, setAmountText] = useState(() => initialAmountText(remembered.amount));
+  // `?mint=&amount=` (lib/mobile-wallet.ts): a link from a phone browser into the wallet app's browser keeps what was typed.
+  const [fromQuery] = useState(() => buyQueryInputs(window.location.search, maxAmount));
+  const [mobile] = useState(() => isMobileBrowser(navigator.userAgent, navigator.maxTouchPoints ?? 0));
+  const [mintText, setMintText] = useState(fromQuery.mint ?? "");
+  const [amountText, setAmountText] = useState(() => fromQuery.amount ?? initialAmountText(remembered.amount));
   // The cap follows the site's suggestion until the user types one (`capOwn`); a page load always starts on the suggestion.
   const [capText, setCapText] = useState("");
   const [capOwn, setCapOwn] = useState(false);
@@ -180,7 +184,7 @@ function BuyForm({ config }: { config: ServiceConfig }) {
   const [jitoText, setJitoText] = useState(config.defaultTipLamports);
   const [relayerText, setRelayerText] = useState(config.relayerTipDefaultLamports);
   // A starting amount the server does not accept (its maximum below 0.01 SOL) shows its message at once.
-  const [touched, setTouched] = useState(() => ({ mint: false, amount: parseAmount(initialAmountText(remembered.amount), maxAmount).kind === "error" }));
+  const [touched, setTouched] = useState(() => ({ mint: false, amount: parseAmount(fromQuery.amount ?? initialAmountText(remembered.amount), maxAmount).kind === "error" }));
 
   const [wallet, setWallet] = useState<Connected | null>(null);
   const [walletBusy, setWalletBusy] = useState<WalletName | null>(null);
@@ -571,6 +575,13 @@ function BuyForm({ config }: { config: ServiceConfig }) {
 
   const tryOn = trying && !wallet;
   const holding = restoring && !wallet;
+  // A phone browser with no wallet in it: links that open this page, with the token and amount, in the wallet app.
+  const walletLinks = (() => {
+    if (!mobile || available === null || available.length > 0) return null;
+    const { origin, pathname } = window.location;
+    const page = buyPageUrl(origin, pathname, mintText, amountText);
+    return { phantom: walletBrowseUrl("phantom", page, origin), solflare: walletBrowseUrl("solflare", page, origin) };
+  })();
   const buyNote = tryOn ? (!ready ? B.needLadder : null) : holding ? null : !wallet ? B.connectFirst : mainnet && !config.buyEnabled ? B.buyDisabled : !ready ? B.needLadder : null;
   const tryProps = tryOn
     ? {
@@ -631,6 +642,7 @@ function BuyForm({ config }: { config: ServiceConfig }) {
       amountError={amountError}
       wallet={wallet ? { name: wallet.name, address: wallet.address, restored: wallet.restored } : null}
       walletRestoring={holding}
+      walletLinks={walletLinks}
       walletBusy={walletBusy}
       walletMsg={walletMsg}
       available={available}
