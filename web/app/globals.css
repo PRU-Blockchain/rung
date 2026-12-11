@@ -82,25 +82,37 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
   .stage-claim { font-size: 23px; max-width: 44ch; margin-bottom: 12px; }
 }
 
-/* Behind the first screen: flat outlines of stairs on both sides, rising toward the card; nothing behind the card
-   or the claim (the middle of the layer is masked out). app/stairs-backdrop.tsx draws them. */
+/* Behind the first screen: stairs on both sides, rising toward the card, with a green light that climbs them;
+   nothing behind the card or the claim, nothing at the bottom (both masked out). app/stairs-backdrop.tsx draws them. */
 .stairs {
   --clear: 560px;
   position: absolute; z-index: -1; inset: 0; display: flex; justify-content: space-between; pointer-events: none; overflow: hidden;
-  -webkit-mask-image: linear-gradient(90deg, #000 0, #000 calc(50% - var(--clear) / 2 - 120px), transparent calc(50% - var(--clear) / 2), transparent calc(50% + var(--clear) / 2), #000 calc(50% + var(--clear) / 2 + 120px), #000 100%);
-  mask-image: linear-gradient(90deg, #000 0, #000 calc(50% - var(--clear) / 2 - 120px), transparent calc(50% - var(--clear) / 2), transparent calc(50% + var(--clear) / 2), #000 calc(50% + var(--clear) / 2 + 120px), #000 100%);
+  /* clear behind the card and the claim; fade out at the bottom, before the sections below */
+  --side: linear-gradient(90deg, #000 0, #000 calc(50% - var(--clear) / 2 - 120px), transparent calc(50% - var(--clear) / 2), transparent calc(50% + var(--clear) / 2), #000 calc(50% + var(--clear) / 2 + 120px), #000 100%);
+  --floor: linear-gradient(180deg, #000 0, #000 72%, transparent 100%);
+  -webkit-mask-image: var(--side), var(--floor);
+  -webkit-mask-composite: source-in;
+  mask-image: var(--side), var(--floor);
+  mask-composite: intersect;
 }
-.stairs svg { width: 50%; height: 100%; }
+.stairs svg { width: 50%; height: 100%; overflow: visible; }
 .stairs svg + svg { transform: scaleX(-1); }
-.stairs .st { fill: none; stroke: color-mix(in oklab, var(--fg) 9%, transparent); stroke-width: 1.5; stroke-linejoin: round; }
-.stairs .st.back { stroke: color-mix(in oklab, var(--fg) 5%, transparent); stroke-width: 1.2; }
-.stairs .glint { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linecap: round; opacity: 0; }
-.stairs.faint { --clear: 940px; opacity: 0.55; }
+/* a step: a body that fades toward the floor, a lighter top face set back, a lit edge */
+.stairs .riser { fill: color-mix(in oklab, var(--fg) 4.5%, transparent); }
+.stairs .tread { fill: color-mix(in oklab, var(--fg) 11%, transparent); }
+.stairs .edge { fill: none; stroke: color-mix(in oklab, var(--fg) 20%, transparent); stroke-width: 1.4; stroke-linejoin: round; }
+.stairs .back .riser { fill: color-mix(in oklab, var(--fg) 2.5%, transparent); }
+.stairs .back .tread { fill: color-mix(in oklab, var(--fg) 6%, transparent); }
+.stairs .back .edge { stroke: color-mix(in oklab, var(--fg) 10%, transparent); stroke-width: 1.1; }
+/* the green light that climbs the main flight, one step after another */
+.stairs .glint { fill: none; stroke: var(--accent); stroke-width: 3; stroke-linecap: round; opacity: 0; filter: drop-shadow(0 0 6px var(--accent)) drop-shadow(0 0 18px color-mix(in oklab, var(--accent) 70%, transparent)); }
+.stairs.faint { --clear: 940px; opacity: 0.5; }
 @media (prefers-reduced-motion: no-preference) {
-  .stairs .st { animation: stair-in 1.4s var(--ease-out) calc(0.25s + var(--i) * 0.11s) both; }
-  .stairs .glint { animation: stair-glint calc(var(--n) * 0.9s) ease-in-out calc(2.5s + var(--i) * 0.9s) infinite; }
-  @keyframes stair-in { from { opacity: 0; translate: 0 10px; } }
-  @keyframes stair-glint { 0%, 100% { opacity: 0; } 5% { opacity: 0.28; } 14% { opacity: 0; } }
+  .stairs .step { animation: stair-in 1.4s var(--ease-out) calc(0.25s + var(--i) * 0.08s) both; }
+  .stairs .glint { animation: stair-glint calc(var(--n) * 0.75s) ease-out calc(2.2s + var(--s) * 0.75s) infinite; }
+  @keyframes stair-in { from { opacity: 0; translate: 0 12px; } }
+  /* lights up as the light reaches the step, then a short afterglow on the edge */
+  @keyframes stair-glint { 0% { opacity: 0; } 3% { opacity: 1; } 9% { opacity: 0.6; } 22% { opacity: 0.12; } 34%, 100% { opacity: 0; } }
 }
 @media (max-width: 900px) { .stairs { display: none; } }
 .stage-card { width: 100%; max-width: 468px; }
