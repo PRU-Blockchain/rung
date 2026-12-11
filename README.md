@@ -30,6 +30,12 @@ Why it matters: Bitquery counted 6,850,144 sandwiches on Solana between 30 Oct 2
 
 **Try it:** open [rungbot.xyz/buy](https://rungbot.xyz/buy), connect a wallet and buy any pump.fun token with one signature (approve in your wallet within about 30 seconds); or open [rungbot.xyz/replay](https://rungbot.xyz/replay) with no wallet and no key, paste any pump.fun token address and see its ladder and its last buys re-checked under two rules. Free during the hackathon. *Data by CoinGecko API.*
 
+<p align="center">
+  <img src="docs/shots/web-ladder-card.png" width="400" alt="The ladder card on rungbot.xyz/buy: Level 1 0.5%, Level 2 0.5%, Level 3 0.75%, each with the measurement behind it; Max slippage 15%; 0.01 SOL buys about 0.686188 tokens; 600 trades used, the newest 17 s old; Data by CoinGecko API">
+  <img src="docs/shots/web-receipt.png" width="400" alt="A receipt on rungbot.xyz: Bought on level 1, filled on level 1 (up to 0.5%), 0.685534 tokens received, 0.02% above the price seen, paid in total 0.010032 SOL">
+</p>
+<sub>rungbot.xyz/buy on Solana mainnet, 10 Dec 2026. Left: the ladder measured for one PumpSwap token, before signing. Right: the receipt of a 0.01 SOL buy of the same token that day.</sub>
+
 CoinGecko endpoints used: recent pool trades, pool trades by range (`/onchain/networks/solana/pools/{address}/trades/range`), megafilter, new pools, pool details.
 
 ## Built from 1 Dec 2026
