@@ -2,8 +2,10 @@
 
 // Behind the first screen: the stairs video (public/bg/stairs-c3, a front view of a dark staircase with a thin
 // green line climbing away) on both sides of the card; the right copy is the mirror and plays in step with the
-// left one. Wide screens only. With reduced motion the first frame stands still; if the video cannot load, the
-// drawn stairs (app/stairs-backdrop.tsx) stay.
+// left one. It plays once when the page opens and then stays on its last frame (the dark stairs); after that the
+// only movement is a slow mist at the top, drawn in CSS (.stage-mist in globals.css). Wide screens only. With
+// reduced motion the first frame and the mist stand still; if the video cannot load, the drawn stairs
+// (app/stairs-backdrop.tsx) stay.
 
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 
@@ -25,6 +27,8 @@ interface Geometry {
 export default function StageMedia() {
   const [mode, setMode] = useState<Mode>("svg");
   const [geo, setGeo] = useState<Geometry | null>(null);
+  /** The one climb is over: both copies rest on their last frame, the mist takes over. */
+  const [ended, setEnded] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const left = useRef<HTMLVideoElement>(null);
   const right = useRef<HTMLVideoElement>(null);
@@ -58,28 +62,36 @@ export default function StageMedia() {
 
   const placed = geo !== null;
 
-  // The right copy follows the left one's clock; both pause while the first screen is out of view.
+  // The right copy follows the left one's clock. Both play once: paused while the first screen is out of view,
+  // never started again once the climb is over (not on scrolling back, not on returning to the tab).
   useEffect(() => {
     if (mode !== "video") return;
     const a = left.current;
     const b = right.current;
     const el = box.current;
     if (!a || !b || !el) return;
-    let visible = true;
+    let done = false;
     const align = () => {
-      const loop = Number.isFinite(a.duration) && a.duration > 0 ? a.duration : 8;
-      let gap = Math.abs(a.currentTime - b.currentTime);
-      gap = Math.min(gap, loop - gap);
-      if (!b.seeking && gap > 0.06) b.currentTime = a.currentTime;
+      if (done || b.ended || b.seeking) return;
+      if (Math.abs(a.currentTime - b.currentTime) > 0.06) b.currentTime = a.currentTime;
+    };
+    const finish = () => {
+      done = true;
+      for (const v of [a, b]) {
+        v.pause();
+        if (Number.isFinite(v.duration) && !v.ended) v.currentTime = v.duration;
+      }
+      setEnded(true);
     };
     const timer = setInterval(() => {
       if (!a.paused) align();
     }, 400);
     a.addEventListener("playing", align);
     a.addEventListener("seeked", align);
+    a.addEventListener("ended", finish);
     const io = new IntersectionObserver((entries) => {
-      visible = entries.some((e) => e.isIntersecting);
-      if (visible) {
+      if (done) return;
+      if (entries.some((e) => e.isIntersecting)) {
         align();
         a.play().catch(() => undefined);
         b.play().catch(() => undefined);
@@ -94,6 +106,7 @@ export default function StageMedia() {
       io.disconnect();
       a.removeEventListener("playing", align);
       a.removeEventListener("seeked", align);
+      a.removeEventListener("ended", finish);
     };
   }, [mode, placed]);
 
@@ -107,14 +120,14 @@ export default function StageMedia() {
     : [];
 
   return (
-    <div ref={box} className={`stage-media is-${mode}`} aria-hidden="true">
+    <div ref={box} className={`stage-media is-${mode}${ended ? " is-ended" : ""}`} aria-hidden="true">
       {(mode === "svg" || mode === "failed") && <StairsBackdrop />}
       {(mode === "video" || mode === "still") && sides.length > 0 && (
         <div className="stage-sides">
           {sides.map(([side, style]) => (
             <div key={side} className={side === "right" ? "stage-side mirror" : "stage-side"} style={style}>
               {mode === "video" ? (
-                <video ref={side === "left" ? left : right} autoPlay muted loop playsInline preload="metadata" poster={`${SRC}-poster.jpg`} tabIndex={-1} onError={fail}>
+                <video ref={side === "left" ? left : right} autoPlay muted playsInline preload="metadata" poster={`${SRC}-poster.jpg`} tabIndex={-1} onError={fail}>
                   <source src={`${SRC}.webm`} type="video/webm" />
                   {/* the last source failing means no video at all */}
                   <source src={`${SRC}.mp4`} type="video/mp4" onError={fail} />
@@ -123,6 +136,11 @@ export default function StageMedia() {
                 // eslint-disable-next-line @next/next/no-img-element -- a decorative still behind the card
                 <img src={`${SRC}-poster.jpg`} alt="" />
               )}
+              <div className="stage-mist">
+                <i />
+                <i />
+                <i />
+              </div>
             </div>
           ))}
         </div>
