@@ -46,7 +46,7 @@ the route's limit get 413.
   "network": "devnet | mainnet",
   "programId": "Ej2b...",
   "relayer": "<the relayer's address>",
-  "maxAmountLamports": "100000000",
+  "maxAmountLamports": "10000000000",
   "minTipLamports": "1000",
   "maxTipLamports": "100000",
   "defaultTipLamports": "1000",
@@ -111,7 +111,8 @@ configured network.
 - `buys`: how many of the token's latest real buys to replay, 1..200 (default 50).
 
 The trades of the last 15 minutes (CoinGecko onchain API, shared with the ladder's cache) are
-replayed under two rules: Rung Auto (the rule library's ladder, three tries landing 3 / 7 / 11
+replayed; when that window holds fewer buys than asked, the last hour is read instead (one call
+more). The replay never reads further back than one hour. The buys are replayed under two rules: Rung Auto (the rule library's ladder, three tries landing 3 / 7 / 11
 slots after the reference) and the market-cap table (one try). Curves are rebuilt from the
 CoinGecko rows alone, with the protocol constant. Pools need the rows, the constant product the
 chain reports now, and Pump's public fee table (read from the chain in the same batch): a buy
@@ -122,7 +123,7 @@ order is kept and counted (`result.slotOrdering`).
 
 ```json
 {
-  "mint": "...", "venue": "curve | pool", "venueAddress": "...", "requestedBuys": 50,
+  "mint": "...", "venue": "curve | pool", "venueAddress": "...", "requestedBuys": 50, "buys": 50,
   "k": { "source": "chain (pool reserves at slot N) | protocol constant (...) | row pairs (...)", "value": 123.4 },
   "approximate": false,
   "approximateReasons": [],
@@ -136,7 +137,19 @@ order is kept and counted (`result.slotOrdering`).
                "auto": { "filled": true, "tryNumber": 1, "mostASandwichBotCouldHaveTakenSol": 0 },
                "marketCapTable": { "toleranceBps": 3000, "marketCapUsd": 0, "filled": true, "mostASandwichBotCouldHaveTakenSol": 0 } }]
   },
-  "data": { "source": "CoinGecko onchain API", "rowsReceived": 0, "sinceUnix": 0 }
+  "data": { "source": "CoinGecko onchain API", "rowsReceived": 0, "sinceUnix": 0, "windowSeconds": 900 }
+}
+```
+
+With no buy in the last hour the answer is still 200, with an empty result:
+
+```json
+{
+  "mint": "...", "venue": "curve | pool", "venueAddress": "...", "requestedBuys": 50, "buys": 0,
+  "suggestion": { "mint": "...pump", "symbol": "...", "name": "..." },
+  "k": { "source": "...", "value": null }, "approximate": false, "approximateReasons": [],
+  "result": null, "reason": "no SOL-quoted trades of this venue in the last hour",
+  "data": { "source": "CoinGecko onchain API", "rowsReceived": 0, "sinceUnix": 0, "windowSeconds": 3600 }
 }
 ```
 
@@ -147,7 +160,18 @@ order is kept and counted (`result.slotOrdering`).
   product could not be read from the chain (prices are then rebuilt from pairs of rows), on a
   mayhem curve, on a pool with the mayhem flag (the fee model does not hold there), or when no
   usable pair of rows exists.
+- `buys`: how many buys were replayed (0: none in the window read).
+- `data.windowSeconds`: the window read, 900 (15 minutes) or 3600 (1 hour); null when the page cap
+  cut the window, and `data.sinceUnix` then says from when the rows are complete.
 - `result` is null (and `reason` says so) when the venue had no SOL-quoted trades in the window.
+- `suggestion` (only when `buys` is 0): one token that trades now on a venue Rung buys on, so the
+  page can offer it. It comes from one CoinGecko pools megafilter call (pump.fun curves and
+  PumpSwap pools with at least 5 transactions in the last 5 minutes, page 1); of those, an open
+  curve or a canonical pool (the token as base, wrapped SOL as quote) of a pump.fun mint, the one
+  with the most transactions in the last 5 minutes. The call shares the trade lists' key, budget
+  and cool-down, and its answer is kept 60 s in the state, so many empty replays cost one call.
+  `symbol` and `name` are left out when CoinGecko does not give them. No key, a limit, a failed
+  call or no candidate: no `suggestion` field, and the replay answers as usual.
 - 503 `the trade history is unavailable (CoinGecko onchain API): ...` when there is no key or
   CoinGecko cannot be read; 400 / 404 / 502 as for the ladder.
 
@@ -235,7 +259,7 @@ signature must verify).
 | `RELAYER_SECRET_KEY` | the same array as text, for hosts without files |
 | `RELAYER_EPHEMERAL` | `1`: a throwaway in-memory relayer with no SOL (local tests; mainnet buying is then off) |
 | `COINGECKO_API_KEY` | optional; without it the ladder has no history and the replay answers 503 |
-| `MAX_AMOUNT_LAMPORTS` | the most one buy may spend; default 100000000 (0.1 SOL), at most 1 SOL |
+| `MAX_AMOUNT_LAMPORTS` | the most one buy may spend; default 10000000000 (10 SOL), at most 10 SOL |
 | `RELAYER_TIP_MAX_LAMPORTS` | cap of the relayer's own Jito tip; default 5000 (1000..100000) |
 | `JITO_REGION` | `all` (default: frankfurt, amsterdam, london, dublin in turn) or one of them |
 | `COSIGN_RATE`, `RELAY_RATE`, `CLOSE_RATE` | rate limits as `max/seconds` pairs; defaults `6/60,60/3600`, `5/1,120/60`, `3/60` |

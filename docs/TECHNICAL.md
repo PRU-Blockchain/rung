@@ -79,7 +79,7 @@ Added on Dec 9, 2026 for the website (`/buy`). The user signs one transaction, `
 - **What the program enforces at the buy.** The fewest tokens the buy may return is never worse than the cap against the price the user saw, and never worse than the current level against the record's price. A record counts only if it was written at or after the signing slot and in an earlier slot than the buy; otherwise the buy falls back to level 0 against the price the user saw. The seen quote must be consistent with the seen reserves (the same 10% band `open_order` uses). A cancelled record refuses the buy for as long as the buy is valid: a record can be closed (`close_reference`, by anyone, rent back to whoever paid it) only 332 slots after its last change, which is later than any buy that could use it.
 - **Pool buys.** PumpSwap takes wrapped SOL, so a pool buy creates a temporary wrapped-SOL account, pays from it and closes it, all in the same transaction. Its address is derived from the user's key and the order's one-time key.
 - **Fee.** The signed arguments carry the fee rate, and the program accepts only its own constant, which is 0.
-- **Limits.** At least 0.001 SOL; cap and levels at most 100%. The site's backend forwards a buy of at most 0.1 SOL (`MAX_AMOUNT_LAMPORTS`).
+- **Limits.** At least 0.001 SOL; cap and levels at most 100%. The site's backend forwards a buy of at most 10 SOL (`MAX_AMOUNT_LAMPORTS`).
 
 The relayer pays two signatures for the record and one for closing it, and one more transaction per level raise; the record's rent comes back when it is closed. Its rules are in [`service/README.md`](../service/README.md#the-relayers-rules-in-plain-words). It never signs or pays for the user's buy.
 

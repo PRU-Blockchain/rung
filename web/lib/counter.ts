@@ -18,6 +18,7 @@ import {
   type Venue,
 } from "./rung-events";
 import { rpcIsOnNetwork } from "./cluster";
+import { type Pacer, counterRate, makePacer } from "./counter-rate";
 import { STATUS } from "./status";
 
 /** Newest signatures read per refresh. */
@@ -25,12 +26,6 @@ export const MAX_SIGNATURES = 1000;
 const PAGE_SIZE = 1000;
 /** getTransaction calls in flight at once. */
 const CONCURRENCY = 4;
-/**
- * The public endpoint allows about 10 getTransaction calls per 10 s per IP
- * (measured on Nov 23, 2026: the 11th call got 429 with Retry-After: 10,
- * also inside a JSON-RPC batch). Without RPC_URL the calls are paced to that.
- */
-const PUBLIC_RATE = { calls: 10, perMs: 10_500 };
 const MAX_ATTEMPTS = 6;
 const REQUEST_TIMEOUT_MS = 15_000;
 /**
@@ -136,22 +131,19 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** Paces calls to the public endpoint (sliding window), and backs off together on a 429. */
+/** Paces the reads (lib/counter-rate.ts): the public endpoint's limit, or a few calls a second on the site's own RPC. */
+let pacer: Pacer | undefined;
 const limiter = {
-  sent: [] as number[],
-  blockedUntil: 0,
   async take(signal: AbortSignal) {
-    if (process.env.RPC_URL?.trim()) return;
+    pacer ??= makePacer(counterRate(Boolean(process.env.RPC_URL?.trim())));
     for (;;) {
-      const now = Date.now();
-      while (this.sent.length && now - this.sent[0] >= PUBLIC_RATE.perMs) this.sent.shift();
-      if (now >= this.blockedUntil && this.sent.length < PUBLIC_RATE.calls) {
-        this.sent.push(now);
-        return;
-      }
-      const wait = Math.max(this.blockedUntil - now, this.sent.length ? PUBLIC_RATE.perMs - (now - this.sent[0]) : 0);
+      const wait = pacer.next(Date.now());
+      if (wait === 0) return;
       await sleep(wait + 10, signal);
     }
+  },
+  block(until: number) {
+    pacer?.block(until);
   },
 };
 
@@ -171,7 +163,7 @@ async function rpc<T>(method: string, params: unknown[], signal: AbortSignal): P
       if (res.status === 429 || res.status >= 500) {
         const header = Number(res.headers.get("retry-after"));
         if (header > 0) retryAfterMs = Math.max(retryAfterMs, header * 1000);
-        if (res.status === 429) limiter.blockedUntil = Math.max(limiter.blockedUntil, Date.now() + retryAfterMs);
+        if (res.status === 429) limiter.block(Date.now() + retryAfterMs);
         lastError = `HTTP ${res.status}`;
       } else if (!res.ok) {
         throw new Error(`HTTP ${res.status} from RPC (${method})`);

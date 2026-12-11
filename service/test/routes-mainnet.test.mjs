@@ -5,7 +5,7 @@
 // MAINNET_RPC_URL / DEVNET_RPC_URL); the proxy is /api/rpc; /api/config has two more fields (programId, dataSource)
 // and exists on devnet too; /api/close-records exists on devnet too; the startup also prints the relayer's balance
 // on devnet; the server's banner line moved to server.mjs; MAX_AMOUNT_LAMPORTS is set to the prototype's 0.01 SOL
-// here so the cap assertions keep their numbers (the default is now 0.1 SOL).
+// here so the cap assertions keep their numbers (the default is now 10 SOL).
 import { test, before } from "node:test";
 import assert from "node:assert/strict";
 

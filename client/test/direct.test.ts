@@ -43,6 +43,8 @@ import {
   classifyFailure,
   closeReferenceIx,
   decodeReferenceRecord,
+  decodeBuyDirectData,
+  encodeDirectBuyArgs,
   directMinTokensOut,
   directTempWsol,
   directWsolSeed,
@@ -392,4 +394,27 @@ test("a fresh one-time key works as ref_key (it holds no SOL)", () => {
   const k = Keypair.generate().publicKey;
   assert.ok(PublicKey.isOnCurve(k.toBytes()));
   assert.ok(!PublicKey.isOnCurve(referencePda(k).toBytes()));
+});
+
+test("buy_direct data decodes back to the signed arguments (the encoder's inverse)", () => {
+  const args: DirectBuyArgs = {
+    venue: "PumpSwap",
+    amount: 10_000_000n,
+    expectedTokensSeen: 687_000_000n,
+    seenQuoteReserve: 709_000_000_000n,
+    seenBaseReserve: 50_469_052_855_248n,
+    capBps: 1500,
+    rungsBps: [50, 66, 263],
+    signSlot: 480_208_980n,
+    validUntilSlot: 480_209_130n,
+    refKey: Keypair.generate().publicKey,
+    feeBps: DIRECT_FEE_BPS,
+  };
+  const data = Uint8Array.from([...DIRECT_IX.buyDirect, ...encodeDirectBuyArgs(args)]);
+  const back = decodeBuyDirectData(data);
+  assert.ok(back);
+  assert.equal(back.refKey.toBase58(), args.refKey.toBase58());
+  assert.deepEqual({ ...back, refKey: null }, { ...args, refKey: null });
+  assert.equal(decodeBuyDirectData(Uint8Array.from([...DIRECT_IX.setLevel, 1])), null, "another instruction");
+  assert.throws(() => decodeBuyDirectData(data.slice(0, 40)), /too short/);
 });

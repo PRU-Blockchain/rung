@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 
 import { PublicKey } from "@rung/client";
 import { CURVE_K, reconstruct } from "../src/ladder/reconstruct.ts";
-import { defaultLimits } from "../src/index.ts";
+import { defaultLimits, memoryState } from "../src/index.ts";
 import { DEVNET_GENESIS_HASH } from "../src/rpc.ts";
 import { curveAccounts, fakePoolFeeConfig, fakeRpc, fixture, poolAccounts, poolKOf, tsOf } from "./ladder/helpers.ts";
 import { getFrom, reply, testEnv } from "./helpers/env.mjs";
@@ -14,14 +14,19 @@ const CG_KEY = "cg-key-SECRET-98765-never-print";
 const RPC_URL = "https://devnet-rpc.example/v1/SECRETPATHPIECE123?api-key=SECRETKEY123";
 
 /** One fetch for the RPC (fixture accounts) and CoinGecko (fixture rows, newest first, cursor = offset). */
-function world({ accounts, slot, signatures, rows, cgStatus, rpcDown }) {
+function world({ accounts, slot, signatures, rows, cgStatus, rpcDown, megafilter }) {
   const rpc = fakeRpc(accounts, { slot, signatures });
-  const seen = { cg: [], rpc: [] };
+  const seen = { cg: [], rpc: [], megafilter: 0 };
   const fetch = async (url, init = {}) => {
     const u = String(url);
     if (u.startsWith("https://pro-api.coingecko.com/")) {
       seen.cg.push({ url: u, headers: { ...init.headers } });
       if (cgStatus) return new Response(`{"error":"bad key ${init.headers?.["x-cg-pro-api-key"]}"}`, { status: cgStatus });
+      if (new URL(u).pathname.endsWith("/pools/megafilter")) {
+        seen.megafilter++;
+        if (megafilter instanceof Error) throw megafilter;
+        return typeof megafilter === "number" ? new Response("{}", { status: megafilter }) : new Response(JSON.stringify(megafilter ?? { data: [] }));
+      }
       const q = new URL(u).searchParams;
       const inRange = rows.filter((d) => tsOf(d) >= Number(q.get("from")) && tsOf(d) <= Number(q.get("to")));
       const off = Number(q.get("cursor") ?? 0);
@@ -183,13 +188,29 @@ test("GET /api/replay: a curve uses the protocol constant; without a key the his
   assert.match(r.body.error, /trade history is unavailable \(CoinGecko onchain API\)/);
 });
 
-test("GET /api/replay: a quiet token's window widens 15 min -> 1 h -> 24 h until 50 buys are found, and says which window", async () => {
+const WSOL = "So11111111111111111111111111111111111111112";
+const LIVE_MINT = "LiveLiveccccddddeeeeffffgggghhhhiiiipump";
+const LIVE_POOL = "LivePoolccccddddeeeeffffgggghhhhiiiijjjj";
+/** A megafilter page with one PumpSwap pool of LIVE_MINT trading now, and its token. */
+const LIVE_PAGE = {
+  data: [
+    {
+      id: `solana_${LIVE_POOL}`,
+      type: "pool",
+      attributes: { address: LIVE_POOL, name: "LIVE / SOL", transactions: { m5: { buys: 30, sells: 12 } } },
+      relationships: { base_token: { data: { id: `solana_${LIVE_MINT}` } }, quote_token: { data: { id: `solana_${WSOL}` } }, dex: { data: { id: "pumpswap" } } },
+    },
+  ],
+  included: [{ id: `solana_${LIVE_MINT}`, type: "token", attributes: { address: LIVE_MINT, symbol: "LIVE", name: "Live Token" } }],
+};
+
+test("GET /api/replay: a quiet token's window widens 15 min -> 1 h, never further, and says which window", async () => {
   const c = olderCurve();
-  const replayAt = async (nowUnix, extra = {}) => {
-    const w = world({ ...c, rows: c.v.rows });
+  const replayAt = async (nowUnix, extra = {}, worldExtra = {}) => {
+    const w = world({ ...c, rows: c.v.rows, megafilter: LIVE_PAGE, ...worldExtra });
     const r = await json(await getFrom(envOf(w, nowUnix, { coingeckoApiKey: CG_KEY, ...extra }), `/api/replay?mint=${c.v.mint}`));
     assert.equal(r.status, 200, r.text);
-    return { ...r.body, cgCalls: w.seen.cg.length, now: Math.floor(nowUnix) };
+    return { ...r.body, cgCalls: w.seen.cg.length, megafilter: w.seen.megafilter, now: Math.floor(nowUnix) };
   };
   // a few buys in the last 15 minutes (fewer than 50): the last hour is read
   const some = await replayAt(c.newest + 840);
@@ -197,29 +218,56 @@ test("GET /api/replay: a quiet token's window widens 15 min -> 1 h -> 24 h until
   assert.equal(some.data.sinceUnix, some.now - 3600);
   assert.equal(some.data.rowsReceived, c.v.rows.length);
   assert.equal(some.result.rungAuto.buys, 50);
+  assert.equal(some.buys, 50);
   assert.equal(some.cgCalls, 2);
+  assert.equal(some.suggestion, undefined, "buys were found: no suggestion, no megafilter call");
+  assert.equal(some.megafilter, 0);
   // nothing in the last 15 minutes, everything within the hour
   const hour = await replayAt(c.newest + 1200);
   assert.equal(hour.data.windowSeconds, 3600);
   assert.equal(hour.result.rungAuto.buys, 50);
   assert.equal(hour.cgCalls, 2);
-  // nothing in the last hour: the last 24 hours (rows older than the cache's 30 minutes included)
-  const day = await replayAt(c.newest + 7200);
-  assert.equal(day.data.windowSeconds, 86400);
-  assert.equal(day.data.sinceUnix, day.now - 86400);
-  assert.equal(day.result.rungAuto.buys, 50);
-  assert.equal(day.cgCalls, 3);
-  // nothing in 24 hours: no result, and the reason names the window
-  const none = await replayAt(c.newest + 25 * 3600);
+  // nothing in the last hour: the 24 hours are not read; an explicit empty result with a token that trades now
+  const none = await replayAt(c.newest + 7200);
   assert.equal(none.result, null);
-  assert.equal(none.data.windowSeconds, 86400);
+  assert.equal(none.buys, 0);
+  assert.equal(none.data.windowSeconds, 3600);
+  assert.equal(none.data.sinceUnix, none.now - 3600);
   assert.equal(none.data.rowsReceived, 0);
-  assert.match(none.reason, /in the last 24 hours/);
-  assert.equal(none.cgCalls, 3);
-  // the budget holds: with 2 calls a minute the 24-hour window is not read, and the answer says the hour was used
+  assert.match(none.reason, /in the last hour/);
+  assert.deepEqual(none.suggestion, { mint: LIVE_MINT, symbol: "LIVE", name: "Live Token" });
+  assert.equal(none.cgCalls, 3, "15 minutes, 1 hour, one megafilter call");
+  assert.equal(none.megafilter, 1);
+  // the budget holds: with 2 calls a minute the megafilter call is held back; the empty result stands without a suggestion
   const held = await replayAt(c.newest + 7200, { limits: { coingecko: { ...defaultLimits().coingecko, maxCallsPerMinute: 2 } } });
   assert.equal(held.cgCalls, 2);
   assert.equal(held.result, null);
+  assert.equal(held.buys, 0);
   assert.equal(held.data.windowSeconds, 3600);
-  assert.match(held.reason, /in the last 1 hour|in the last hour/);
+  assert.equal("suggestion" in held, false);
+  // a failed megafilter call (HTTP 500, or no answer at all) never fails the replay
+  for (const megafilter of [500, new Error("socket hang up")]) {
+    const failed = await replayAt(c.newest + 7200, { limits: { coingecko: { ...defaultLimits().coingecko, networkRetryDelayMs: 0 } } }, { megafilter });
+    assert.equal(failed.buys, 0);
+    assert.equal("suggestion" in failed, false);
+  }
+  // no candidate on the page: no suggestion
+  const empty = await replayAt(c.newest + 7200, {}, { megafilter: { data: [] } });
+  assert.equal("suggestion" in empty, false);
+});
+
+test("GET /api/replay: many empty replays within a minute share one megafilter call (the suggestion is kept in the state)", async () => {
+  const c = olderCurve();
+  const w = world({ ...c, rows: c.v.rows, megafilter: LIVE_PAGE });
+  let now = (c.newest + 7200) * 1000;
+  const env = envOf(w, 0, { coingeckoApiKey: CG_KEY, now: () => now, state: memoryState({ now: () => now }) });
+  for (let i = 0; i < 4; i++) {
+    const r = await json(await getFrom(env, `/api/replay?mint=${c.v.mint}`));
+    assert.equal(r.body.suggestion.mint, LIVE_MINT);
+    now += 10_000;
+  }
+  assert.equal(w.seen.megafilter, 1);
+  now += 60_000;
+  await getFrom(env, `/api/replay?mint=${c.v.mint}`);
+  assert.equal(w.seen.megafilter, 2);
 });

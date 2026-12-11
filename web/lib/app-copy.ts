@@ -132,6 +132,31 @@ export const APP = {
       factsHeading: "Before you buy",
       levelShort: (n: number) => `L${n}`,
       maxShort: "max",
+      // the amount field's quick picks (lib/amount-presets.ts)
+      quickAmounts: "Quick amounts",
+      quickAmount: (sol: string) => `${sol} SOL`,
+    },
+
+    // "Watch a real buy": one real mainnet buy replayed on the card, no wallet (lib/demo-buy.ts, lib/demo-play.ts).
+    demo: {
+      metaTitle: "Rung Auto: Watch a real buy",
+      metaDescription: "A real Rung Auto buy on mainnet, replayed on the buy card in about 9 seconds. No wallet needed.",
+      watch: "Watch a real buy",
+      noWalletNeeded: "No wallet needed",
+      noWalletLink: "No wallet? Watch a real buy",
+      chooserRow: "Watch a real buy (no wallet)",
+      install: "To buy yourself, install",
+      installOr: "or",
+      tag: "Replay of a real mainnet buy",
+      started: "Replay of a real mainnet buy started.",
+      // the wallet step of a replay: the buyer's wallet, not the viewer's
+      wallet: "Waiting for the buyer's wallet…",
+      // under the replay's receipt, where the tag in the card head has scrolled away
+      receiptNote: "A real mainnet buy, replayed here. Nothing was sent from this page.",
+      playAgain: "Play again",
+      tryReplay: "Try the replay with any token",
+      phantomUrl: "https://phantom.com",
+      solflareUrl: "https://solflare.com",
     },
     ladderHeading: "Your ladder",
     ladderEmpty: "The three levels appear here.",
@@ -245,6 +270,11 @@ export const APP = {
     approximate: "These prices are rebuilt approximately:",
     // window: the stretch of time read ("the last hour"), or null when it was not read whole
     noBuys: (window: string | null, since: string) => (window ? `No buys in ${window}.` : `No buys since ${since}.`),
+    // the replay reads at most the last hour; with no buy in it, a token that trades now is offered as one button
+    noBuysHour: "No buys of this token in the last hour.",
+    tryLive: "Try one that is trading now:",
+    tryLiveNone: "Try a token that is trading now.",
+    tryLiveLabel: (label: string) => `Replay ${label}`,
     venue: (v: string) => `Venue: ${v}`,
     dataAge: (since: string, window: string | null, rows: number) => `Trades since ${since}${window ? ` (${window})` : ""}; ${rows} ${rows === 1 ? "row" : "rows"} read.`,
     windowMinutes: (n: number) => `the last ${n} minutes`,

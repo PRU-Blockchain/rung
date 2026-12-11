@@ -37,6 +37,9 @@ import {
   suggestionOf,
   tipRanges,
 } from "@/lib/app-logic";
+import { readBalance } from "@/lib/balance-read";
+import { DEMO_DURATION_MS, DEMO_STEPS, demoFrameAt } from "@/lib/demo-buy";
+import { DEMO_FIELDS, demoEnded, isDemoPath, typedOverDemo } from "@/lib/demo-play";
 import { atLeastTokens } from "@/lib/min-tokens";
 import { type InjectedWallet, type WalletName, connectWallet, findWallet, installedWallets, offWallet } from "@/lib/wallet";
 
@@ -165,6 +168,23 @@ function BuyForm({ config }: { config: ServiceConfig }) {
   const [cancelAsked, setCancelAsked] = useState(false);
   const handleRef = useRef<BuyHandle | null>(null);
 
+  // "Watch a real buy" (lib/demo-buy.ts): a replay on this card, no wallet, nothing sent. `run` counts the plays;
+  // /demo starts one at once. The replay only changes what the card is given; the form's own state stays as it was.
+  const [demoRun, setDemoRun] = useState<number | null>(() => (isDemoPath(window.location.pathname) ? 1 : null));
+  const [demoMs, setDemoMs] = useState(0);
+  useEffect(() => {
+    if (demoRun === null) return;
+    const marks = [...DEMO_STEPS.map((s) => s.fromMs), DEMO_DURATION_MS].filter((ms) => ms > 0);
+    const timers = marks.map((ms) => setTimeout(() => setDemoMs(ms), ms));
+    return () => timers.forEach(clearTimeout);
+  }, [demoRun]);
+  const startDemo = () => {
+    setDemoMs(0);
+    setDemoRun((n) => (n ?? 0) + 1);
+  };
+  const stopDemo = () => setDemoRun(null);
+  const frame = demoRun !== null ? demoFrameAt(demoMs) : null;
+
   const mint = parseMint(mintText);
   const amount = parseAmount(amountText, maxAmount);
   const cap: Parsed<number> = capOwn ? parseCapPercent(capText) : { kind: "empty" };
@@ -287,7 +307,8 @@ function BuyForm({ config }: { config: ServiceConfig }) {
     const address = wallet.address;
     let seenTokens: bigint | null = L.quote.expectedTokens === null ? null : BigInt(L.quote.expectedTokens);
     try {
-      const before = await getBalance(address);
+      // retried (lib/balance-read.ts): one failed read would leave the receipt without its total
+      const before = await readBalance(() => getBalance(address));
       const [{ buy, formatEntry }, { PublicKey }] = await Promise.all([import("@rung/client/web"), import("@rung/client")]);
       const handle = buy(
         {
@@ -315,7 +336,8 @@ function BuyForm({ config }: { config: ServiceConfig }) {
       const result = await handle.result.catch(() => null);
       handleRef.current = null;
       if (!result) return; // the state is already "not bought" with the reason
-      const after = result.outcome === "filled" ? await getBalance(address) : null;
+      // a value still equal to the one before the buy is read again: the RPC may not have seen the buy yet
+      const after = result.outcome === "filled" ? await readBalance(() => getBalance(address), { changedFrom: before }) : null;
       setPaid(
         receipt({
           result,
@@ -342,6 +364,36 @@ function BuyForm({ config }: { config: ServiceConfig }) {
   const buyNote = !wallet ? B.connectFirst : mainnet && !config.buyEnabled ? B.buyDisabled : !ready ? B.needLadder : null;
   const mintError = mintFieldError(mintText);
   const amountError = touched.amount && amount.kind === "error" ? amount.message : null;
+
+  // While the replay shows, the card is given its frame; a key in a field or Connect ends it (the card calls onDemoStop).
+  const replay = frame
+    ? {
+        network: "mainnet" as const,
+        mintText: DEMO_FIELDS.mint,
+        onMintText: (v: string) => {
+          stopDemo();
+          setMintText(typedOverDemo(v, DEMO_FIELDS.mint));
+        },
+        mintError: null,
+        amountText: DEMO_FIELDS.amount,
+        onAmountText: (v: string) => {
+          stopDemo();
+          setAmountText(v);
+        },
+        amountError: null,
+        hasInputs: true,
+        live: frame.live,
+        liveRungs: frame.liveRungs,
+        signedAtLeast: frame.signedAtLeast,
+        walletLine: null,
+        receipt: frame.receipt,
+        logs: frame.logs,
+        cancelAsked: false,
+        canBuy: false,
+        buyNote: null,
+        demo: { step: frame.step, ended: demoEnded(frame.step), run: demoRun ?? 0 },
+      }
+    : null;
 
   return (
     <BuyCard
@@ -393,6 +445,9 @@ function BuyForm({ config }: { config: ServiceConfig }) {
       buyNote={buyNote}
       onBuy={startBuy}
       onCancel={cancel}
+      onDemo={running || wallet ? undefined : startDemo}
+      onDemoStop={stopDemo}
+      {...replay}
     />
   );
 }
