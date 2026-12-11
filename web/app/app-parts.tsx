@@ -30,7 +30,16 @@ export function Field({ label, id, error, help, children }: { label: string; id:
 /** A long address shown whole while the field has focus; shortened in the middle otherwise, so it never runs out of the box. */
 export const middleShort = (v: string) => (v.length > 26 ? `${v.slice(0, 10)}…${v.slice(-10)}` : v);
 
-export function MintInput(p: { id: string; value: string; onChange: (v: string) => void; onBlur?: () => void; invalid: boolean; disabled?: boolean; autoFocusDesktop?: boolean }) {
+export function MintInput(p: {
+  id: string;
+  value: string;
+  onChange: (v: string) => void;
+  onBlur?: () => void;
+  invalid: boolean;
+  disabled?: boolean;
+  autoFocusDesktop?: boolean;
+  placeholder?: string;
+}) {
   const [pasteMsg, setPasteMsg] = useState<string | null>(null);
   const [focused, setFocused] = useState(false);
   const ref = useRef<HTMLInputElement>(null);
@@ -64,7 +73,7 @@ export function MintInput(p: { id: string; value: string; onChange: (v: string) 
           autoComplete="off"
           autoCapitalize="off"
           spellCheck={false}
-          placeholder={APP.tokenPlaceholder}
+          placeholder={p.placeholder ?? APP.tokenPlaceholder}
           value={focused ? p.value : middleShort(p.value)}
           onFocus={() => setFocused(true)}
           onChange={(e) => p.onChange(e.target.value)}

@@ -106,6 +106,10 @@ key, a rate limit) is not an error: the ladder is built without history and `war
 (`no venue for this mint: ...`); 502: the chain could not be read; 503: the RPC is not the
 configured network.
 
+### GET /api/active
+
+One token that is trading now on a venue Rung buys on, or `null`: `{ "token": { "mint", "symbol"?, "name"? } | null, "source": "CoinGecko onchain API" }`. It is the same answer the replay's `suggestion` uses: one CoinGecko megafilter call, kept 60 s, under the same call budget. The site's "Try the demo" starts with it.
+
 ### GET /api/replay?mint=&buys=
 
 - `buys`: how many of the token's latest real buys to replay, 1..200 (default 50).

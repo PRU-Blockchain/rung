@@ -37,6 +37,7 @@ import {
 } from "@/lib/app-logic";
 import { atLeastTokens } from "@/lib/min-tokens";
 import { STATUS } from "@/lib/status";
+import type { TryReceipt } from "@/lib/try-demo";
 import { type WalletName, WALLET_LABEL, shortAddress } from "@/lib/wallet";
 
 import { ErrorBox, MintInput } from "../app-parts";
@@ -47,6 +48,7 @@ import { type WalletIcons, WalletIcon, standardWalletIcons } from "./wallet-icon
 const B = APP.buy;
 const C = APP.buy.card;
 const D = APP.buy.demo;
+const T = APP.buy.tryDemo;
 
 export type LadderState =
   | { status: "idle" }
@@ -122,8 +124,16 @@ export interface BuyCardProps {
   demo?: { step: DemoStep; ended: boolean; run: number } | null;
   /** Starts the replay (or plays it again). */
   onDemo?: () => void;
-  /** Connect pressed while the replay shows: back to the normal card. */
+  /** Connect pressed while the replay (or the demo) shows: back to the normal card. */
   onDemoStop?: () => void;
+
+  /**
+   * "Try the demo" is on (app/buy/buy-app.tsx, lib/try-demo.ts): the visitor's own token, live prices, no wallet. The
+   * main button is "Buy (demo)" (onBuy, canBuy); `end` is the computed result once the three reads are in.
+   */
+  tryDemo?: { end: { headline: string; receipt: TryReceipt | null; failed: boolean } | null; onExit: () => void; onAnother: () => void } | null;
+  /** Turns "Try the demo" on. */
+  onTry?: () => void;
 
   /** app/dev/states: no field takes the focus by itself. */
   noAutoFocus?: boolean;
@@ -191,6 +201,19 @@ export function BuyCard(p: BuyCardProps) {
   }, [demoStep, demoRun]);
   const noWallet = !p.wallet && p.available !== null && p.available.length === 0;
 
+  // "Try the demo": its status is brought into view as it changes, the same way.
+  const trial = p.tryDemo ?? null;
+  const trialPhase = trial ? p.live.phase : null;
+  useEffect(() => {
+    if (!trialPhase || trialPhase === "idle") return;
+    const el = cardRef.current?.querySelector<HTMLElement>(".status");
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    if (r.top >= 0 && r.bottom <= window.innerHeight) return;
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    el.scrollIntoView({ block: "nearest", behavior: reduce ? "auto" : "smooth" });
+  }, [trialPhase]);
+
   const connect = () => {
     p.onDemoStop?.();
     setIcons(standardWalletIcons());
@@ -208,7 +231,7 @@ export function BuyCard(p: BuyCardProps) {
   };
 
   return (
-    <section ref={cardRef} className={`swap${demo ? " is-demo" : ""}`} aria-labelledby="buy-h">
+    <section ref={cardRef} className={`swap${demo ? " is-demo" : ""}${trial ? " is-trial" : ""}`} aria-labelledby="buy-h">
       <div className="swap-head">
         <h2 id="buy-h">{B.buyButton}</h2>
         {demo ? (
@@ -216,6 +239,18 @@ export function BuyCard(p: BuyCardProps) {
             <PlayIcon />
             {D.tag}
           </span>
+        ) : trial ? (
+          <>
+            <span className="pill demo-tag try-tag" title={T.tag}>
+              <span className="tag-long">{T.tag}</span>
+              <span className="tag-short" aria-hidden="true">
+                {T.tagShort}
+              </span>
+            </span>
+            <button type="button" className="link-btn exit-demo" onClick={trial.onExit}>
+              {T.exit}
+            </button>
+          </>
         ) : (
           <NetworkTag network={p.network} />
         )}
@@ -233,7 +268,7 @@ export function BuyCard(p: BuyCardProps) {
             </button>
           </div>
         )}
-        <button
+        {!trial && <button
           type="button"
           className={`icon-btn${advanced ? " on" : ""}`}
           aria-label={B.advanced}
@@ -247,11 +282,10 @@ export function BuyCard(p: BuyCardProps) {
             <circle cx="16" cy="7" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.8" />
             <circle cx="10" cy="17" r="2.2" fill="none" stroke="currentColor" strokeWidth="1.8" />
           </svg>
-        </button>
+        </button>}
       </div>
 
-
-      {advanced && !demo && (
+      {advanced && !demo && !trial && (
         <div id="buy-advanced" className="swap-adv">
           <p className="adv-title">{B.advanced}</p>
           {!mainnet && <p className="field-help">{B.tipsDevnet}</p>}
@@ -266,7 +300,16 @@ export function BuyCard(p: BuyCardProps) {
         <label htmlFor="mint" className="box-label">
           {C.tokenShort}
         </label>
-        <MintInput id="mint" value={p.mintText} onChange={p.onMintText} onBlur={p.onMintBlur} invalid={Boolean(p.mintError)} disabled={running} autoFocusDesktop={!p.preview && !p.noAutoFocus} />
+        <MintInput
+          id="mint"
+          value={p.mintText}
+          onChange={p.onMintText}
+          onBlur={p.onMintBlur}
+          invalid={Boolean(p.mintError)}
+          disabled={running}
+          autoFocusDesktop={!p.preview && !p.noAutoFocus}
+          placeholder={trial ? T.placeholder : undefined}
+        />
         <p id="mint-help" className={p.mintError ? "field-error" : "sr-only"} role={p.mintError ? "alert" : undefined}>
           {p.mintError ?? APP.tokenHelp}
         </p>
@@ -342,11 +385,24 @@ export function BuyCard(p: BuyCardProps) {
           <Link className="btn primary big" href="/replay">
             {D.tryReplay}
           </Link>
-        ) : !p.wallet && noWallet ? (
-          <button type="button" className="btn primary big two-line" onClick={p.onDemo} aria-describedby="buy-hint">
-            <span>{D.watch}</span>
-            <small>{D.noWalletNeeded}</small>
+        ) : trial ? (
+          <button type="button" className="btn primary big" onClick={p.onBuy} disabled={!p.canBuy} aria-describedby="buy-hint">
+            {running ? C.buying : T.buy}
           </button>
+        ) : !p.wallet && noWallet ? (
+          // no wallet in the browser: the two wallet-less ways, side by side; each one acts on its own tap
+          <div className="cta-pair">
+            <button type="button" className="btn primary big two-line" onClick={p.onDemo} aria-describedby="buy-hint">
+              <span>{D.watch}</span>
+              <small>{D.noWalletNeeded}</small>
+            </button>
+            {p.onTry && (
+              <button type="button" className="btn big two-line try-btn" onClick={p.onTry} aria-describedby="buy-hint">
+                <span>{T.button}</span>
+                <small>{T.buttonSub}</small>
+              </button>
+            )}
+          </div>
         ) : p.wallet ? (
           <button type="button" className={`btn primary big${flash ? " just-connected" : ""}`} onClick={p.onBuy} disabled={!p.canBuy || flash !== null} aria-describedby="buy-hint">
             {flash ? (
@@ -370,7 +426,7 @@ export function BuyCard(p: BuyCardProps) {
           </button>
         )}
         <p className="sr-only" role="status" aria-live="polite">
-          {flash ? `${C.connected} · ${WALLET_LABEL[flash]}` : demo?.step === "ladder" ? D.started : ""}
+          {flash ? `${C.connected} · ${WALLET_LABEL[flash]}` : demo?.step === "ladder" ? D.started : trial && p.live.phase === "idle" ? T.started : ""}
         </p>
         {!p.wallet && chooser && (
           <WalletChooser
@@ -386,6 +442,13 @@ export function BuyCard(p: BuyCardProps) {
               (() => {
                 closeChooser(false);
                 p.onDemo?.();
+              })
+            }
+            onTry={
+              p.onTry &&
+              (() => {
+                closeChooser(false);
+                p.onTry?.();
               })
             }
             onClose={closeChooser}
@@ -405,6 +468,10 @@ export function BuyCard(p: BuyCardProps) {
               {D.playAgain}
             </button>
           )
+        ) : trial ? (
+          <p id="buy-hint" className="cta-hint">
+            {p.buyNote ?? T.hint}
+          </p>
         ) : noWallet ? (
           <p id="buy-hint" className="cta-hint">
             {D.install}{" "}
@@ -422,10 +489,20 @@ export function BuyCard(p: BuyCardProps) {
             <p id="buy-hint" className="cta-hint">
               {p.wallet && p.buyNote ? p.buyNote : C.approveSoon}
             </p>
-            {!p.wallet && p.onDemo && (
-              <button type="button" className="link-btn cta-link" onClick={p.onDemo}>
-                {D.noWalletLink}
-              </button>
+            {!p.wallet && (p.onDemo || p.onTry) && (
+              <div className="cta-pair small" role="group" aria-label={T.noWalletLabel}>
+                {p.onDemo && (
+                  <button type="button" className="btn small" onClick={p.onDemo}>
+                    <PlayIcon />
+                    {D.watch}
+                  </button>
+                )}
+                {p.onTry && (
+                  <button type="button" className="btn small" onClick={p.onTry}>
+                    {T.button}
+                  </button>
+                )}
+              </div>
             )}
           </>
         )}
@@ -442,6 +519,15 @@ export function BuyCard(p: BuyCardProps) {
           onCancel={p.onCancel}
           logs={p.logs}
           replay={Boolean(demo)}
+          trial={
+            trial
+              ? {
+                  end: trial.end,
+                  onAnother: trial.onAnother,
+                  next: p.available !== null && p.available.length > 0 ? { label: T.connectReal, run: connect } : p.onDemo ? { label: D.watch, run: p.onDemo } : null,
+                }
+              : null
+          }
         />
       )}
 
@@ -691,11 +777,14 @@ function LiveStatus(p: {
   logs: string[];
   /** A replay of a real buy: the wallet step is the buyer's, and there is nothing to cancel. */
   replay?: boolean;
+  /** "Try the demo": a computed result, not a buy; `next` is the way to a real one. */
+  trial?: { end: { headline: string; receipt: TryReceipt | null; failed: boolean } | null; onAnother: () => void; next: { label: string; run: () => void } | null } | null;
 }) {
   const { live, rungsBps, receiptData } = p;
   const done = isDone(live);
   const running = isRunning(live);
   const opened = levelOpenedLine(live, rungsBps);
+  if (p.trial) return <TrialStatus live={live} rungsBps={rungsBps} logs={p.logs} trial={p.trial} opened={opened} />;
   return (
     <div className={`status status-${live.phase}`}>
       <h3 className="sr-only">{done ? B.receiptHeading : B.statusHeading}</h3>
@@ -765,14 +854,68 @@ function LiveStatus(p: {
   );
 }
 
+/** "Try the demo" under the button: the steps as a real buy shows them, then the computed result (no fee, tip or total). */
+function TrialStatus(p: {
+  live: Live;
+  rungsBps: [number, number, number];
+  logs: string[];
+  opened: string | null;
+  trial: NonNullable<Parameters<typeof LiveStatus>[0]["trial"]>;
+}) {
+  const { live, trial } = p;
+  const end = trial.end;
+  let line: string;
+  if (end) line = end.headline;
+  else if (live.phase === "wallet" || live.phase === "building") line = T.wallet;
+  else if (live.phase === "sending") line = live.open <= 1 ? T.sending(pctText(p.rungsBps[0])) : B.state.level(live.open);
+  else line = statusText(live, p.rungsBps);
+  const r = end?.receipt ?? null;
+  return (
+    <div className={`status status-${live.phase} trial-status`}>
+      <h3 className="sr-only">{end ? B.receiptHeading : B.statusHeading}</h3>
+      <p className="status-line" role="status" aria-live="polite">
+        <span className="status-dot" aria-hidden="true" />
+        {line}
+      </p>
+      {!end && p.opened && <p className="field-help">{p.opened}</p>}
+      {end && !end.failed && <p className="field-help">{T.note}</p>}
+      {r && (
+        <dl className="receipt">
+          <Row k={B.rBoughtOn} v={r.level} />
+          <Row k={T.rTokens} v={r.tokens} strong />
+          {r.vsSeen && <Row k={T.rVsSeen} v={r.vsSeen} />}
+          <Row k={T.rSpent} v={r.spent} />
+        </dl>
+      )}
+      {end && (
+        <div className="trial-next">
+          <button type="button" className="btn small" onClick={trial.onAnother}>
+            {T.another}
+          </button>
+          {trial.next && (
+            <button type="button" className="btn small" onClick={trial.next.run}>
+              {trial.next.label}
+            </button>
+          )}
+        </div>
+      )}
+      <details className="fold slim">
+        <summary>{B.logHeading}</summary>
+        <div className="fold-body">{p.logs.length === 0 ? <p className="field-help">{B.logEmpty}</p> : <pre className="log">{p.logs.join("\n")}</pre>}</div>
+      </details>
+    </div>
+  );
+}
+
 /** The wallet choice when two wallets are installed: a small dialog over the card, above the button. */
 function WalletChooser(p: {
   names: WalletName[];
   icons: WalletIcons;
   busy: WalletName | null;
   onPick: (n: WalletName) => void;
-  /** The third row: the replay of a real buy, no wallet. */
+  /** The third row, no wallet: the replay of a real buy and the demo, side by side. */
   onDemo?: () => void;
+  onTry?: () => void;
   onClose: (refocus: boolean) => void;
   anchor: RefObject<HTMLButtonElement | null>;
   autoFocus: boolean;
@@ -828,13 +971,25 @@ function WalletChooser(p: {
           {p.busy === n ? B.connecting : WALLET_LABEL[n]}
         </button>
       ))}
-      {p.onDemo && (
-        <button type="button" className="wallet-opt demo-opt" onClick={p.onDemo} disabled={p.busy !== null}>
-          <span className="wallet-mark" aria-hidden="true">
-            <PlayIcon />
-          </span>
-          {D.chooserRow}
-        </button>
+      {(p.onDemo || p.onTry) && (
+        <div className="wallet-opt-pair" role="group" aria-labelledby="wallet-pair-h">
+          <p id="wallet-pair-h" className="pair-label">
+            {T.noWalletLabel}
+          </p>
+          {p.onDemo && (
+            <button type="button" className="wallet-opt demo-opt" onClick={p.onDemo} disabled={p.busy !== null}>
+              <span className="wallet-mark" aria-hidden="true">
+                <PlayIcon />
+              </span>
+              {T.chooserWatch}
+            </button>
+          )}
+          {p.onTry && (
+            <button type="button" className="wallet-opt demo-opt" onClick={p.onTry} disabled={p.busy !== null}>
+              {T.chooserRow}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

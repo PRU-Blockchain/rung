@@ -7,6 +7,7 @@
 //   GET  /api/relayer        { publicKey }
 //   GET  /api/ladder         ?mint=&amount=<lamports>&cap=<bps>: the Auto ladder (getLadder)
 //   GET  /api/replay         ?mint=&buys=<n>: the token's last real buys replayed (replayVenue)
+//   GET  /api/active         one token that is trading now (CoinGecko megafilter), or null
 //   POST /api/rpc            JSON-RPC to the RPC, allow-listed methods only (mainnet: no sendTransaction)
 //   POST /api/cosign         { transaction } -> { transaction } co-signed, if the co-sign rules accept it
 //   POST /api/relay          mainnet: { transaction } fully signed and passing the co-sign rules -> sent over the RPC
@@ -465,6 +466,8 @@ const GETS: Record<string, (env: ServiceEnv, url: URL) => Promise<Response>> = {
   "/api/relayer": async (env) => jsonOf(200, { publicKey: env.relayer.publicKey.toBase58() }),
   "/api/ladder": ladderRoute,
   "/api/replay": replayRoute,
+  // One token trading now on a venue Rung buys on (CoinGecko megafilter, kept 60 s), or null. The demo's starting token.
+  "/api/active": async (env) => jsonOf(200, { token: await coingeckoOf(env).activeToken().catch(() => null), source: "CoinGecko onchain API" }),
 };
 
 const POSTS: Record<string, { limit: number; mainnetOnly?: boolean; run: (env: ServiceEnv, body: any) => Promise<Response> }> = {

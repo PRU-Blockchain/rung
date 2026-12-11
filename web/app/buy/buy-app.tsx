@@ -33,6 +33,7 @@ import {
   parseTip,
   receipt,
   solText,
+  tokensText,
   suggestionKey,
   suggestionOf,
   tipRanges,
@@ -41,6 +42,7 @@ import { readBalance } from "@/lib/balance-read";
 import { DEMO_DURATION_MS, DEMO_STEPS, demoFrameAt } from "@/lib/demo-buy";
 import { DEMO_FIELDS, demoEnded, isDemoPath, typedOverDemo } from "@/lib/demo-play";
 import { atLeastTokens } from "@/lib/min-tokens";
+import { type QuoteRead, type TryOutcome, levelsOpened, referenceStage, tryHeadline, tryOutcome, tryReceipt } from "@/lib/try-demo";
 import { type InjectedWallet, type WalletName, connectWallet, findWallet, installedWallets, offWallet } from "@/lib/wallet";
 
 import { ErrorBox } from "../app-parts";
@@ -168,6 +170,26 @@ function BuyForm({ config }: { config: ServiceConfig }) {
   const [cancelAsked, setCancelAsked] = useState(false);
   const handleRef = useRef<BuyHandle | null>(null);
 
+  // "Try the demo" (lib/try-demo.ts): the visitor's own token and amount, priced live, no wallet, nothing sent. It uses
+  // the card's own live state (live, snapshot, logs) as a real buy does; a wallet is never connected while it is on.
+  const [trying, setTrying] = useState(false);
+  const [tryEnd, setTryEnd] = useState<{ o: TryOutcome; amountLamports: bigint; rungsBps: readonly number[] } | null>(null);
+  const tryCtl = useRef<AbortController | null>(null);
+  const focusMint = () => setTimeout(() => document.getElementById("mint")?.focus(), 0);
+  const resetLive = () => {
+    tryCtl.current?.abort();
+    tryCtl.current = null;
+    setLive(IDLE);
+    setSnapshot(null);
+    setSignedSeen(null);
+    setLogs([]);
+    setTryEnd(null);
+  };
+  const exitTry = () => {
+    if (tryCtl.current || trying) resetLive();
+    setTrying(false);
+  };
+
   // "Watch a real buy" (lib/demo-buy.ts): a replay on this card, no wallet, nothing sent. `run` counts the plays;
   // /demo starts one at once. The replay only changes what the card is given; the form's own state stays as it was.
   const [demoRun, setDemoRun] = useState<number | null>(() => (isDemoPath(window.location.pathname) ? 1 : null));
@@ -179,6 +201,7 @@ function BuyForm({ config }: { config: ServiceConfig }) {
     return () => timers.forEach(clearTimeout);
   }, [demoRun]);
   const startDemo = () => {
+    exitTry();
     setDemoMs(0);
     setDemoRun((n) => (n ?? 0) + 1);
   };
@@ -361,7 +384,111 @@ function BuyForm({ config }: { config: ServiceConfig }) {
     setCancelAsked(true);
   };
 
-  const buyNote = !wallet ? B.connectFirst : mainnet && !config.buyEnabled ? B.buyDisabled : !ready ? B.needLadder : null;
+  const startTry = () => {
+    stopDemo();
+    resetLive();
+    setTrying(true);
+    if (mintText.trim() !== "") return;
+    focusMint();
+    // One click: an empty field is filled with a token that is trading now (GET /api/active), unless the visitor typed meanwhile.
+    void getJson<{ token: { mint: string } | null }>("/api/active", { timeoutMs: 8_000 })
+      .then((r) => {
+        const mint = r.ok ? r.data.token?.mint : undefined;
+        if (mint) setMintText((now) => (now.trim() === "" ? mint : now));
+      })
+      .catch(() => undefined);
+  };
+
+  const tryAnother = () => {
+    resetLive();
+    setMintText("");
+    setTouched((t) => ({ ...t, mint: false }));
+    focusMint();
+  };
+
+  // The demo buy: three live price reads (the ladder's quote) about 2 s and 1.5 s apart, compared as the program does.
+  const startTryBuy = async () => {
+    if (!ready) return;
+    const L = ready;
+    tryCtl.current?.abort();
+    const ctl = new AbortController();
+    tryCtl.current = ctl;
+    const amountLamports = BigInt(L.amountLamports);
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const wait = (ms: number) => new Promise<void>((res) => setTimeout(res, Math.max(0, ms)));
+    const url = `/api/ladder?mint=${encodeURIComponent(L.mint)}&amount=${L.amountLamports}&cap=${L.capBps}`;
+    const read = async (): Promise<QuoteRead> => {
+      const r = await getJson<LadderResult>(url, { signal: ctl.signal, timeoutMs: 15_000 }).catch(() => null);
+      return r && r.ok ? r.data.quote : null;
+    };
+    const log = (line: string) => setLogs((prev) => [...prev, `${new Date().toISOString().slice(11, 19)} ${line}`]);
+    const end = (o: TryOutcome) => {
+      if (ctl.signal.aborted) return;
+      tryCtl.current = null;
+      setTryEnd({ o, amountLamports, rungsBps: L.rungsBps });
+      setLive((prev) =>
+        o.kind === "filled" ? { ...prev, phase: "filled", filledLevel: o.level } : { ...prev, phase: "not-bought", error: o.kind === "error", reason: undefined },
+      );
+    };
+    const T = B.tryDemo;
+
+    setSnapshot({ rungsBps: L.rungsBps, capBps: L.capBps, network: config.network });
+    setSignedSeen(null);
+    setTryEnd(null);
+    setLogs([]);
+    setLive({ phase: "wallet", open: 0 });
+
+    // 1. the price seen: read at the press, while the demo wallet "approves"
+    const shownFrom = Date.now();
+    const seen = await read();
+    const seenAt = Date.now();
+    if (ctl.signal.aborted) return;
+    const seenTokens = seen?.expectedTokens ?? null;
+    if (seenTokens === null) return end({ kind: "error", stage: "seen" });
+    setSignedSeen(BigInt(seenTokens));
+    log(T.logSeen(tokensText(seenTokens)));
+    await wait(reduce ? 0 : 900 - (Date.now() - shownFrom));
+    if (ctl.signal.aborted) return;
+    setLive({ phase: "sending", open: 1 });
+
+    // 2. about 2 s after the price seen: the reference
+    await wait(2_000 - (Date.now() - seenAt));
+    const reference = await read();
+    if (ctl.signal.aborted) return;
+    if (reference?.expectedTokens) log(T.logReference(tokensText(reference.expectedTokens)));
+    const early = referenceStage({ amountLamports, rungsBps: L.rungsBps, capBps: L.capBps, seen, reference });
+    if (early) return end(early);
+
+    // 3. about 1.5 s later: the landing price
+    const referenceAt = Date.now();
+    await wait(1_500 - (Date.now() - referenceAt));
+    const fill = await read();
+    if (ctl.signal.aborted) return;
+    if (fill?.expectedTokens) log(T.logFill(tokensText(fill.expectedTokens)));
+    const o = tryOutcome({ amountLamports, rungsBps: L.rungsBps, capBps: L.capBps, seen, reference, fill });
+    // the levels open one after the other, as in a real buy (at once when motion is reduced)
+    for (let n = 2; n <= levelsOpened(o); n++) {
+      if (!reduce) await wait(650);
+      if (ctl.signal.aborted) return;
+      setLive((prev) => ({ ...prev, phase: "sending", open: n }));
+    }
+    if (!reduce && levelsOpened(o) > 1) await wait(650);
+    end(o);
+  };
+
+  const tryOn = trying && !wallet;
+  const buyNote = tryOn ? (!ready ? B.needLadder : null) : !wallet ? B.connectFirst : mainnet && !config.buyEnabled ? B.buyDisabled : !ready ? B.needLadder : null;
+  const tryProps = tryOn
+    ? {
+        tryDemo: {
+          end: tryEnd ? { headline: tryHeadline(tryEnd.o), receipt: tryReceipt(tryEnd.o, tryEnd.amountLamports, tryEnd.rungsBps), failed: tryEnd.o.kind === "error" } : null,
+          onExit: exitTry,
+          onAnother: tryAnother,
+        },
+        canBuy: Boolean(ready && !running && mainnet),
+        onBuy: startTryBuy,
+      }
+    : null;
   const mintError = mintFieldError(mintText);
   const amountError = touched.amount && amount.kind === "error" ? amount.message : null;
 
@@ -446,7 +573,12 @@ function BuyForm({ config }: { config: ServiceConfig }) {
       onBuy={startBuy}
       onCancel={cancel}
       onDemo={running || wallet ? undefined : startDemo}
-      onDemoStop={stopDemo}
+      onDemoStop={() => {
+        stopDemo();
+        exitTry();
+      }}
+      onTry={running || wallet || !mainnet ? undefined : startTry}
+      {...tryProps}
       {...replay}
     />
   );
