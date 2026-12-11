@@ -115,6 +115,29 @@ a:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px soli
   @keyframes stair-glint { 0% { opacity: 0; } 3% { opacity: 1; } 9% { opacity: 0.6; } 22% { opacity: 0.12; } 34%, 100% { opacity: 0; } }
 }
 @media (max-width: 900px) { .stairs { display: none; } }
+
+/* The stairs video (app/stage-media.tsx), full width under the card. Its own dark ground is a little lighter
+   than the page, so every edge is faded out; the bottom melts into the page before the next section. A veil
+   keeps the claim and the small lines under the card easy to read. */
+.stage-media { position: absolute; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+.stage-video {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 58%;
+  filter: brightness(0.92) contrast(1.12);
+  --edge-x: linear-gradient(90deg, transparent 0, #000 9%, #000 91%, transparent 100%);
+  --edge-y: linear-gradient(180deg, transparent 0, #000 10%, #000 64%, transparent 96%);
+  -webkit-mask-image: var(--edge-x), var(--edge-y);
+  -webkit-mask-composite: source-in;
+  mask-image: var(--edge-x), var(--edge-y);
+  mask-composite: intersect;
+}
+.stage-veil {
+  position: absolute; inset: 0;
+  background:
+    radial-gradient(ellipse 34% 15% at 50% 9%, color-mix(in oklab, var(--bg) 88%, transparent), transparent 100%),
+    radial-gradient(ellipse 30% 12% at 50% 95%, color-mix(in oklab, var(--bg) 80%, transparent), transparent 100%);
+}
+.stage-media.is-svg .stage-veil, .stage-media.is-failed .stage-veil { display: none; }
+@media (max-width: 900px) { .stage-video { display: none; } }
 .stage-card { width: 100%; max-width: 468px; }
 .stage-fine { margin: 18px 0 0; max-width: 62ch; text-align: center; font-size: 12.5px; line-height: 1.5; color: var(--muted); text-wrap: balance; }
 @media (prefers-reduced-motion: no-preference) {
