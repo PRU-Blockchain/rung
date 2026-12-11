@@ -4,7 +4,7 @@
 // sign once, watch the levels and read the receipt. The buy itself is the client library's `buy()`
 // (@rung/client/web), loaded when the user presses Buy. What the card looks like is app/buy/buy-card.tsx.
 
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 
 import type { BuyHandle, BuyState, ServiceConfig, SignReport } from "@rung/client/web";
 
@@ -48,6 +48,27 @@ import { DEMO_FIELDS, demoEnded, isDemoPath, typedOverDemo } from "@/lib/demo-pl
 import { atLeastTokens } from "@/lib/min-tokens";
 import { type QuoteRead, type TryOutcome, levelsOpened, referenceStage, tryHeadline, tryOutcome, tryReceipt } from "@/lib/try-demo";
 import { type InjectedWallet, type WalletName, connectWallet, findWallet, installedWallets, offWallet } from "@/lib/wallet";
+import { SILENT_TIMEOUT_MS, WALLET_KEY, rememberedWallet, silentConnect, silentTarget, walletMemoryText } from "@/lib/wallet-memory";
+
+const noSubscribe = () => () => undefined;
+
+function readWalletMemory(): string | null {
+  try {
+    return window.localStorage.getItem(WALLET_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/** Keeps the connected wallet's name (null forgets it). */
+function writeWalletMemory(name: WalletName | null) {
+  try {
+    if (name) window.localStorage.setItem(WALLET_KEY, walletMemoryText(name));
+    else window.localStorage.removeItem(WALLET_KEY);
+  } catch {
+    /* storage off: nothing to remember */
+  }
+}
 
 import { ErrorBox } from "../app-parts";
 import { NetworkTag } from "../app-shell";
@@ -97,6 +118,9 @@ export default function BuyApp() {
 
 /** The card's frame while the server's settings load (same size and place as the card, so nothing jumps). */
 export function CardShell({ children }: { children: ReactNode }) {
+  // The server page has no wallet memory: its button stays blank. In the browser it shows "Buy" for a remembered wallet.
+  const memory = useSyncExternalStore(noSubscribe, readWalletMemory, () => undefined);
+  const label = memory === undefined ? " " : rememberedWallet(memory) ? B.buyButton : B.card.connectWallet;
   return (
     <section className="swap is-shell" aria-labelledby="buy-h">
       <div className="swap-head">
@@ -108,7 +132,7 @@ export function CardShell({ children }: { children: ReactNode }) {
       <div className="ladder">{children}</div>
       <div className="swap-cta">
         <button type="button" className="btn primary big" disabled>
-          {B.card.connectWallet}
+          {label}
         </button>
       </div>
     </section>
@@ -121,6 +145,8 @@ interface Connected {
   name: WalletName;
   provider: InjectedWallet;
   address: string;
+  /** Reconnected silently on load (no "Connected" moment). */
+  restored?: boolean;
 }
 
 interface Snapshot {
@@ -160,6 +186,9 @@ function BuyForm({ config }: { config: ServiceConfig }) {
   const [walletBusy, setWalletBusy] = useState<WalletName | null>(null);
   const [walletMsg, setWalletMsg] = useState<string | null>(null);
   const [available, setAvailable] = useState<WalletName[] | null>(null);
+  // A wallet connected on an earlier visit (lib/wallet-memory.ts): reconnected on load with no window, the button held meanwhile.
+  const [silentName] = useState(() => silentTarget(rememberedWallet(readWalletMemory()), isDemoPath(window.location.pathname)));
+  const [restoring, setRestoring] = useState(silentName !== null);
 
   const [ladder, setLadder] = useState<LadderState>({ status: "idle" });
   const [refresh, setRefresh] = useState(0);
@@ -246,6 +275,31 @@ function BuyForm({ config }: { config: ServiceConfig }) {
     }
   }, [amountText]);
 
+  // The silent reconnect: wait briefly for the extension to inject, then ask with onlyIfTrusted, all within the time box.
+  useEffect(() => {
+    if (!silentName) return;
+    let stop = false;
+    const t0 = Date.now();
+    (async () => {
+      await null; // a dev double run of this effect asks the wallet once
+      if (stop) return;
+      let p = findWallet(silentName);
+      while (!p && !stop && Date.now() - t0 < 800) {
+        await new Promise((r) => setTimeout(r, 100));
+        p = findWallet(silentName);
+      }
+      if (stop) return;
+      const r = p ? await silentConnect(p, Math.max(300, SILENT_TIMEOUT_MS - (Date.now() - t0))) : null;
+      if (stop) return;
+      if (p && r?.kind === "ok") setWallet((w) => w ?? { name: silentName, provider: p, address: r.address, restored: true });
+      else if (r) writeWalletMemory(null);
+      setRestoring(false);
+    })();
+    return () => {
+      stop = true;
+    };
+  }, [silentName]);
+
   // The wallet's own account switch and disconnect.
   useEffect(() => {
     if (!wallet) return;
@@ -298,6 +352,7 @@ function BuyForm({ config }: { config: ServiceConfig }) {
     try {
       const address = await connectWallet(p);
       setWallet({ name, provider: p, address });
+      writeWalletMemory(name);
     } catch (e) {
       setWalletMsg(`${B.walletRefused}${e instanceof Error && e.message ? ` (${e.message})` : ""}`);
     } finally {
@@ -308,6 +363,7 @@ function BuyForm({ config }: { config: ServiceConfig }) {
   const disconnect = async () => {
     const w = wallet;
     setWallet(null);
+    writeWalletMemory(null);
     try {
       await w?.provider.disconnect?.();
     } catch {
@@ -514,7 +570,8 @@ function BuyForm({ config }: { config: ServiceConfig }) {
   };
 
   const tryOn = trying && !wallet;
-  const buyNote = tryOn ? (!ready ? B.needLadder : null) : !wallet ? B.connectFirst : mainnet && !config.buyEnabled ? B.buyDisabled : !ready ? B.needLadder : null;
+  const holding = restoring && !wallet;
+  const buyNote = tryOn ? (!ready ? B.needLadder : null) : holding ? null : !wallet ? B.connectFirst : mainnet && !config.buyEnabled ? B.buyDisabled : !ready ? B.needLadder : null;
   const tryProps = tryOn
     ? {
         tryDemo: {
@@ -572,7 +629,8 @@ function BuyForm({ config }: { config: ServiceConfig }) {
       onAmountText={setAmountText}
       onAmountBlur={() => setTouched((t) => ({ ...t, amount: true }))}
       amountError={amountError}
-      wallet={wallet ? { name: wallet.name, address: wallet.address } : null}
+      wallet={wallet ? { name: wallet.name, address: wallet.address, restored: wallet.restored } : null}
+      walletRestoring={holding}
       walletBusy={walletBusy}
       walletMsg={walletMsg}
       available={available}

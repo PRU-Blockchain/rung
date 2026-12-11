@@ -71,7 +71,10 @@ export interface BuyCardProps {
   onAmountBlur: () => void;
   amountError: string | null;
 
-  wallet: { name: WalletName; address: string } | null;
+  /** `restored`: reconnected silently on load, so no "Connected" moment. */
+  wallet: { name: WalletName; address: string; restored?: boolean } | null;
+  /** A remembered wallet is being reconnected silently: the main button is held, disabled. */
+  walletRestoring?: boolean;
   walletBusy: WalletName | null;
   walletMsg: string | null;
   /** Wallets found in the browser (null: not looked yet). */
@@ -173,7 +176,7 @@ export function BuyCard(p: BuyCardProps) {
   const [flash, setFlash] = useState<WalletName | null>(p.preview?.justConnected && p.wallet ? p.wallet.name : null);
   if (addr !== seenAddr) {
     setSeenAddr(addr);
-    setFlash(addr && !seenAddr && p.wallet ? p.wallet.name : null);
+    setFlash(addr && !seenAddr && p.wallet && !p.wallet.restored ? p.wallet.name : null);
   }
   const keepFlash = Boolean(p.preview?.justConnected);
   useEffect(() => {
@@ -389,6 +392,11 @@ export function BuyCard(p: BuyCardProps) {
         ) : trial ? (
           <button type="button" className="btn primary big" onClick={p.onBuy} disabled={!p.canBuy} aria-describedby="buy-hint">
             {running ? C.buying : T.buy}
+          </button>
+        ) : !p.wallet && p.walletRestoring ? (
+          // a remembered wallet reconnecting with no window: the last known label, held
+          <button type="button" className="btn primary big" disabled aria-describedby="buy-hint">
+            {B.buyButton}
           </button>
         ) : !p.wallet && noWallet ? (
           // no wallet in the browser: the two wallet-less ways, side by side; each one acts on its own tap

@@ -7,8 +7,9 @@ export type WalletName = "phantom" | "solflare";
 export interface InjectedWallet {
   isPhantom?: boolean;
   isSolflare?: boolean;
+  isConnected?: boolean;
   publicKey?: { toString(): string } | null;
-  connect(): Promise<unknown>;
+  connect(opts?: { onlyIfTrusted?: boolean }): Promise<unknown>;
   disconnect?(): Promise<unknown>;
   signTransaction(tx: unknown): Promise<unknown>;
   on?(event: string, handler: (...args: unknown[]) => void): void;
