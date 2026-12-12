@@ -8,7 +8,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } fro
 
 import type { BuyHandle, BuyState, ServiceConfig, SignReport } from "@rung/client/web";
 
-import { getBalance, getJson } from "@/lib/app-api";
+import { getBalance, getJson, getJsonSteady } from "@/lib/app-api";
 import { APP } from "@/lib/app-copy";
 import {
   IDLE,
@@ -106,7 +106,7 @@ export default function BuyApp() {
 
   useEffect(() => {
     const ctl = new AbortController();
-    getJson<ServiceConfig>("/api/config", { signal: ctl.signal, timeoutMs: 15_000 })
+    getJsonSteady<ServiceConfig>("/api/config", { signal: ctl.signal, timeoutMs: 15_000 })
       .then((r) => setConfig(r.ok ? { status: "ok", data: r.data } : { status: "error", failure: r }))
       .catch(() => undefined);
     return () => ctl.abort();
@@ -353,7 +353,7 @@ function BuyForm({ config }: { config: ServiceConfig }) {
     const [m, a, c] = key.split("|");
     const t = setTimeout(() => {
       setLadder((prev) => ({ status: "loading", key, previous: prev.status === "ok" ? prev.data : prev.status === "loading" ? prev.previous : undefined }));
-      getJson<LadderResult>(`/api/ladder?mint=${encodeURIComponent(m)}&amount=${a}${c === "auto" ? "" : `&cap=${c}`}`, { signal: ctl.signal })
+      getJsonSteady<LadderResult>(`/api/ladder?mint=${encodeURIComponent(m)}&amount=${a}${c === "auto" ? "" : `&cap=${c}`}`, { signal: ctl.signal })
         .then((r) => {
           const sug = r.ok ? suggestionOf(r.data, c !== "auto") : undefined;
           if (sug !== undefined) setSuggested((s) => ({ ...s, [suggestionKey(m, a)]: sug }));
@@ -593,7 +593,7 @@ function BuyForm({ config }: { config: ServiceConfig }) {
     const wait = (ms: number) => new Promise<void>((res) => setTimeout(res, Math.max(0, ms)));
     const url = `/api/ladder?mint=${encodeURIComponent(L.mint)}&amount=${L.amountLamports}&cap=${L.capBps}`;
     const read = async (): Promise<QuoteRead> => {
-      const r = await getJson<LadderResult>(url, { signal: ctl.signal, timeoutMs: 15_000 }).catch(() => null);
+      const r = await getJsonSteady<LadderResult>(url, { signal: ctl.signal, timeoutMs: 15_000 }).catch(() => null);
       return r && r.ok ? r.data.quote : null;
     };
     const log = (line: string) => setLogs((prev) => [...prev, `${new Date().toISOString().slice(11, 19)} ${line}`]);
