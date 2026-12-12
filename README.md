@@ -1,82 +1,64 @@
 <p align="center"><img src="web/public/rung-icon.png" width="84" alt="Rung icon: a ladder"></p>
 
-# Rung Auto: stop guessing slippage. Three tries measured from each token's own trades
+# Rung Auto: stop guessing slippage on pump.fun. Each token's own trades set it
 
-**Rung Auto is a new mode for Rung, the on-chain buy ladder for people who buy pump.fun tokens on Solana: it sets three slippage levels from each token's own recent trades (CoinGecko onchain data), and you sign one transaction, straight from your wallet.**
+**Rung Auto is for people who buy pump.fun tokens by hand on Solana. It measures three slippage levels from the token's latest trades, read from CoinGecko's onchain API. Paste a token, type an amount, sign once. Nothing is deposited: the SOL stays in your wallet until the buy fills.**
 
-When you buy a new token you pick a number. Too tight: the buy fails. Too wide: a bot can take the difference. A ladder replaces that one number with three levels tried in order: the tightest first, the next one only if the price has moved, and never past the max slippage you signed.
+**Built from 1 Dec 2026 for Long Tail, the Solana hackathon by CoinGecko API & Superteam:** the measured levels, the one-signature buy, the service on CoinGecko data and the website. [Each part with its code, tests, transaction and commits](#built-from-1-dec-onwards).
 
-Why it matters: [Bitquery counted](https://bitquery.io/investigations/solana-sandwich-attacks) 6,850,144 sandwiches on Solana between 30 Oct 2025 and 7 Oct 2026 ($29.7M gross), 96% of them on pump.fun curves and PumpSwap. In the mainnet blocks we decoded, 2 out of 3 manual buys set more than 5× the slippage they needed (median typed 20%, needed 1.1%; 4,955 buys) and 1 in 4 had no slippage limit at all ([docs/NUMBERS.md](docs/NUMBERS.md)).
+Slippage is the most you accept paying above the price you saw. Too tight, and the buy fails. Too wide, and a sandwich bot can push the price up and take the difference. Rung Auto starts at the tightest level, opens the next one only if the price has moved, and never goes past the max slippage you signed.
 
-- **125,609 real buys** of pump.fun tokens replayed (three windows, 20–22 Nov 2026).
-- **About 6 times less room for sandwich bots:** about 1,240 SOL against 7,704 SOL for GMGN's Auto (16%); at least 3 times less in every test window, whichever window the rule was fitted on (10–29%). "Room" is the most a sandwich bot could have taken: an upper limit, not money taken. "GMGN's Auto" is the slippage GMGN's buy panel sets from its market-cap table, used in one try.
-- **Fill rate level with GMGN's Auto:** 99.02% against 99.04% (99.024 and 99.037 before rounding). When approving in the wallet takes about 4.3 seconds (20 slots) the price moves meanwhile, and Rung Auto fills more: 98.40% against 97.78%.
-- **It held on fresh data:** the rules were fitted on November. On a fresh 8 Dec window rebuilt from CoinGecko data, Rung Auto filled 0.28 percentage points more buys than GMGN's Auto, with 21% of its room (November: 16%).
-- **Live on Solana mainnet:** the same flow has made twenty-three buys on twelve tokens, signed in Phantom and in Solflare, and three cancels. **Attacked with seven strategies** against the real pump.fun and PumpSwap programs: a large buy hit by a classic sandwich overpaid 0.99% with the ladder and 10–13% with a flat 30%.
+**The result: 125,609 real buys replayed under each rule**
 
-| | Fill rate: approved at once / after about 4.3 s in the wallet | Room for sandwich bots in SOL: approved at once / after about 4.3 s (share of GMGN's) | Built |
+| Rule | Buys filled | Buys filled when you take 4.3 s to approve in the wallet | The most sandwich bots could take (share of GMGN's) |
 |---|---|---|---|
-| The market: GMGN's Auto (market-cap table, one try) | 99.04% / 97.78% | 7,704 / 7,450 (100%) | competitor |
-| Rung before 1 Dec: fixed ladder 10-20-30, uses no data | 99.14% / 98.58% | 2,964 / 2,984 (38% / 40%) | Rung, before 1 Dec |
-| **Rung Auto: ladder measured from each token's own trades** | **99.02% / 98.40%** | **about 1,240 / 1,240 (16% / 17%)** | **built during Long Tail, from 1 Dec** |
+| The market: the Auto slippage of GMGN, a trading terminal (set by market cap, one try) | 99.04% | 97.78% | 7,704 SOL (100%) |
+| Rung before 1 Dec: fixed levels of 10%, 20% and 30% | 99.14% | 98.58% | 2,964 SOL (38%) |
+| **Rung Auto, built from 1 Dec: levels measured for each token** | **99.02%** | **98.40%** | **about 1,240 SOL (16%)** |
 
-A ladder instead of one try already removes about 60% of the room for bots. Measuring each token, the part built from 1 Dec, removes more than half of what the fixed ladder still leaves (2,964 → about 1,240 SOL) with the fill rate within 0.2 percentage points: about a sixth of what GMGN's table leaves open. No per-token tuning: one rule, fixed once on November data, measures each token's own trades. When the approval takes about 4.3 seconds, Rung Auto fills more than GMGN's Auto: +0.62 percentage points over all three windows, +0.24 to +0.98 for each pair of windows.
-<sub>All three windows together (125,609 real buys, 20–22 Nov 2026). Every figure with its result file: [measure/auto/RESULTS.md](measure/auto/RESULTS.md).</sub>
+- **About 6 times less for sandwich bots to take than with GMGN's Auto,** with the fill rate level. At least 3 times less in every test window.
+- **Same result on a day the rule had never seen:** we rebuilt about 24,000 buys of 8 Dec from CoinGecko data, and Rung Auto filled 0.28 percentage points more than GMGN's Auto and left bots less than a quarter of what GMGN's Auto leaves.
+- **Live on Solana mainnet:** 23 real buys on 12 tokens, and 3 buys the user cancelled before they filled, signed in Phantom and Solflare, [each with its transaction](#mainnet-buys).
 
-<p><img src="docs/shots/web-replay-result.png" width="900" alt="The replay page on rungbot.xyz/replay: the last 50 real buys of one PumpSwap pool token re-checked under two rules; Rung Auto filled 50 of 50 and left a sandwich bot at most 0.3947 SOL; one try at the market-cap table's slippage filled 50 of 50 and left at most 7.547 SOL"></p>
-<sub>The replay page on 11 Dec 2026, mainnet, one PumpSwap pool token, trade data by CoinGecko API: of its last 50 real buys, Rung Auto filled 50 of 50 and left a sandwich bot at most 0.3947 SOL; one try at the market-cap table's slippage filled 50 of 50 and left at most 7.547 SOL.</sub>
+<sub>Buys of 20–22 Nov 2026. The last column is an upper limit, the gap each rule's slippage leaves open; it is not money that was taken. Every figure with its result file: [measure/auto/RESULTS.md](measure/auto/RESULTS.md).</sub>
 
-**Try it, no wallet needed:**
+<p><img src="docs/shots/web-replay-result.png" width="900" alt="The replay page: the last 50 real buys of one token re-checked under two rules. Rung Auto filled 50 of 50 and left a sandwich bot at most 0.3947 SOL; one try at the market-cap table's slippage filled 50 of 50 and left at most 7.547 SOL"></p>
+<sub>The replay page, 11 Dec 2026, one PumpSwap pool token on mainnet. Data by CoinGecko API.</sub>
 
-1. [rungbot.xyz/demo](https://rungbot.xyz/demo) plays a real mainnet buy in the buy card, step by step, and ends on its receipt with the transaction link.
-2. [rungbot.xyz/replay](https://rungbot.xyz/replay): paste any pump.fun token address and see its ladder and its last buys re-checked under two rules. If the token has not traded in the last hour, the page suggests one that is trading now.
-3. [rungbot.xyz](https://rungbot.xyz), **Try the demo**: one click fills in a token that is trading now and shows its measured ladder; change the token or the amount and press Buy (demo). The result is worked out from three live mainnet price reads, the way the program compares them. Nothing is sent.
+**Try it, no wallet needed**
 
-**With a wallet (Phantom or Solflare):** connect, press Buy and approve one transaction in your wallet within about 30 seconds. Free during the hackathon. *Data by CoinGecko API.*
+1. [rungbot.xyz/demo](https://rungbot.xyz/demo): a real mainnet buy, step by step, ending on its receipt.
+2. [rungbot.xyz/replay](https://rungbot.xyz/replay): paste any pump.fun token and see its last real buys re-checked under Rung Auto and under GMGN's table.
 
-<p align="center">
-  <img src="docs/shots/web-home-ladder.png" width="420" alt="The buy card on rungbot.xyz with a measured ladder loaded: Level 1 0.5%, Level 2 0.5%, Level 3 2.63%; at least 128.75 tokens for 0.01 SOL; Max slippage Auto 15%; 600 trades used, the newest 25 s old; Data by CoinGecko API">
-</p>
-<sub>The buy card on rungbot.xyz, 11 Dec 2026, mainnet: token address, amount, one button; the ladder is shown before a wallet is connected. Level 1 0.5%, Level 2 0.5% (both at the 0.5% floor), Level 3 2.63%, each counted from the live price at the moment the buy goes out; max slippage Auto 15%, counted from the price you see, so no level can take you past it; at least 128.75 tokens for 0.01 SOL; 600 trades used, the newest 25 s old.</sub>
+**With a wallet:** [rungbot.xyz](https://rungbot.xyz), Phantom or Solflare, one approval; on a phone, Connect wallet opens the page inside your wallet app. Free during the hackathon.
 
-<p align="center">
-  <img src="docs/shots/web-receipt-mainnet.png" width="420" alt="The receipt of a real mainnet buy on rungbot.xyz: Bought on level 1; filled on level 1 (up to 0.5%); tokens received 729.82; against the price you saw: the same price; spent on the token 0.01 SOL; Jito tip 0.000001 SOL; network fees and new account rent 0.00079835 SOL; paid in total 0.01079935 SOL; transaction link to the explorer">
-</p>
-<sub>The receipt of a real buy on rungbot.xyz, 11 Dec 2026, mainnet, signed in Solflare: filled on level 1 (up to 0.5%) four slots after the reference record, 729.82 tokens at exactly the price shown before signing, 0.01079935 SOL paid in total, the new token account's rent included. <a href="https://explorer.solana.com/tx/49JpNwMJfzxZQSBncAmz98JWWFxnRrRGEQ6qFuZA7vbxawK4u6xntLw893C68hBAxhHYWcvLiNhbSd7aJAVKL375">Transaction</a>.</sub>
-
-**Built during Long Tail.** Everything named Rung Auto on this page was built between 1 and 15 Dec 2026: the measured ladder, the one-signature buy with nothing deposited, the ladder and replay service on CoinGecko data, and the website's buy card and replay page. Each part with its code, tests, mainnet transaction and commits: [Built from 1 Dec onwards](#built-from-1-dec-onwards).
+**Why it matters.** In the mainnet blocks we decoded, 2 out of 3 manual buys set more than 5× the slippage they needed: typed 20%, needed 1.1% (medians, [4,955 buys](docs/NUMBERS.md)). 1 in 4 had no slippage limit at all. Bitquery [counted](https://bitquery.io/investigations/solana-sandwich-attacks) 6.85 million sandwiches on Solana between 30 Oct 2025 and 7 Oct 2026, 96% of them on pump.fun curves and PumpSwap.
 
 | | |
 |---|---|
-| Live (buy) | [rungbot.xyz](https://rungbot.xyz): opens on the buy card; the same card at [rungbot.xyz/buy](https://rungbot.xyz/buy) |
-| Demo, no wallet | [rungbot.xyz/demo](https://rungbot.xyz/demo): a real mainnet buy replayed in the buy card |
-| Replay, no wallet | [rungbot.xyz/replay](https://rungbot.xyz/replay) |
 | Program ID (mainnet) | [`Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio`](https://explorer.solana.com/address/Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio) |
-| CoinGecko endpoints used | pool trades by range (`/onchain/networks/solana/pools/{address}/trades/range`), recent pool trades, megafilter, new pools, pool details and the WebSocket trade stream ([what each one feeds, with the code](#how-coingecko-api-is-used)) |
-| On X | [@rung_sol](https://x.com/rung_sol) |
-| Event and license | Long Tail, a Solana hackathon by CoinGecko API & Superteam, 1–15 Dec 2026, Trading track · [MIT](LICENSE) |
-
-Rung placed 2nd overall at the Dev3pack Global Hackathon (Nov 27–29, 2026), out of 551 projects from 73 countries, and 2nd in the Türkiye track ([results](https://app.dev3pack.xyz/hackathon/projects)). Rung Auto is what we built from 1 Dec.
+| CoinGecko API | pool trades, megafilter, new pools, pool details and the WebSocket trade stream: [what each one feeds, with the code](#how-coingecko-api-is-used) |
+| Event | Long Tail, by CoinGecko API & Superteam, 1–15 Dec 2026, Trading track |
+| Team | Buğra Yavaşcan ([@yavascan](https://x.com/yavascan)) · project [@rung_sol](https://x.com/rung_sol) |
+| Before this event | Rung placed [2nd overall at the Dev3pack Global Hackathon](https://app.dev3pack.xyz/hackathon/projects) (27–29 Nov 2026, 551 projects from 73 countries) |
+| License | [MIT](LICENSE) |
 
 ## How CoinGecko API is used
 
 | CoinGecko onchain endpoint | What it feeds | Code |
 |---|---|---|
-| `/networks/solana/pools/{address}/trades/range` (pool trades by range) | **In the product, on every ladder:** the token's latest trades (up to 600 per refresh; the rule weighs the latest buys, up to 100 per level) set the three levels on the buy card and on the replay page. In the measurements: the trade lists of the November windows and of the 8 Dec window | [`coingecko.ts`](service/src/ladder/coingecko.ts); [`collect.mjs`](measure/coingecko/collect.mjs), [`live-window.mjs`](measure/coingecko/live-window.mjs) |
+| `/networks/solana/pools/{address}/trades/range` (pool trades by range) | **In the product, for every measured ladder:** the token's latest trades (up to 600 per refresh; the rule weighs the latest buys, up to 100 per level) set the three levels on the buy card and on the replay page. In the measurements: the trade lists of the November windows and of the 8 Dec window | [`coingecko.ts`](service/src/ladder/coingecko.ts); [`collect.mjs`](measure/coingecko/collect.mjs), [`live-window.mjs`](measure/coingecko/live-window.mjs) |
 | `/pools/megafilter` (networks=solana, dexes=pump-fun,pumpswap) | **In the product:** when a token has not traded in the last hour, the replay page suggests a pump.fun token that is trading now: the busiest steady one on CoinGecko's 5-minute trending page (price within 5% over 5 minutes, at least $50,000 of liquidity; one call, kept 60 s). The site's demo starts with the same token. In the measurements: finding the curves and pools that trade during a window; picking active pools for the delay measurement | [`coingecko.ts`](service/src/ladder/coingecko.ts); [`live-window.mjs`](measure/coingecko/live-window.mjs), [`live-lag.mjs`](measure/coingecko/live-lag.mjs) |
 | `/networks/solana/new_pools` (new pools) | Pools created during the window | [`live-window.mjs`](measure/coingecko/live-window.mjs) |
-| `/networks/solana/pools/{address}/trades` (recent pool trades) | The delay measurement: the list ran a median 11 s behind the chain in a 30-minute run | [`live-lag.mjs`](measure/coingecko/live-lag.mjs) |
+| `/networks/solana/pools/{address}/trades` (recent pool trades) | The delay measurement ([How it was measured](#how-it-was-measured)) | [`live-lag.mjs`](measure/coingecko/live-lag.mjs) |
 | `/networks/solana/pools/multi/{addresses}` (pool details) | Pool attributes (creation time, composition and others) of the window's venues | [`collect.mjs`](measure/coingecko/collect.mjs), [`live-window.mjs`](measure/coingecko/live-window.mjs) |
-| `wss://stream.coingecko.com/v1` (WebSocket, OnchainTrade channel) | The delay measurement on the stream: a median 5.2 s behind the chain over 24,484 trades in the same 30-minute run | [`live-lag.mjs`](measure/coingecko/live-lag.mjs) |
+| `wss://stream.coingecko.com/v1` (WebSocket, OnchainTrade channel) | The delay measurement on the live stream: 24,484 trades in a 30-minute run | [`live-lag.mjs`](measure/coingecko/live-lag.mjs) |
 
-The key is sent only in the `x-cg-pro-api-key` request header, and the service keeps a call budget: at most one call per token per 15 s and at most 30 calls a minute across all tokens ([budget controls](service/README.md#coingecko-budget-controls)).
-
-- **Every ladder is measured from CoinGecko's latest trades of that token.** Each time a token address is pasted, the ladder service reads the token's latest trades from CoinGecko's onchain API and the live price from Solana, and sets the three levels from what recent buys of that token actually needed. Without CoinGecko's trade history there is no measured ladder.
-- **The result was rebuilt from CoinGecko data, and it held.** We replayed three November windows and one December window against the market-cap slippage table. With no approval delay, Rung Auto fills within 0.3 percentage points of the table; with a 20-slot delay (about 4.3 s), 0.6–1.0 percentage points more. Its room is 16–22% of the table's. Curves come from CoinGecko trade rows alone; pools need CoinGecko rows and pool balances, one on-chain constant per pool and Pump's public fee table.
-- **The starting table the product ships with is built from CoinGecko data.** When a token has fewer than 8 effective recent buys, a pooled starting table is mixed in with a small weight. That table is built from the CoinGecko trade rows of our 22 Nov window. On the fresh 8 Dec window (23,976 buys) it fills exactly the same buys as the table built from decoded blocks, with the same room for bots (ratio 0.214 against 0.217; measured with a flat 50% max slippage). It is in play for 10–12% of buys.
-- **What CoinGecko caught that we missed.** CoinGecko listed 99.3–99.8% of the chain's trades, and it correctly listed PumpSwap `multi_hop_swap` trades that our own chain decoder did not recognise.
-- **Replay page.** Any pump.fun token's last buys (the last 15 minutes, then the last hour), from CoinGecko pool trades, re-checked under Rung Auto and under GMGN's table. A token that has not traded gets a suggestion from CoinGecko's megafilter: one that is trading now. No wallet and no key needed.
-- **Usage and key handling.** About 12,100 credits (2.4% of the quota) used for all measurements. The key lives on the server and is sent in a request header, never in a URL; the repository has only `.env.example`. "Data by CoinGecko API" appears wherever the data is shown.
+- **In the product.** Paste a token: the service reads its latest trades from CoinGecko and the live price from Solana, and sets the three levels from what recent buys of that token needed. A bonding curve in its first 10 minutes starts on a fixed wide ladder; from then on the levels are measured.
+- **On the replay page.** Any pump.fun token's last real buys, from CoinGecko pool trades, re-checked under Rung Auto and GMGN's table. If the token is quiet, CoinGecko's megafilter suggests one that is trading now.
+- **In the starting table.** A token with few recent buys gets help from a table built from CoinGecko's trade rows. On the 8 Dec window it fills exactly the same buys as the table built from decoded blocks.
+- **In the proof.** We rebuilt the November result and a fresh 8 Dec window from CoinGecko data, and both held ([the numbers](#measured-on-125609-real-buys)). CoinGecko listed 99.3–99.8% of the chain's trades, including PumpSwap `multi_hop_swap` trades that our own decoder had missed.
+- **Key and budget.** The key stays on the server, in a request header. At most one call per token per 15 s and 30 calls a minute in total ([budget controls](service/README.md#coingecko-budget-controls)); all measurements used 2.4% of the quota.
 
 <details>
 <summary><b>Which number comes from where</b> (every figure on the site and in this README, with its source)</summary>
@@ -88,7 +70,7 @@ The key is sent only in the `x-cg-pro-api-key` request header, and the service k
 | Starting table for tokens with few recent buys | built from the CoinGecko trade rows of the 22 Nov window (curves from rows alone; pools also need pool balances, one on-chain constant per pool and Pump's public fee table) | CoinGecko (historical rows); Solana (one constant per pool) |
 | November, rebuilt from CoinGecko data | CoinGecko `trades/range` rows; for pools also pool balances from Solana vaults, one on-chain constant per pool and Pump's public fee table | CoinGecko (historical trade rows); Solana (pool balances and constant) |
 | 8 Dec window (about 24,000 buys) | CoinGecko megafilter + new pools + `trades/range` rows and CoinGecko pool composition; for pools also one on-chain constant per pool and Pump's public fee table | CoinGecko (historical); Solana (one constant per pool) |
-| Trade-list lag (median 11.1 s) | our 30-minute measurement, 13 pools | CoinGecko (measured on its trade list) |
+| Trade-list lag | our 30-minute measurement, 13 pools | CoinGecko (measured on its trade list) |
 | Young-curve check (first 600 s) | read from the chain | Solana |
 | The 1.25% size note | reserve + formula (bot profit ≈ τ·a·(1 + a/S)); on the live site the reserve is read from Solana; on the replay page the pool constant is read from Solana too | Solana |
 | November, Solana blocks (125,609 buys) | Solana blocks of 20–22 Nov 2026, decoded by us | Solana (decoded by us) |
@@ -114,11 +96,16 @@ Built during Long Tail, between 1 and 15 Dec 2026. Each row: what was built, whe
 
 ## Measured on 125,609 real buys
 
+"Room" is the most a sandwich bot could have taken, given the slippage limit on each buy: an upper limit. "GMGN's Auto" is the slippage GMGN's buy panel sets from its market-cap table, used in one try.
+
 | Data | Buys | Rung Auto's fill rate minus GMGN Auto's (percentage points) | The most sandwich bots could have taken (share of GMGN's) |
 |---|---|---|---|
 | November, Solana blocks decoded by us | 125,609 | −0.28 to +0.38 across the six train→test pairs of windows; −0.01 together | 10–29% across the pairs; 16% together |
 | November, same three windows rebuilt from CoinGecko data | three windows | −0.10 | 16% |
 | 8 Dec, fresh window, rebuilt from CoinGecko data (rules fitted on November) | about 24,000 | +0.28 | 21% |
+
+<details>
+<summary><b>November, CoinGecko data and decoded blocks side by side</b></summary>
 
 The November rebuild from CoinGecko data, side by side with our own decoded blocks run through the same script (the product's rule library with its fixed percentiles; the venues CoinGecko lists), three windows together:
 
@@ -129,31 +116,42 @@ The November rebuild from CoinGecko data, side by side with our own decoded bloc
 
 Across the twelve cells we compared, the two replays are at most 0.13 percentage points and 0.011 in ratio apart.
 
+</details>
+
 ### How it was measured
 
 - 125,609 real buys of pump.fun tokens in three windows of about 12.8 minutes, 20–22 Nov 2026. Buys made by pump.fun's own automated agent on "mayhem mode" tokens were removed (16,045 of 141,654).
-- Rule settings were chosen on one day and tested on the other two: 6 of 6 tests passed. The six tests are the six train→test pairs of windows; a test passes when Rung Auto's fill is at most 1 percentage point below GMGN's Auto and the upper end of the 95% interval of the room share stays below 0.5. The percentiles were chosen on the training window; with the product's fixed values 0.85 / 0.95 / 0.995 (the product's rule library, same windows) the result was 0.00 percentage points and 0.166 of GMGN's room.
+- Rule settings were chosen on one day and tested on the other two: 6 of 6 tests passed. The six tests are the six train→test pairs of windows; a test passes when Rung Auto's fill is at most 1 percentage point below GMGN's Auto and the upper end of the 95% interval of the room share stays below 0.5. The percentiles were chosen on the training window.
+- The product runs one fixed rule for every token (percentiles 0.85 / 0.95 / 0.995). Replayed on the same windows with exactly those values, on the venues CoinGecko lists, it fills level with GMGN's Auto (0.00 percentage points apart) and leaves 16.6% of its room.
+- When approving in the wallet takes about 4.3 s (20 slots), the price moves meanwhile and Rung Auto fills more than GMGN's Auto: +0.62 percentage points over all three windows, +0.24 to +0.98 for each pair of windows. That column covers 125,300 of the buys; the rest fall too close to the end of a window.
+- The earlier Rung is replayed with its widest preset, Launch (10%, 20%, 30%), with a 50% max slippage.
 - Max slippage as the product suggests it: 50% in a curve's first 600 s, otherwise twice the last level, at least 15% and at most 30%. Last level 1.5 × the measured value.
 - GMGN's table: 20 readings of GMGN's buy panel, 5 Dec 2026 ([the readings](measure/auto/gmgn-readings.md)).
 - Result files, the scripts that wrote them and a table that maps every figure to its file: [measure/auto/](measure/auto/).
-- The same three windows were rebuilt from CoinGecko data: curves from CoinGecko trade rows alone; pools from CoinGecko rows and pool balances, one on-chain constant per pool and Pump's public fee table. Mayhem pools are excluded. CoinGecko listed 99.3–99.8% of the chain's trades.
-- A fresh 8 Dec window (about 24,000 buys), rebuilt from CoinGecko data, was replayed with the rules fitted on November.
-- The live CoinGecko trade list ran a median 11.1 s behind the block time (30 minutes, 13 active pools). Replaying November with the rule's inputs delayed by 5, 11 and 35 s moved the fill by at most 0.3 percentage points.
+- The same three windows were rebuilt from CoinGecko data: curves from CoinGecko trade rows alone; pools from CoinGecko rows and pool balances, one on-chain constant per pool and Pump's public fee table. Mayhem pools are excluded.
+- CoinGecko's live trade list ran a median 11 s behind the block time and its WebSocket stream a median 5.2 s (30 minutes, 13 active pools); replaying November with inputs 5, 11 and 35 s late moved the fill by at most 0.3 percentage points.
 
-## How Solana is used
-
-- **The Rung program**, [`Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio`](https://explorer.solana.com/address/Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio), buys on pump.fun bonding curves and PumpSwap pools by CPI.
-- **Upgrade at the same address:** `record_reference`, `set_level`, `close_reference`, `buy_direct`. Deployed to mainnet on 9 Dec 2026 at 19:42 UTC (slot 479,517,999); same address, same upgrade authority. The program on chain is byte for byte the tested build: 319,088 bytes, SBPF v3, sha256 `fb528ed72287f7a8eb0fc18ff1c9c35ad6c7fc628d6dda70bb45e42dec7a721b`. A fresh clone gives the same hash with `cargo build-sbf --arch v3 --tools-version v1.58`.
-- **Transaction size** measured on mainnet: 1,209 bytes for the PumpSwap pool buys (10 and 11 Dec) and 1,035 bytes for the curve buys, against the 1,232-byte limit.
-- **Raising the level** is shown on devnet, in mainnet-fork runs and on mainnet (10 Dec 2026). **Cancel** was shown on mainnet on 11 Dec 2026, both paths: before the wallet approved and while the buy was waiting.
-
-**Check it in two minutes**
+## Check it in two minutes
 
 1. **Watch a real buy and replay a token, no wallet.** [rungbot.xyz/demo](https://rungbot.xyz/demo) plays a real mainnet buy in the buy card. On [rungbot.xyz/replay](https://rungbot.xyz/replay) paste a pump.fun token address: you see its ladder and its last buys re-checked under two rules.
 2. **See a level raised on mainnet.** On 10 Dec 2026 the reference record was written at slot 479,714,393, the device raised the level, and the buy filled at the second level (3%) at slot 479,714,443: [transaction](https://explorer.solana.com/tx/662MWR9mfoaDks2dxWUL1acUYHyombVweY2FUiAsHVu4z1vAwW8idYF97txC7v67SMyoqZewgooQrZ6ZXQS7rVfU).
-3. **Buy with 0.01 SOL.** Open [rungbot.xyz](https://rungbot.xyz), paste a token, connect a wallet and approve in your wallet within about 30 seconds. Free during the hackathon.
+3. **Buy with 0.01 SOL.** Open [rungbot.xyz](https://rungbot.xyz), paste a token, connect a wallet and approve in your wallet within about 30 seconds.
 
-**Mainnet buys with the new flow: twenty-three buys on twelve tokens, all 0.01 SOL, and three cancels**
+## Mainnet buys
+
+23 buys on 12 tokens with the new flow, 0.01 SOL each, and 3 cancels. The ones worth opening first:
+
+| What it shows | Transaction |
+|---|---|
+| **A level raised on mainnet** (10 Dec): the first level was set to 0.01% by hand, the price moved, the device opened the second level and the buy filled there | [transaction](https://explorer.solana.com/tx/662MWR9mfoaDks2dxWUL1acUYHyombVweY2FUiAsHVu4z1vAwW8idYF97txC7v67SMyoqZewgooQrZ6ZXQS7rVfU) |
+| **A ladder measured from CoinGecko's last 600 trades**, live site (10 Dec): filled on the first level, 0.5% | [transaction](https://explorer.solana.com/tx/4rKx2MeZRuw7qbAxY3FfAD4aK9W6AaZ955BFEAAexWtjeftJHNewm9C5wj2QvBh75NpHwY9tHN5CsCrgwdCkcBCQ) |
+| **Exactly the tokens quoted**, live site (11 Dec): the receipt shown on this page | [transaction](https://explorer.solana.com/tx/49JpNwMJfzxZQSBncAmz98JWWFxnRrRGEQ6qFuZA7vbxawK4u6xntLw893C68hBAxhHYWcvLiNhbSd7aJAVKL375) |
+| **A bonding-curve token**, live site (11 Dec): filled on the first level | [transaction](https://explorer.solana.com/tx/5K39G5131wepJwSXjtfrftmNsaZGpF1FCKz28j37b8Af48KLSuB2MwDp13krqNKCKcWd5SrpUUDY2tTrYUSmESDg) |
+| **Cancelled while the buy was waiting** (11 Dec): no buy left the wallet | [transaction](https://explorer.solana.com/tx/34nTqLJ6AkEuUaEtPeVF9qsYg2e4qEWT67Xb4Es5eB6JLyFxxaciiNnFBSXnqPKdg1JNKw1mWcn26BvXSq94XsWB) |
+| **Cancelled before the wallet approved** (11 Dec): no buy left the wallet | [transaction](https://explorer.solana.com/tx/48rygXMCnrD8GEozdtESZ1qs5EJD1T6mUBfwDuq4zCQFTv6EKtAruXrHB5zqSFB49vJ2Yh3nmiy9purRNjCq8dus) |
+
+<details>
+<summary><b>All 23 buys and 3 cancels</b></summary>
 
 | What | Wallet | Result | Transaction |
 |---|---|---|---|
@@ -176,20 +174,39 @@ Across the twelve cells we compared, the two replays are at most 0.13 percentage
 | 11 Dec 2026, from the live site, the same `NV2RYH…` token, max slippage set by hand to 0.01%: cancelled before the wallet approved | Phantom (browser extension) | The relayer wrote the reference record directly at level 255 (cancelled), slot 480,257,931; no buy left the wallet | [transaction](https://explorer.solana.com/tx/48rygXMCnrD8GEozdtESZ1qs5EJD1T6mUBfwDuq4zCQFTv6EKtAruXrHB5zqSFB49vJ2Yh3nmiy9purRNjCq8dus) |
 | 11 Dec 2026, from the live site, the same token and max slippage: cancelled while the buy was waiting | Phantom (browser extension) | Reference record at slot 480,259,207, level set to 255 at slot 480,259,234 (27 slots later); no buy left the wallet | [transaction](https://explorer.solana.com/tx/4XRkvGYTPerHaQf5hhcDYGgV7XyhQaBCse7oGxeuRG9z4iU44Qu8B2rFPosCDGqEJGSFQeLfRyFQcMhFGjkhs28Y) |
 
+</details>
+
 **Mainnet-fork runs** (a local copy of mainnet with the real pump.fun and PumpSwap programs, 0.01 SOL each): a curve buy and a pool buy filled at the first level with the tokens shown; with the price pushed 2% after the reference record, the first level refused, the device opened the next level and the buy filled there; with a push beyond the max slippage nothing was sent and the user paid 0; a buy signed before a cancel simulated as `OrderCancelled`.
+
+## How Solana is used
+
+- **The Rung program**, [`Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio`](https://explorer.solana.com/address/Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio), buys on pump.fun bonding curves and PumpSwap pools by CPI.
+- **Upgrade at the same address:** `record_reference`, `set_level`, `close_reference`, `buy_direct`. Deployed to mainnet on 9 Dec 2026 at 19:42 UTC (slot 479,517,999); same address, same upgrade authority. The program on chain is byte for byte the tested build: 319,088 bytes, SBPF v3, sha256 `fb528ed72287f7a8eb0fc18ff1c9c35ad6c7fc628d6dda70bb45e42dec7a721b`. A fresh clone gives the same hash with `cargo build-sbf --arch v3 --tools-version v1.58`.
+- **Transaction size** measured on mainnet: 1,209 bytes for the PumpSwap pool buys (10 and 11 Dec) and 1,035 bytes for the curve buys, against the 1,232-byte limit.
+- **Raising the level** is shown on devnet, in mainnet-fork runs and on mainnet (10 Dec 2026). **Cancel** was shown on mainnet on 11 Dec 2026, both paths: before the wallet approved and while the buy was waiting.
 
 ## Attacked with seven strategies
 
-We attacked our own orders with seven strategies on the real pump.fun and PumpSwap programs (dumped from mainnet), run locally in LiteSVM. A small buy (0.05 SOL): no attack paid, under any rule. A large buy (1.5% of the pool) hit by a classic sandwich overpaid 0.99% with a typical 1% / 3% / 6% ladder and 10–13% with a flat 30%. Full tables: [docs/ATTACKS.md](docs/ATTACKS.md).
+We attacked our own orders with seven strategies on the real pump.fun and PumpSwap programs (dumped from mainnet), run locally in LiteSVM. **A large buy hit by a classic sandwich overpaid 0.99% with a typical Rung ladder (1% / 3% / 6%), against 10–13% with a flat 30%.** The buy was 1.5% of the pool. On a small buy (0.05 SOL) no attack made money. Full tables: [docs/ATTACKS.md](docs/ATTACKS.md).
 
 ## How it works
 
-1. **The ladder.** The ladder service reads the token's recent trades from CoinGecko's onchain API and the price and reserves from Solana, and returns three levels and a suggested max slippage. The site shows the ladder before a wallet is connected.
+<p align="center">
+  <img src="docs/shots/web-home-ladder.png" width="420" alt="The buy card on rungbot.xyz with a measured ladder loaded: Level 1 0.5%, Level 2 1.01%, Level 3 1.52%; at least 174.43 tokens for 0.01 SOL; Max slippage Auto 15%; 192 trades used, the newest 6 s old; Data by CoinGecko API">
+</p>
+<sub>The buy card, 12 Dec 2026, mainnet: token, amount, one button. The three levels were measured from this token's last trades, the newest 6 s old. Each level is counted from the live price when the buy goes out; the max slippage from the price you see, so no level can take you past it.</sub>
+
+1. **The ladder.** The ladder service reads the token's recent trades from CoinGecko's onchain API and the price and reserves from Solana, and returns three levels and a suggested max slippage. In a bonding curve's first 10 minutes the levels are fixed and wide, and the buyer can type their own. The site shows the ladder before a wallet is connected.
 2. **One signature.** The buyer signs one transaction in which they are the buyer; the three levels and the max slippage are inside it. No vault, no approval, no key that can move your money: the program holds no money and keeps no order account, and the one-time device key can only write the reference record and raise the level.
 3. **The reference record.** A one-time key on the device authorises a "record reference" transaction (the program reads the reserves itself). A relayer pays its fees but cannot raise the level on its own.
 4. **The level comes from the reference record, not from time.** When the price really passes a level, the device sends a "raise level" transaction on its own before the buy. The level only goes up; waiting widens nothing; the buy fills at a raised level only once the chain shows that level; the record cannot be used in its own slot; "cancel" ends the buy.
 5. **Jito bundle.** The app resends the same signed transaction as a Jito bundle, so a buy whose limit does not hold is not included; it can land only once.
-6. **Fee field.** In the program, rate 0: free during the hackathon.
+6. **Fee field.** In the program, at rate 0.
+
+<p align="center">
+  <img src="docs/shots/web-receipt-mainnet.png" width="420" alt="The receipt of a real mainnet buy on rungbot.xyz: Bought on level 1; filled on level 1 (up to 0.5%); tokens received 729.82; against the price you saw: the same price; spent on the token 0.01 SOL; Jito tip 0.000001 SOL; network fees and new account rent 0.00079835 SOL; paid in total 0.01079935 SOL; transaction link to the explorer">
+</p>
+<sub>The receipt of a real buy on rungbot.xyz, 11 Dec 2026, mainnet, signed in Solflare: filled on level 1 (up to 0.5%) four slots after the reference record, 729.82 tokens at exactly the price shown before signing, 0.01079935 SOL paid in total, the new token account's rent included. <a href="https://explorer.solana.com/tx/49JpNwMJfzxZQSBncAmz98JWWFxnRrRGEQ6qFuZA7vbxawK4u6xntLw893C68hBAxhHYWcvLiNhbSd7aJAVKL375">Transaction</a>.</sub>
 
 How the direct buy works, instruction by instruction: [docs/TECHNICAL.md](docs/TECHNICAL.md#the-direct-buy-one-signature-nothing-deposited). The site's backend (relayer rules, ladder, replay, CoinGecko budget): [service/README.md](service/README.md).
 
@@ -226,7 +243,7 @@ RUNG_RELAYER_EPHEMERAL=1          # a throwaway relayer: ladders and replays wor
 ```bash
 cargo build-sbf --arch v3 --tools-version v1.58 && cargo +stable test -p rung   # 310 Rust tests of the program (LiteSVM), 7 of them attack tests
 (cd client && npm ci && npm test)       # 443 client tests
-(cd service && npm ci && npm test)      # 246 service tests
+(cd service && npm ci && npm test)      # 250 service tests
 (cd web && npm ci && npm test)          # 103 web tests
 ```
 
@@ -235,18 +252,17 @@ cargo build-sbf --arch v3 --tools-version v1.58 && cargo +stable test -p rung   
 - **Max slippage is signed by you.** No level, no raise and no delay can take the buy past it; the program checks it.
 - **The level only goes up, and only from the chain.** A raise needs the reference record on chain; the relayer cannot raise it on its own; level 255 cancels.
 - **Lands once.** The same signed transaction is resent as a Jito bundle; it can land only once.
-- **Nothing waits forever.** Every chain read and every send has a time limit; a read that fails or hangs is tried again for a few seconds, and if the network stays away the card says that the signed buy may still fill and to check the wallet. With a second RPC configured, a busy first one is bypassed.
+- **Nothing waits forever.** Every chain read and every send has a time limit; a read that fails or hangs is tried again for a few seconds, and the card always says where your buy stands. With a second RPC configured, a busy first one is bypassed.
 - **Nothing deposited.** The program holds no money and keeps no order account. A buy that does not fill costs nothing.
 - **The wallet shows the outcome before you approve, and may add its own checks.** The buy is one plain transaction, so the wallet's own simulation shows the SOL leaving and the tokens arriving. Solflare adds two assertions of its own to some buys (your SOL stays above a floor; at least 75% of the simulated tokens arrive). Rung accepts exactly that kind of addition, read-only checks after its own instructions, and refuses any other change to the transaction.
-- **Forty scenarios, run through the real buy loop.** A level that does not fill, a price that runs past every level, a late approval, a cancel at four moments, a reference record or a raise that does not land, a failed read, a buy that lands and fails: each is a test that pins what the card says at every step ([`web-scenarios.test.ts`](client/test/web-scenarios.test.ts)).
+- **More than forty scenarios, run through the real buy loop.** A level that does not fill, a price that runs past every level, a late approval, a cancel at four moments, a reference record or a raise that does not land, a failed read, a buy that lands and fails: each is a test that pins what the card says at every step ([`web-scenarios.test.ts`](client/test/web-scenarios.test.ts)).
 - **Attacked with seven strategies** on the real pump.fun and PumpSwap programs: [docs/ATTACKS.md](docs/ATTACKS.md).
-- **"Room" is an upper limit**, the most a bot could have taken, not money taken.
 
 Unaudited; use small amounts. The new code went through independent read-only reviews; the issues they found are fixed, and two of them are scenarios in [docs/ATTACKS.md](docs/ATTACKS.md).
 
 ## Before 1 Dec 2026
 
-Before 1 Dec, Rung was a buy ladder with a vault: one wallet approval opened an order, the SOL waited in a vault that only the program can move, and a one-time key made on an Android phone sent the tries. It ran 23 orders on mainnet and placed 2nd overall at the Dev3pack Global Hackathon. The entry as submitted: [docs/DEV3PACK.md](docs/DEV3PACK.md).
+Before 1 Dec, Rung was a buy ladder with a vault: one wallet approval opened an order, the SOL waited in a vault that only the program can move, and a one-time key made on an Android phone sent the tries. It ran its own 23 orders on mainnet in November, separate from the 23 buys above, and placed 2nd overall at the Dev3pack Global Hackathon. The entry as submitted: [docs/DEV3PACK.md](docs/DEV3PACK.md).
 
 ## Sources
 
