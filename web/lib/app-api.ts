@@ -60,3 +60,22 @@ export async function getBalance(address: string, fetchFn: FetchFn = (i, init) =
     return null;
   }
 }
+
+/** Worth asking again without telling the user: no answer, a busy or failing server. Not a 4xx with a reason. */
+export const isPassing = (f: { status: number; timeout?: boolean }): boolean => !f.timeout && (f.status === 0 || f.status === 429 || f.status >= 500);
+
+/** `getJson`, asked again up to twice (after 0.6 s and 1.5 s) when the failure is a passing one. */
+export async function getJsonSteady<T>(
+  path: string,
+  opt: { signal?: AbortSignal; timeoutMs?: number; fetchFn?: FetchFn; wait?: (ms: number) => Promise<void> } = {},
+): Promise<ApiResult<T>> {
+  const wait = opt.wait ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+  let r = await getJson<T>(path, opt);
+  for (const ms of [600, 1500]) {
+    if (r.ok || !isPassing(r)) return r;
+    await wait(ms);
+    if (opt.signal?.aborted) throw new DOMException("aborted", "AbortError");
+    r = await getJson<T>(path, opt);
+  }
+  return r;
+}

@@ -7,7 +7,7 @@
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type CSSProperties, type FormEvent } from "react";
 
-import { getJson } from "@/lib/app-api";
+import { getJsonSteady } from "@/lib/app-api";
 import { APP } from "@/lib/app-copy";
 import {
   REPLAY_BUYS,
@@ -58,7 +58,7 @@ function Replay({ fromUrl }: { fromUrl: string }) {
   useEffect(() => {
     if (!mintFromUrl) return;
     const ctl = new AbortController();
-    getJson<ReplayAnswer>(`/api/replay?mint=${encodeURIComponent(mintFromUrl)}&buys=${REPLAY_BUYS}`, { signal: ctl.signal, timeoutMs: 40_000 })
+    getJsonSteady<ReplayAnswer>(`/api/replay?mint=${encodeURIComponent(mintFromUrl)}&buys=${REPLAY_BUYS}`, { signal: ctl.signal, timeoutMs: 40_000 })
       .then((r) => setView(r.ok ? { status: "ok", data: r.data } : { status: "error", failure: r }))
       .catch(() => undefined);
     return () => ctl.abort();

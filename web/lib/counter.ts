@@ -19,6 +19,7 @@ import {
 } from "./rung-events";
 import { rpcIsOnNetwork } from "./cluster";
 import { type Pacer, counterRpc, makePacer } from "./counter-rate";
+import snapshot from "./counter-snapshot.json";
 import { STATUS } from "./status";
 
 /** Newest signatures read per refresh. */
@@ -110,6 +111,9 @@ export async function getCounter(): Promise<CounterResult> {
     abort.abort();
     const error = e instanceof Error ? e.message : String(e);
     console.error(`[counter] ${error} (transactions memoised: ${txMemo.size})`);
+    // The last read of this server, or the saved snapshot: both say when they were read.
+    if (lastGood) return { ok: true, data: lastGood };
+    if (SNAPSHOT.transactions.length > 0) return { ok: true, data: countSnapshot() };
     return { ok: false, error, lastGood };
   } finally {
     clearTimeout(timer);
@@ -224,7 +228,22 @@ interface ReadTx {
   logs: string[];
 }
 
-const txMemo = new Map<string, ReadTx>();
+/**
+ * Starts with the finalized transactions saved in counter-snapshot.json (scripts/counter-snapshot.mts writes it), so a
+ * fresh server reads only what came after it: the public endpoint's pace covers about 35 transactions in the budget.
+ */
+const SNAPSHOT = snapshot as unknown as { readAt: number; transactions: ReadTx[] };
+const txMemo = new Map<string, ReadTx>(SNAPSHOT.transactions.map((t) => [t.signature, t]));
+
+/** Every transaction the program has had, for the snapshot script. */
+export async function readAllForSnapshot(programId: string): Promise<{ readAt: number; transactions: ReadTx[] }> {
+  const signal = new AbortController().signal;
+  const readAt = Date.now();
+  const sigs = await readSignatures(programId, signal);
+  const { results, skipped } = await readTransactions(sigs, programId, signal);
+  if (skipped > 0) throw new Error(`${skipped} transactions could not be read; run it again`);
+  return { readAt, transactions: sigs.map((s) => results.get(s.signature)!) };
+}
 
 function toReadTx(signature: string, raw: RawTransaction, programId: string): ReadTx {
   const keys = [
@@ -319,7 +338,18 @@ async function readCounter(signal: AbortSignal): Promise<CounterData> {
   }
   const sigs = await readSignatures(programId, signal);
   const { results, skipped } = await readTransactions(sigs, programId, signal);
+  return count(sigs, results, skipped, Date.now());
+}
 
+/** The counter from the saved snapshot alone. */
+export function countSnapshot(): CounterData {
+  const txs = SNAPSHOT.transactions;
+  return count(txs, new Map(txs.map((t) => [t.signature, t])), 0, SNAPSHOT.readAt);
+}
+
+/** `sigs` newest first, as getSignaturesForAddress returns them. */
+function count(sigs: { signature: string }[], results: Map<string, ReadTx>, skipped: number, readAt: number): CounterData {
+  const programId = STATUS.programId;
   // getSignaturesForAddress returns newest first; count oldest first.
   const txs = [...sigs]
     .reverse()
@@ -408,7 +438,7 @@ async function readCounter(signal: AbortSignal): Promise<CounterData> {
 
   return {
     network: STATUS.network,
-    readAt: Date.now(),
+    readAt,
     signaturesRead: sigs.length,
     hitSignatureCap: sigs.length >= MAX_SIGNATURES,
     transactionsSkipped: skipped,
