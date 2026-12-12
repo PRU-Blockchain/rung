@@ -36,6 +36,7 @@ import {
   utcClock,
   venueText,
 } from "@/lib/app-logic";
+import { type LevelRungs, type LevelTexts, type LevelsCheck, LEVEL_PRESETS, isPresetOn, presetLabel } from "@/lib/custom-levels";
 import { atLeastTokens } from "@/lib/min-tokens";
 import { STATUS } from "@/lib/status";
 import type { TryReceipt } from "@/lib/try-demo";
@@ -140,6 +141,27 @@ export interface BuyCardProps {
   tryDemo?: { end: { headline: string; receipt: TryReceipt | null; failed: boolean } | null; onExit: () => void; onAnother: () => void } | null;
   /** Turns "Try the demo" on. */
   onTry?: () => void;
+
+  /**
+   * A young curve's fixed levels, which the user may type over (app/buy/buy-app.tsx, lib/custom-levels.ts). `editable`:
+   * the ladder shown is the young-curve one; `custom`: typed levels are in force for this token; `previewBps`: what the
+   * steps draw while typed levels exist; `notice`: typed levels were just dropped, and why.
+   */
+  levels?: {
+    editable: boolean;
+    open: boolean;
+    custom: boolean;
+    texts: LevelTexts;
+    previewBps: LevelRungs | null;
+    check: LevelsCheck | null;
+    why: string;
+    notice: string | null;
+    onEdit: () => void;
+    onDone: () => void;
+    onText: (i: number, v: string) => void;
+    onPreset: (texts: LevelTexts) => void;
+    onReset: () => void;
+  } | null;
 
   /** app/dev/states: no field takes the focus by itself. */
   noAutoFocus?: boolean;
@@ -593,6 +615,19 @@ function LadderPanel(
 
   const mode = s.status === "loading" && !data ? "loading" : data && s.status !== "error" ? "ready" : "ghost";
 
+  // A young curve: its fixed levels can be typed over, on the steps themselves.
+  const lv = p.levels && p.levels.editable && mode === "ready" ? p.levels : null;
+  const editing = Boolean(lv?.open && !running);
+  const levelsBad = lv?.check && !lv.check.ok ? lv.check : null;
+  const stepRungs = showLive && p.liveRungs ? p.liveRungs : lv?.previewBps && !showLive ? lv.previewBps : data?.rungsBps;
+  // Typing redraws the step heights, not the rise: the steps rise again only for a new answer.
+  const drawn = data ? ("suggestedRungsBps" in data ? (data.suggestedRungsBps as number[]) : data.rungsBps) : null;
+  const openLevels = () => {
+    lv?.onEdit();
+    // The first field takes the cursor where a mouse is used; on a touch screen the keyboard waits for a tap.
+    if (window.matchMedia("(pointer: fine)").matches) setTimeout(() => document.getElementById("level-1")?.focus(), 0);
+  };
+
   return (
     <div className={`ladder${s.status === "loading" ? " is-loading" : ""}`} aria-busy={s.status === "loading"}>
       {warn.strong.map((w) => (
@@ -611,11 +646,56 @@ function LadderPanel(
       ) : (
         <LadderSteps
           mode={mode}
-          rungsBps={showLive && p.liveRungs ? p.liveRungs : data?.rungsBps}
+          rungsBps={stepRungs}
           capBps={data?.capBps}
           states={states}
-          drawKey={data ? data.rungsBps.join("-") + "|" + data.capBps : mode}
+          running={running}
+          held={isHeld(p.live)}
+          drawKey={data && drawn ? drawn.join("-") + "|" + data.capBps : mode}
+          edit={
+            lv && editing
+              ? { texts: lv.texts, errors: lv.check?.errors ?? [null, null, null], onText: lv.onText, onClose: lv.onDone, disabled: running, describedBy: "levels-error" }
+              : null
+          }
         />
+      )}
+
+      {lv && (
+        <div className="cap-row levels-row">
+          {editing ? (
+            <div className="levels-quick" role="group" aria-label={B.levels.presetsLabel}>
+              {LEVEL_PRESETS.map((pr) => (
+                <button key={pr.join("-")} type="button" className="quick" aria-pressed={isPresetOn(lv.texts, pr)} onClick={() => lv.onPreset(pr)}>
+                  {presetLabel(pr)}
+                </button>
+              ))}
+              {lv.custom && (
+                <button type="button" className="quick" onClick={lv.onReset}>
+                  {C.resetSuggested}
+                </button>
+              )}
+            </div>
+          ) : (
+            <>
+              <span>{B.levels.label}</span>
+              <span className={`chip${lv.custom ? " custom" : ""}`}>{lv.custom ? C.custom : B.levels.fixed}</span>
+              <span className="levels-why">{lv.custom ? B.levels.yours : lv.why}</span>
+            </>
+          )}
+          <button type="button" className="link-btn" aria-expanded={editing} onClick={editing ? lv.onDone : openLevels} disabled={running}>
+            {editing ? C.done : C.edit}
+          </button>
+        </div>
+      )}
+      {levelsBad && (
+        <p id="levels-error" className="field-error levels-error" role="alert">
+          {levelsBad.message}
+        </p>
+      )}
+      {p.levels?.notice && (
+        <p className="levels-note" role="status">
+          {p.levels.notice}
+        </p>
       )}
 
       {s.status === "loading" && (
@@ -696,9 +776,12 @@ function LadderPanel(
               {data.impact.aboveNoticeLine && <li>{B.impactLine}</li>}
             </ul>
           )}
-          <p className="data-line">
-            {dataLine(data.data, data.kind)} <DataBy />
-          </p>
+          {/* A young curve has no trades to count: its levels line above says so (the count stays under "How it's measured"). */}
+          {!lv && (
+            <p className="data-line">
+              {dataLine(data.data, data.kind)} <DataBy />
+            </p>
+          )}
           <details className="fold slim">
             <summary>{C.measuredHeading}</summary>
             <div className="fold-body measured">
@@ -761,7 +844,7 @@ function DemoLadder({ live, run }: { live: Live; run: number }) {
   const states = live.phase !== "idle" ? stepStates(live) : null;
   return (
     <div className="ladder">
-      <LadderSteps mode="ready" rungsBps={DEMO_BUY.rungsBps} capBps={DEMO_BUY.capBps} states={states} drawKey={`demo-${run}`} />
+      <LadderSteps mode="ready" rungsBps={DEMO_BUY.rungsBps} capBps={DEMO_BUY.capBps} states={states} running={isRunning(live)} held={isHeld(live)} drawKey={`demo-${run}`} />
       <p className="at-least">{C.atLeast(tokensText(DEMO_AT_LEAST, DEMO_BUY.decimals))}</p>
       <div className="cap-row">
         <span>{B.capLabel}</span>
@@ -770,6 +853,16 @@ function DemoLadder({ live, run }: { live: Live; run: number }) {
     </div>
   );
 }
+
+/** A running buy that sends nothing while the price stays past every level or the max slippage. */
+const isHeld = (l: Live) => isRunning(l) && !l.cancelAsked && (l.now === "above-levels" || l.now === "above-cap");
+
+/**
+ * A finished buy whose end asks for a look: the connection dropped while it was out (check the wallet), or the wallet's
+ * own safety check stopped it (or would have). Drawn in the caution tone, not the error red.
+ */
+const needsLook = (l: Live) =>
+  (l.phase === "not-bought" || l.phase === "cancelled") && (paidLine(l) === B.noContactPaid || Boolean(l.walletGuard || l.guardFailed || l.guardWouldFail));
 
 function PlayIcon() {
   return (
@@ -800,8 +893,10 @@ function LiveStatus(p: {
   const running = isRunning(live);
   const opened = levelOpenedLine(live, rungsBps);
   if (p.trial) return <TrialStatus live={live} rungsBps={rungsBps} logs={p.logs} trial={p.trial} opened={opened} />;
+  const cancelling = running && (p.cancelAsked || Boolean(live.cancelAsked));
+  const tone = needsLook(live) ? " is-caution" : cancelling ? " is-cancelling" : isHeld(live) ? " is-held" : "";
   return (
-    <div className={`status status-${live.phase}`}>
+    <div className={`status status-${live.phase}${tone}`}>
       <h3 className="sr-only">{done ? B.receiptHeading : B.statusHeading}</h3>
       <p className="status-line" role="status" aria-live="polite">
         <span className="status-dot" aria-hidden="true" />
@@ -814,7 +909,8 @@ function LiveStatus(p: {
 
       {running && !p.replay && (
         <div className="cancel-row">
-          <button type="button" className="btn small" onClick={p.onCancel} disabled={p.cancelAsked} aria-describedby="cancel-note">
+          <button type="button" className={`btn small${cancelling ? " is-busy" : ""}`} onClick={p.onCancel} disabled={cancelling} aria-busy={cancelling} aria-describedby="cancel-note">
+            {cancelling && <span className="busy-ring" aria-hidden="true" />}
             {B.cancel}
           </button>
           <p id="cancel-note" className="field-help">

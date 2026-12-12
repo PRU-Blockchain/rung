@@ -13,6 +13,7 @@
 import { Connection, Keypair, PublicKey } from "@solana/web3.js";
 
 import {
+  CallStopped,
   type Chain,
   type DirectLogEntry,
   type DirectRunParams,
@@ -326,11 +327,14 @@ const pickTipAccount = (accounts: string[]) => new PublicKey(accounts[Math.floor
 export function buy(params: BuyParams, callbacks: BuyCallbacks = {}): BuyHandle {
   const cancel = { aborted: false };
   const state = (s: BuyState) => callbacks.onState?.(s);
+  /** The buy was handed to the network at least once (`onBuySubmit`). */
+  let submitted = false;
   const run = async (): Promise<DirectRunResult> => {
     state({ state: "building" });
     const base = params.baseUrl.replace(/\/+$/, "");
     const fetchFn = params.fetch ?? runtimeFetch();
-    const config = params.config ?? (await fetchConfig(base, fetchFn));
+    // The backend's own answers before the wallet are bounded and tried again as the chain reads are.
+    const config = params.config ?? (await readWithRetry(() => fetchConfig(base, fetchFn), { clock: params.clock, cancel }));
     const mint = typeof params.mint === "string" ? new PublicKey(params.mint) : params.mint;
     const inputs: BuyInputs = {
       mint,
@@ -355,12 +359,14 @@ export function buy(params: BuyParams, callbacks: BuyCallbacks = {}): BuyHandle 
     // No web3.js 429 back-off of its own (5 tries over about 7.5 s per read): the sender's read retry is the only one
     // (READ_RETRY_BUDGET_MS in directSender.ts), so a read under 429 gives up in about 3.5 s.
     const connection = params.connection ?? new Connection(`${base}/api/rpc`, { commitment: "confirmed", disableRetryOnRateLimit: true });
-    const relayer = await httpRelayer(base, fetchFn);
+    const relayer = await readWithRetry(() => httpRelayer(base, fetchFn), { clock: params.clock, cancel });
     if (relayer.publicKey.toBase58() !== config.relayer) throw new Error("the backend's relayer changed between two answers; reload the page");
     // Each read before the run is tried again as the run's own reads are (second review, 11 Dec 2026): one 429 from
     // the provider must not end a buy that has not started.
     const retried = <T>(read: () => Promise<T>) => readWithRetry(read, { clock: params.clock, cancel });
-    const market = params.market ?? (await retried(() => (params.loadMarket ?? loadMarket)(connection, mint, inputs.amount, inputs.venueFlag)));
+    // The market is several reads in a row (3 to 5 calls; a cold proxy checks its network first): one try may take up to
+    // MARKET_READ_LIMIT_MS, not one read's limit.
+    const market = params.market ?? (await readWithRetry(() => (params.loadMarket ?? loadMarket)(connection, mint, inputs.amount, inputs.venueFlag), { clock: params.clock, cancel, limitMs: MARKET_READ_LIMIT_MS }));
     callbacks.onMarket?.(market);
     const tokenAccountRent = params.tokenAccountRent ?? (await retried(() => (params.readTokenAccountRent ?? tokenAccountRentOf)(connection)));
     // The balance before: the wallet's token floor is the balance AFTER the buy. Unknown when it cannot be read.
@@ -372,7 +378,6 @@ export function buy(params: BuyParams, callbacks: BuyCallbacks = {}): BuyHandle 
     const transport = params.transport ?? (config.network === "mainnet" ? mainnetTransport(base, fetchFn) : devnetTransport(connection));
     let sending = false;
     let signed = false;
-    let submitted = false;
     let released = 0;
     let now: BuyProgress | null = null;
     return buyWithMarket({
@@ -441,6 +446,8 @@ export function buy(params: BuyParams, callbacks: BuyCallbacks = {}): BuyHandle 
     },
     (e: unknown) => {
       if (e instanceof CancelledEarly) state({ state: "cancelled", reason: e.message });
+      // Cancel pressed while a read hung, before the buy was ever submitted: nothing was sent.
+      else if (e instanceof CallStopped && !submitted) state({ state: "cancelled", reason: "cancelled while a read was waiting; nothing was sent" });
       else state({ state: "not-bought", reason: e instanceof Error ? e.message : String(e), error: true });
       throw e;
     },
@@ -452,6 +459,9 @@ export function buy(params: BuyParams, callbacks: BuyCallbacks = {}): BuyHandle 
     },
   };
 }
+
+/** One try of the market read (several RPC calls in a row, each bounded by the proxy at 2 s). */
+const MARKET_READ_LIMIT_MS = 8_000;
 
 class CancelledEarly extends Error {
   constructor() {

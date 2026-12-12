@@ -21,9 +21,8 @@ npm run dev     # http://localhost:3000
 npm run build   # production build (also checks types)
 ```
 
-`RPC_URL` (see `.env.example`) is a server-side variable for the counter's RPC
-endpoint. It has no `NEXT_PUBLIC_` prefix, so it is never sent to the browser.
-Empty: the public endpoint in `lib/status.ts` is used, paced to its rate limit.
+The counter always reads the public endpoint in `lib/status.ts`, paced to its rate limit
+(`lib/counter-rate.ts`). The site's own RPC (`RUNG_RPC_URL`, see `.env.example`) is kept for the buys.
 
 ## Checking the fixed texts
 

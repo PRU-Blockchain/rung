@@ -476,6 +476,92 @@ export interface DirectRunParams {
 export interface PassClock {
   now(): number;
   sleep(ms: number): Promise<void>;
+  /**
+   * A wait that is not a pause of the loop: it times the reads and sends (`READ_ATTEMPT_TIMEOUT_MS`,
+   * `SEND_TIMEOUT_MS`, `COSIGN_TIMEOUT_MS`). The default clock has one (`setTimeout`). An injected clock
+   * without it puts no time limit on any call.
+   */
+  timer?(ms: number): Promise<void>;
+}
+
+/**
+ * The most time (ms) one try of a chain read may take; past it the try counts as failed and the read is
+ * tried again (`READ_RETRIES`, `READ_RETRY_BUDGET_MS`). An RPC that accepts the connection and never
+ * answers must not hold the loop: no retry, no expiry check, no cancel would run behind it. Chosen from
+ * the proxy's measured 160 to 200 ms per call on the live site (about 70 ms locally): more than ten
+ * times that, and short enough that one hung try plus one retry stay within the read budget.
+ */
+export const READ_ATTEMPT_TIMEOUT_MS = 2_500;
+/** The least time a retry gets when the read budget is nearly spent. */
+const READ_ATTEMPT_MIN_MS = 500;
+/**
+ * The most time (ms) a send may take (`submitBuy`, `submitRelayed`). Past it the send counts as "may have
+ * been sent": the buy's submission was already recorded (`onBuySubmit`), the same bytes may go again,
+ * and a raise stays counted once (`highestLevelReleased`).
+ */
+export const SEND_TIMEOUT_MS = 3_000;
+/** The most time (ms) the relayer's co-sign may take. Past it the co-sign counts as failed: the record was not written by it. */
+export const COSIGN_TIMEOUT_MS = 3_000;
+/**
+ * How many more times the record's co-sign is asked after a failure of the road (no answer, HTTP 5xx or 429, a time
+ * limit), never after a rule refusal (`RelayerRefusal`), and only within `recordTimeoutSlots`. Each ask is for the same
+ * bytes: the relayer signs one message, so it pays for at most one record whatever it answered.
+ */
+export const RECORD_COSIGN_RETRIES = 3;
+/** Slots from a failed ask of the record to the next one (a 429's window is not hammered). */
+const RECORD_COSIGN_GAPS_SLOTS = [2, 4, 8] as const;
+/**
+ * A call in flight when Cancel is pressed is left waiting only once it has run this long (ms): above the proxy's
+ * measured 160 to 200 ms, so a call that answers in normal time is not asked again for nothing; one that hangs is left
+ * within one step of the press (or of this mark).
+ */
+const STOP_GRACE_MS = 250;
+/** A time limit is watched in steps of this many ms, so a cancel pressed while a call hangs is seen within one step. */
+const BOUND_STEP_MS = 25;
+
+/** A read or send did not answer within its time limit. */
+export class CallTimeout extends Error {}
+/** A read or send was left waiting because the caller cancelled (or the order's last slots began) while it hung. */
+export class CallStopped extends Error {}
+/**
+ * The relayer refused a transaction under its rules (the backend's HTTP 4xx with a reason, other than 408 and
+ * 429), or returned a different transaction: asking again with the same bytes gets the same answer.
+ */
+export class RelayerRefusal extends Error {}
+
+/**
+ * `call`, with a time limit on `clock.timer` (none when the clock has no timer). Throws `CallTimeout` past
+ * `limitMs` and `CallStopped` once `stop()` is true; the call itself is left to finish on its own.
+ */
+function bounded<T>(call: () => Promise<T>, o: { clock: PassClock; limitMs: number; what: string; stop?: () => boolean }): Promise<T> {
+  const timer = o.clock.timer?.bind(o.clock);
+  let p: Promise<T>;
+  try {
+    p = call();
+  } catch (e) {
+    p = Promise.reject(e);
+  }
+  if (!timer) return p;
+  let settled = false;
+  p.then(
+    () => (settled = true),
+    () => (settled = true),
+  );
+  const startedAt = o.clock.now();
+  const guard = (async (): Promise<T> => {
+    let waited = 0;
+    while (!settled) {
+      const elapsed = Math.max(waited, o.clock.now() - startedAt);
+      // A call that answers in normal time is let finish: only one that has run past STOP_GRACE_MS is left on a stop.
+      if (elapsed >= STOP_GRACE_MS && o.stop?.()) throw new CallStopped(`${o.what}: left waiting (cancel pressed)`);
+      if (elapsed >= o.limitMs) throw new CallTimeout(`${o.what} did not answer within ${o.limitMs} ms`);
+      const step = Math.min(BOUND_STEP_MS, o.limitMs - waited);
+      await timer(step);
+      waited += step;
+    }
+    return p;
+  })();
+  return Promise.race([p, guard]);
 }
 
 /**
@@ -941,6 +1027,9 @@ export const READ_RETRIES = 16;
  */
 export const READ_RETRY_BUDGET_MS = 3_500;
 
+/** One try's time limit: `READ_ATTEMPT_TIMEOUT_MS`, cut to what is left of the read budget (at least `READ_ATTEMPT_MIN_MS`). */
+const attemptLimit = (elapsed: number) => Math.max(READ_ATTEMPT_MIN_MS, Math.min(READ_ATTEMPT_TIMEOUT_MS, READ_RETRY_BUDGET_MS - elapsed));
+
 /**
  * The chain with its reads tried again (`READ_RETRIES`, `READ_RETRY_BUDGET_MS`). The price read too; past the budget a
  * pass goes on without it ("price could not be read").
@@ -964,10 +1053,11 @@ function steadyChain(
       const cancelledAtStart = o.cancelled();
       for (let attempt = 1; ; attempt++) {
         try {
-          return await read(...a);
+          // Each try has its time limit (a hung RPC counts as a failed try); a cancel pressed meanwhile leaves it at once.
+          return await bounded(() => read(...a), { clock, limitMs: attemptLimit(clock.now() - startedAt), what: method, stop: () => o.stop(cancelledAtStart) });
         } catch (e) {
           // Not tried again past READ_RETRIES, past the time budget (whatever one try cost), or once it must stop.
-          if (attempt > READ_RETRIES || clock.now() - startedAt + PASS_LAG_WAIT_MS > READ_RETRY_BUDGET_MS || o.stop(cancelledAtStart)) throw e;
+          if (e instanceof CallStopped || attempt > READ_RETRIES || clock.now() - startedAt + PASS_LAG_WAIT_MS > READ_RETRY_BUDGET_MS || o.stop(cancelledAtStart)) throw e;
           o.onFail(method, e, attempt);
           o.tries.count++;
           await clock.sleep(PASS_LAG_WAIT_MS);
@@ -998,16 +1088,16 @@ function steadyChain(
  * more times and within `READ_RETRY_BUDGET_MS` of `clock`, stopping at the next try once `cancel` is pressed. For the
  * reads before a run (the market, the rent, the token balance). Past them the read's error is thrown.
  */
-export async function readWithRetry<T>(read: () => Promise<T>, o: { clock?: PassClock; cancel?: { readonly aborted: boolean } } = {}): Promise<T> {
-  const clock = o.clock ?? { now: () => Date.now(), sleep };
+export async function readWithRetry<T>(read: () => Promise<T>, o: { clock?: PassClock; cancel?: { readonly aborted: boolean }; limitMs?: number } = {}): Promise<T> {
+  const clock = o.clock ?? defaultClock();
   const startedAt = clock.now();
   const cancelledAtStart = Boolean(o.cancel?.aborted);
   const stop = () => !cancelledAtStart && Boolean(o.cancel?.aborted);
   for (let attempt = 1; ; attempt++) {
     try {
-      return await read();
+      return await bounded(read, { clock, limitMs: o.limitMs ?? attemptLimit(clock.now() - startedAt), what: "a read before the buy", stop });
     } catch (e) {
-      if (attempt > READ_RETRIES || clock.now() - startedAt + PASS_LAG_WAIT_MS > READ_RETRY_BUDGET_MS || stop()) throw e;
+      if (e instanceof CallStopped || attempt > READ_RETRIES || clock.now() - startedAt + PASS_LAG_WAIT_MS > READ_RETRY_BUDGET_MS || stop()) throw e;
       await clock.sleep(PASS_LAG_WAIT_MS);
       if (stop()) throw e;
     }
@@ -1024,7 +1114,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     log.push(full);
     p.onLog?.(full);
   };
-  const clock: PassClock = p.clock ?? { now: () => Date.now(), sleep };
+  const clock: PassClock = p.clock ?? defaultClock();
   /** The newest slot known, for the log line of a failed read. */
   let logSlot = 0n;
   /** When (`clock` ms) `logSlot` was last set: a retry estimates the slot now from the two. */
@@ -1037,6 +1127,11 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
   const slotEstimate = () => logSlot + BigInt(Math.floor(Math.max(0, clock.now() - logSlotAt) / PASS_SLOT_MS));
   /** The order's last slots, where the loop makes its last tries without a pause. */
   const inLastSlots = () => retryUntil !== undefined && slotEstimate() >= retryUntil - PASS_PAUSE_STOP_SLOTS;
+  /**
+   * A Cancel pressed while a read hangs leaves that read (the next pass starts with the cancel). Off once the run only
+   * reports (a landing's details, the last looks after expiry): those reads go on, a cancel changes nothing there.
+   */
+  let cancelStops = true;
   /** Failed reads tried again so far (a status read that needed more than one try is followed by a fresh price read). */
   const readTries = { count: 0 };
   const chain = steadyChain(p.chain, clock, {
@@ -1046,7 +1141,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     tries: readTries,
     // A Cancel pressed while the read is being retried: stop at the next try. The pause's status read also stops
     // once the order's last slots begin (the pause then ends, and the loop makes its last tries).
-    stop: (cancelledAtStart) => (!cancelledAtStart && Boolean(p.cancel?.aborted)) || (probing && inLastSlots()),
+    stop: (cancelledAtStart) => (cancelStops && !cancelledAtStart && Boolean(p.cancel?.aborted)) || (probing && inLastSlots()),
   });
 
   // (a) the one-time key, to the caller before anything else.
@@ -1236,9 +1331,21 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
     tx.partialSign(refKey);
     const msg = Uint8Array.from(tx.serializeMessage());
     return track(async () => {
-      const out = await relayer.cosign(tx);
-      if (!signedAsBuilt(out, msg)) throw new Error("the relayer returned a different or unsigned transaction");
+      const out = await bounded(() => relayer.cosign(tx), { clock, limitMs: COSIGN_TIMEOUT_MS, what: "the relayer's co-sign" });
+      if (!signedAsBuilt(out, msg)) throw new RelayerRefusal("the relayer returned a different or unsigned transaction");
       return out;
+    });
+  };
+  /**
+   * A send with its time limit (`SEND_TIMEOUT_MS`). Past it, or once a cancel is pressed while it hangs, it
+   * counts as refused with "may have been sent": the caller treats it as possibly out, as any refusal.
+   */
+  const send = (what: string, call: () => Promise<SubmitResult>): Promise<SubmitResult> => {
+    if (!clock.timer) return call();
+    const cancelledAtStart = Boolean(p.cancel?.aborted);
+    return bounded(call, { clock, limitMs: SEND_TIMEOUT_MS, what, stop: () => !cancelledAtStart && Boolean(p.cancel?.aborted) }).catch((e: unknown): SubmitResult => {
+      if (e instanceof CallTimeout || e instanceof CallStopped) return { accepted: false, detail: `${describeErr(e)}; it may have been sent` };
+      throw e;
     });
   };
 
@@ -1265,6 +1372,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
 
   // Ends a run on a landing.
   const landed = async (status: LandedStatus, slot: bigint): Promise<DirectRunResult> => {
+    cancelStops = false;
     flushRefusal(true);
     if (status.err) {
       const failure = classifyFailure(status.err, (await chain.getTransactionLogs(buySignature)) ?? []);
@@ -1338,6 +1446,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
    * for `settleSlots` slots, then makes one last status check; only that decides "not bought".
    */
   const settle = async (slot: bigint, why: string): Promise<DirectRunResult> => {
+    cancelStops = false;
     flushRefusal(false);
     note({ slot, action: "expired", reason: why });
     const settleSlots = p.settleSlots ?? DEFAULT_SETTLE_SLOTS;
@@ -1394,7 +1503,8 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
         pending = { kind, t: relayed(tx), sent: false };
       }
       if (pending.t.done && pending.t.value) {
-        const r = await transport.submitRelayed(pending.t.value);
+        const tx = pending.t.value;
+        const r = await send("the cancel's send", () => transport.submitRelayed(tx));
         if (!pending.sent) {
           note({
             slot,
@@ -1413,18 +1523,22 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
   let slot = returnedSlot;
   const recordTimeout = p.recordTimeoutSlots ?? DEFAULT_RECORD_TIMEOUT_SLOTS;
   const recordDeadline = slot + BigInt(recordTimeout);
-  const recordCosign = relayed(
-    buildRecordTransaction({
-      refKey: refKey.publicKey,
-      payer: relayer.publicKey,
-      mint: p.mint,
-      venue: p.venue,
-      initialLevel: 0,
-      pool: p.pool,
-      recentBlockhash: blockhash,
-      tip: p.relayedTip,
-    }),
-  );
+  // Built once: a co-sign asked again is for these same bytes, so at most one record can land (one signature, and the
+  // program's record account for the ref_key exists once).
+  const recordTx = buildRecordTransaction({
+    refKey: refKey.publicKey,
+    payer: relayer.publicKey,
+    mint: p.mint,
+    venue: p.venue,
+    initialLevel: 0,
+    pool: p.pool,
+    recentBlockhash: blockhash,
+    tip: p.relayedTip,
+  });
+  let recordCosign = relayed(recordTx);
+  /** Co-signs of the record asked so far, and the slot from which the next may be asked after a failure. */
+  let recordAsks = 1;
+  let recordAskAt: bigint | undefined;
   /** The slot of the last send of the co-signed record (undefined: never sent). */
   let recordLastSent: bigint | undefined;
   const resendEvery = BigInt(Math.max(0, Math.floor(p.relayedResendSlots ?? DEFAULT_RELAYED_RESEND_SLOTS)));
@@ -1463,7 +1577,7 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
       return;
     }
     p.onBuySubmit?.();
-    const r = await transport.submitBuy([buy]);
+    const r = await send("the buy's send", () => transport.submitBuy([buy]));
     if (!r.accepted) noteGuardRefusal(r.detail);
     if (r.accepted) {
       note({ ...e, action: "submit-buy" });
@@ -1564,225 +1678,250 @@ export async function runDirectBuy(p: DirectRunParams): Promise<DirectRunResult>
   // landing ends the run, and a buy the chain already shows at any commitment stops every
   // decision (the price would carry its own effect) and every submission.
   for (;;) {
-    passStart = clock.now();
-    submittedAt = undefined;
-    logSlot = slot;
-    logSlotAt = clock.now();
-    if (p.cancel?.aborted) {
-      const st = await signatureState();
-      if (st.landed) return landed(st.landed, slot);
-      flushRefusal(false);
-      return cancelPhase(slot, true);
-    }
-    if (slot > validUntilSlot) {
-      // A landing ends the run as a fill, not as an expiry.
-      const st = await signatureState();
-      if (st.landed) return landed(st.landed, slot);
-      return settle(slot, expiry(slot, null)!);
-    }
-    const known: ReferenceRecord | null = lastRecord;
-    const frozen = known !== null && known.level !== LEVEL_CANCELLED && known.level >= released;
-    const recordRead: Promise<ReferenceRecord | null> = later(frozen ? Promise.resolve(known) : chain.readReference(refKey.publicKey));
-    const heightRead = later(heightFor(slot));
-    const priceRead = chain.readReserves(p.mint, p.venue).then(
-      (reserves) => ({ reserves, error: undefined as unknown }),
-      (error: unknown) => ({ reserves: undefined, error }),
-    );
-    const record: ReferenceRecord | null = await recordRead;
-    let height = await heightRead;
-    const price = await priceRead;
-    slotFromPrice = price.reserves?.slot !== undefined;
-    if (slotFromPrice) {
-      priceSlotMode = true;
-      const at = price.reserves!.slot!;
-      if (at <= passed) {
-        // This slot already had its pass: wait for the next one and read again. Twice in a row
-        // means the node answering the price read is behind the one the slot read reaches: read
-        // the buy's status (a landing is not missed while it catches up) and space the reads.
-        if (++staleSlotReads > 1) {
-          const st = await signatureState();
-          if (st.landed) return landed(st.landed, slot);
-          await clock.sleep(PASS_LAG_WAIT_MS);
+    try {
+      passStart = clock.now();
+      submittedAt = undefined;
+      logSlot = slot;
+      logSlotAt = clock.now();
+      if (p.cancel?.aborted) {
+        const st = await signatureState();
+        if (st.landed) return landed(st.landed, slot);
+        flushRefusal(false);
+        return cancelPhase(slot, true);
+      }
+      if (slot > validUntilSlot) {
+        // A landing ends the run as a fill, not as an expiry.
+        const st = await signatureState();
+        if (st.landed) return landed(st.landed, slot);
+        return settle(slot, expiry(slot, null)!);
+      }
+      const known: ReferenceRecord | null = lastRecord;
+      const frozen = known !== null && known.level !== LEVEL_CANCELLED && known.level >= released;
+      const recordRead: Promise<ReferenceRecord | null> = later(frozen ? Promise.resolve(known) : chain.readReference(refKey.publicKey));
+      const heightRead = later(heightFor(slot));
+      const priceRead = chain.readReserves(p.mint, p.venue).then(
+        (reserves) => ({ reserves, error: undefined as unknown }),
+        (error: unknown) => ({ reserves: undefined, error }),
+      );
+      const record: ReferenceRecord | null = await recordRead;
+      let height = await heightRead;
+      const price = await priceRead;
+      slotFromPrice = price.reserves?.slot !== undefined;
+      if (slotFromPrice) {
+        priceSlotMode = true;
+        const at = price.reserves!.slot!;
+        if (at <= passed) {
+          // This slot already had its pass: wait for the next one and read again. Twice in a row
+          // means the node answering the price read is behind the one the slot read reaches: read
+          // the buy's status (a landing is not missed while it catches up) and space the reads.
+          if (++staleSlotReads > 1) {
+            const st = await signatureState();
+            if (st.landed) return landed(st.landed, slot);
+            await clock.sleep(PASS_LAG_WAIT_MS);
+          }
+          slot = await chain.waitForSlotAfter(passed);
+          continue;
         }
-        slot = await chain.waitForSlotAfter(passed);
+        staleSlotReads = 0;
+        slot = at;
+        slotReadAt = clock.now();
+        logSlot = slot;
+        logSlotAt = slotReadAt;
+        // The bound above was for the slot before the reads; check it for this one.
+        if (height === null) height = await heightFor(slot);
+      } else if (priceSlotMode && !price.reserves) {
+        // The price read failed, and with it the slot this pass would take from it: read the slot,
+        // so the expiry, the record's deadline and the resend spacing use a fresh one.
+        slot = await chain.getSlot();
+        slotReadAt = clock.now();
+        logSlot = slot;
+        logSlotAt = slotReadAt;
+        if (height === null) height = await heightFor(slot);
+      }
+
+      // The status, read after the price: a landing ends the run, and a refusal held from the
+      // last slot is dropped if it was only a duplicate of the landed buy.
+      const triesBefore = readTries.count;
+      const st = await signatureState();
+      if (st.landed) return landed(st.landed, slot);
+      // The status needed more than one try: time passed since the price read, so the price is read again (next pass).
+      if (readTries.count > triesBefore) {
+        await nextSlot();
         continue;
       }
-      staleSlotReads = 0;
-      slot = at;
-      slotReadAt = clock.now();
-      logSlot = slot;
-      logSlotAt = slotReadAt;
-      // The bound above was for the slot before the reads; check it for this one.
-      if (height === null) height = await heightFor(slot);
-    } else if (priceSlotMode && !price.reserves) {
-      // The price read failed, and with it the slot this pass would take from it: read the slot,
-      // so the expiry, the record's deadline and the resend spacing use a fresh one.
-      slot = await chain.getSlot();
-      slotReadAt = clock.now();
-      logSlot = slot;
-      logSlotAt = slotReadAt;
-      if (height === null) height = await heightFor(slot);
-    }
+      flushRefusal(false);
+      const why = expiry(slot, height);
+      if (why) return settle(slot, why);
 
-    // The status, read after the price: a landing ends the run, and a refusal held from the
-    // last slot is dropped if it was only a duplicate of the landed buy.
-    const triesBefore = readTries.count;
-    const st = await signatureState();
-    if (st.landed) return landed(st.landed, slot);
-    // The status needed more than one try: time passed since the price read, so the price is read again (next pass).
-    if (readTries.count > triesBefore) {
-      await nextSlot();
-      continue;
-    }
-    flushRefusal(false);
-    const why = expiry(slot, height);
-    if (why) return settle(slot, why);
-
-    // A buy the chain already shows (any commitment) has run: the reserves now carry its own
-    // effect, so the price read above would be the price AFTER our buy and could look like it
-    // needs a wider level. Nothing is decided, handed or sent until its status confirms; if the
-    // status disappears again (a dropped block), the loop goes on as before.
-    if (st.seen) {
-      if (!seenNoted) note({ slot, action: "wait", reason: "the buy already has a status on chain (not yet confirmed): nothing is decided or sent until it confirms" });
-      seenNoted = true;
-      await nextSlot();
-      continue;
-    }
-    seenNoted = false;
-    lastRecord = record;
-
-    // The record's progress; it never holds the buy back. Re-sent (same bytes) until seen.
-    /** Something was awaited since the status read: a buy submission reads the status again. */
-    let awaitedSinceStatus = false;
-    if (recordState === "waiting" && recordCosign.done && recordCosign.error) {
-      recordState = "failed";
-      note({ slot, action: "relayer-error", reason: `record: ${describeErr(recordCosign.error)}` });
-      note({ slot, action: "no-record", reason: "the relayer failed: rung 0 against the seen price, no level raises" });
-    } else if (recordCosign.done && recordCosign.value && !recordSeen && (recordLastSent !== undefined || recordState === "waiting") && resendDue(recordLastSent, slot)) {
-      const r = await transport.submitRelayed(recordCosign.value, { private: true });
-      awaitedSinceStatus = true;
-      if (recordLastSent === undefined) {
-        note({ slot, action: "record-sent", level: 0, reason: r.accepted ? "record_reference at level 0" : `record refused: ${r.detail ?? "no detail"}` });
-        result.record.sentSlot = slot;
+      // A buy the chain already shows (any commitment) has run: the reserves now carry its own
+      // effect, so the price read above would be the price AFTER our buy and could look like it
+      // needs a wider level. Nothing is decided, handed or sent until its status confirms; if the
+      // status disappears again (a dropped block), the loop goes on as before.
+      if (st.seen) {
+        if (!seenNoted) note({ slot, action: "wait", reason: "the buy already has a status on chain (not yet confirmed): nothing is decided or sent until it confirms" });
+        seenNoted = true;
+        await nextSlot();
+        continue;
       }
-      recordLastSent = slot;
-    }
-    if (record && record.level !== LEVEL_CANCELLED && !recordSeen) {
-      recordSeen = true;
-      result.record.confirmedSlot = slot;
-      result.record.writtenSlot = record.slot;
-      if (recordState === "waiting") {
-        recordState = "confirmed";
-        result.mode = "record";
-        note({ slot, action: "record-confirmed", level: record.level, reason: `record written in slot ${record.slot}; level raises possible from now on` });
-      } else {
-        result.mode = "record";
-        note({
-          slot,
-          action: "record-confirmed",
-          level: record.level,
-          reason: `record written in slot ${record.slot}, after the sender stopped expecting it (${recordState === "failed" ? "the relayer failed" : `no record within ${recordTimeout} slots`}): used as the program uses it, no level raises`,
-        });
-      }
-    }
-    if (recordState === "waiting" && slot >= recordDeadline) {
-      recordState = "given-up";
-      note({ slot, action: "no-record", reason: `no record within ${recordTimeout} slots: rung 0 against the seen price unless it still shows up, no level raises` });
-    }
-    const reference = programReference(record, { mint: p.mint, venue: p.venue, signSlot }, slot);
-    if (reference.kind === "cancelled") return cancelPhase(slot);
-    let tokensNow: bigint;
-    try {
-      if (!price.reserves) throw price.error;
-      tokensNow = estimate(price.reserves);
-      lastTokensNow = tokensNow;
-    } catch (e) {
-      note({ slot, action: "wait", reference: reference.kind, reason: `price could not be read: ${describeErr(e)}` });
-      await nextSlot();
-      continue;
-    }
-    // The status above was read AFTER the price: a buy that landed before the reserve read was
-    // seen there, so no level is raised from a price the buy moved itself.
-    const d = decideLevel({ args, reference, tokensNow, mayRaise: recordState === "confirmed" && reference.kind === "record" });
-    const base = { slot, reference: reference.kind, tokensNow, limit: d.limit };
+      seenNoted = false;
+      lastRecord = record;
 
-    if (d.action === "buy") {
-      await submitBuyAlone({ ...base, level: d.level, reason: `inside level ${d.level}` }, !awaitedSinceStatus);
-    } else if (d.action === "raise" && !transport.atomicPair) {
-      // No atomic pair (Jito): set_level goes ALONE on the relayed road; the buy goes alone,
-      // every slot, and fills at the raised level only once the chain shows it (the decision
-      // above reads the chain's record). While a raise is in flight:
-      //  - a level already handed is never handed again (re-sent as the same bytes, spaced);
-      //  - a set_level at or above the level the price needs is enough (the program takes any
-      //    higher level): if 2 is in flight and the price needs 1, nothing new is handed;
-      //  - a higher level is handed only when the price needs it; a price that needs 2 at once
-      //    gets one set_level(2), never 1 first.
-      let target = -1;
-      for (const level of levelTxs.keys()) if (level >= d.level && level > target) target = level;
-      const entry = target >= 0 ? levelTxs.get(target)! : handLevel(d.level);
-      if (target < 0) target = d.level;
-      let state = "relayer co-signing";
-      if (entry.t.done && entry.t.value) {
-        state = "in flight";
-        if (resendDue(entry.sentSlot, slot)) {
-          const r = await transport.submitRelayed(entry.t.value, { private: true });
-          awaitedSinceStatus = true;
-          if (entry.sentSlot === undefined) {
-            note({
-              ...base,
-              action: "level-sent",
-              level: target,
-              reason: `set_level(${target}) alone on the relayed road: the price needs level ${d.level} (open: ${d.from})${r.accepted ? "" : `; refused: ${r.detail ?? "no detail"}`}`,
-            });
-          }
-          entry.sentSlot = slot;
+      // The record's progress; it never holds the buy back. Re-sent (same bytes) until seen.
+      /** Something was awaited since the status read: a buy submission reads the status again. */
+      let awaitedSinceStatus = false;
+      if (recordState === "waiting" && recordCosign.done && recordCosign.error && record === null) {
+        // The co-sign failed and the chain (read this pass) shows no record. A rule refusal is final. A failure of the
+        // road (no answer, 5xx, 429, a time limit) is asked again for the same bytes, spaced, a bounded number of times,
+        // within the record's deadline. (A record the chain does show is taken below, never asked for again.)
+        const error = recordCosign.error;
+        const again = !(error instanceof RelayerRefusal) && recordAsks <= RECORD_COSIGN_RETRIES && slot < recordDeadline;
+        if (again && recordAskAt === undefined) {
+          recordAskAt = slot + BigInt(RECORD_COSIGN_GAPS_SLOTS[recordAsks - 1]);
+          note({ slot, action: "relayer-error", reason: `record: ${describeErr(error)}; asked again from slot ${recordAskAt} (${recordAsks} of ${RECORD_COSIGN_RETRIES})` });
         }
-      } else if (entry.t.done) {
-        note({ ...base, action: "relayer-error", level: target, reason: `set_level(${target}): ${describeErr(entry.t.error)}` });
-        levelTxs.delete(target);
-        state = "refused by the relayer";
+        if (again && slot >= recordAskAt!) {
+          recordCosign = relayed(recordTx);
+          recordAsks++;
+          recordAskAt = undefined;
+        } else if (!again) {
+          recordState = "failed";
+          const refused = error instanceof RelayerRefusal;
+          note({ slot, action: "relayer-error", reason: `record: ${describeErr(error)}${refused ? " (refused by the relayer's rules: not asked again)" : ""}` });
+          note({ slot, action: "no-record", reason: `the relayer ${refused ? "refused the record" : "failed"}: rung 0 against the seen price, no level raises` });
+        }
+      } else if (recordCosign.done && recordCosign.value && !recordSeen && (recordLastSent !== undefined || recordState === "waiting") && resendDue(recordLastSent, slot)) {
+        const tx = recordCosign.value;
+        const r = await send("the record's send", () => transport.submitRelayed(tx, { private: true }));
+        awaitedSinceStatus = true;
+        if (recordLastSent === undefined) {
+          note({ slot, action: "record-sent", level: 0, reason: r.accepted ? "record_reference at level 0" : `record refused: ${r.detail ?? "no detail"}` });
+          result.record.sentSlot = slot;
+        }
+        recordLastSent = slot;
       }
-      await submitBuyAlone({
-        ...base,
-        level: d.level,
-        reason: `the price needs level ${d.level} (open: ${d.from}); set_level(${target}) ${state}: the buy fills at it only once the chain shows it`,
-      }, !awaitedSinceStatus);
-    } else if (d.action === "raise") {
-      let entry = levelTxs.get(d.level);
-      if (!entry) entry = handLevel(d.level);
-      const t = entry.t;
-      if (t.done && t.value) {
-        p.onBuySubmit?.();
-        const r = await transport.submitBuy([t.value, buy]);
-        if (!r.accepted) noteGuardRefusal(r.detail);
-        note({
+      if (record && record.level !== LEVEL_CANCELLED && !recordSeen) {
+        recordSeen = true;
+        result.record.confirmedSlot = slot;
+        result.record.writtenSlot = record.slot;
+        if (recordState === "waiting") {
+          recordState = "confirmed";
+          result.mode = "record";
+          note({ slot, action: "record-confirmed", level: record.level, reason: `record written in slot ${record.slot}; level raises possible from now on` });
+        } else {
+          result.mode = "record";
+          note({
+            slot,
+            action: "record-confirmed",
+            level: record.level,
+            reason: `record written in slot ${record.slot}, after the sender stopped expecting it (${recordState === "failed" ? "the relayer failed" : `no record within ${recordTimeout} slots`}): used as the program uses it, no level raises`,
+          });
+        }
+      }
+      if (recordState === "waiting" && slot >= recordDeadline) {
+        recordState = "given-up";
+        note({ slot, action: "no-record", reason: `no record within ${recordTimeout} slots: rung 0 against the seen price unless it still shows up, no level raises` });
+      }
+      const reference = programReference(record, { mint: p.mint, venue: p.venue, signSlot }, slot);
+      if (reference.kind === "cancelled") return cancelPhase(slot);
+      let tokensNow: bigint;
+      try {
+        if (!price.reserves) throw price.error;
+        tokensNow = estimate(price.reserves);
+        lastTokensNow = tokensNow;
+      } catch (e) {
+        note({ slot, action: "wait", reference: reference.kind, reason: `price could not be read: ${describeErr(e)}` });
+        await nextSlot();
+        continue;
+      }
+      // The status above was read AFTER the price: a buy that landed before the reserve read was
+      // seen there, so no level is raised from a price the buy moved itself.
+      const d = decideLevel({ args, reference, tokensNow, mayRaise: recordState === "confirmed" && reference.kind === "record" });
+      const base = { slot, reference: reference.kind, tokensNow, limit: d.limit };
+
+      if (d.action === "buy") {
+        await submitBuyAlone({ ...base, level: d.level, reason: `inside level ${d.level}` }, !awaitedSinceStatus);
+      } else if (d.action === "raise" && !transport.atomicPair) {
+        // No atomic pair (Jito): set_level goes ALONE on the relayed road; the buy goes alone,
+        // every slot, and fills at the raised level only once the chain shows it (the decision
+        // above reads the chain's record). While a raise is in flight:
+        //  - a level already handed is never handed again (re-sent as the same bytes, spaced);
+        //  - a set_level at or above the level the price needs is enough (the program takes any
+        //    higher level): if 2 is in flight and the price needs 1, nothing new is handed;
+        //  - a higher level is handed only when the price needs it; a price that needs 2 at once
+        //    gets one set_level(2), never 1 first.
+        let target = -1;
+        for (const level of levelTxs.keys()) if (level >= d.level && level > target) target = level;
+        const entry = target >= 0 ? levelTxs.get(target)! : handLevel(d.level);
+        if (target < 0) target = d.level;
+        let state = "relayer co-signing";
+        if (entry.t.done && entry.t.value) {
+          state = "in flight";
+          if (resendDue(entry.sentSlot, slot)) {
+            const tx = entry.t.value;
+            const r = await send("the raise's send", () => transport.submitRelayed(tx, { private: true }));
+            awaitedSinceStatus = true;
+            if (entry.sentSlot === undefined) {
+              note({
+                ...base,
+                action: "level-sent",
+                level: target,
+                reason: `set_level(${target}) alone on the relayed road: the price needs level ${d.level} (open: ${d.from})${r.accepted ? "" : `; refused: ${r.detail ?? "no detail"}`}`,
+              });
+            }
+            entry.sentSlot = slot;
+          }
+        } else if (entry.t.done) {
+          note({ ...base, action: "relayer-error", level: target, reason: `set_level(${target}): ${describeErr(entry.t.error)}` });
+          levelTxs.delete(target);
+          state = "refused by the relayer";
+        }
+        await submitBuyAlone({
           ...base,
-          action: r.accepted ? "submit-bundle" : "transport-refused",
           level: d.level,
-          reason: r.accepted ? `the price needs level ${d.level} (open: ${d.from})` : `bundle refused: ${r.detail ?? "no detail"}`,
-        });
-      } else if (t.done) {
-        note({ ...base, action: "relayer-error", level: d.level, reason: `set_level(${d.level}): ${describeErr(t.error)}` });
-        levelTxs.delete(d.level);
+          reason: `the price needs level ${d.level} (open: ${d.from}); set_level(${target}) ${state}: the buy fills at it only once the chain shows it`,
+        }, !awaitedSinceStatus);
+      } else if (d.action === "raise") {
+        let entry = levelTxs.get(d.level);
+        if (!entry) entry = handLevel(d.level);
+        const t = entry.t;
+        if (t.done && t.value) {
+          p.onBuySubmit?.();
+          const pair = [t.value, buy];
+          const r = await send("the pair's send", () => transport.submitBuy(pair));
+          if (!r.accepted) noteGuardRefusal(r.detail);
+          note({
+            ...base,
+            action: r.accepted ? "submit-bundle" : "transport-refused",
+            level: d.level,
+            reason: r.accepted ? `the price needs level ${d.level} (open: ${d.from})` : `bundle refused: ${r.detail ?? "no detail"}`,
+          });
+        } else if (t.done) {
+          note({ ...base, action: "relayer-error", level: d.level, reason: `set_level(${d.level}): ${describeErr(t.error)}` });
+          levelTxs.delete(d.level);
+        } else {
+          note({ ...base, action: "wait", level: d.level, reason: `waiting for the relayer to co-sign set_level(${d.level})` });
+        }
       } else {
-        note({ ...base, action: "wait", level: d.level, reason: `waiting for the relayer to co-sign set_level(${d.level})` });
+        note({ ...base, action: "wait", reason: d.reason });
       }
-    } else {
-      note({ ...base, action: "wait", reason: d.reason });
+      // Pause before the next pass only when nothing is due: never while a raise is decided or in
+      // flight (released above the level the chain shows), nor before the record's first send, nor
+      // in the last slots of the order. A
+      // buy the chain shows and a cancel never get here (handled above, without a pause).
+      const raiseDue = d.action === "raise" || released > (lastRecord?.level ?? 0);
+      // The record goes out at the first pass after the relayer co-signs it: no pause before that.
+      const recordDue = recordState === "waiting" && recordLastSent === undefined;
+      if (slotFromPrice && !raiseDue && !recordDue && validUntilSlot - slot > PASS_PAUSE_STOP_SLOTS) {
+        const fill = await pause();
+        if (fill) return landed(fill, slot);
+      }
+      submittedAt = undefined;
+      await nextSlot();
+    } catch (e) {
+      // A read or send left waiting because Cancel was pressed while it hung: the next pass starts with the cancel.
+      if (e instanceof CallStopped && p.cancel?.aborted) continue;
+      throw e;
     }
-    // Pause before the next pass only when nothing is due: never while a raise is decided or in
-    // flight (released above the level the chain shows), nor before the record's first send, nor
-    // in the last slots of the order. A
-    // buy the chain shows and a cancel never get here (handled above, without a pause).
-    const raiseDue = d.action === "raise" || released > (lastRecord?.level ?? 0);
-    // The record goes out at the first pass after the relayer co-signs it: no pause before that.
-    const recordDue = recordState === "waiting" && recordLastSent === undefined;
-    if (slotFromPrice && !raiseDue && !recordDue && validUntilSlot - slot > PASS_PAUSE_STOP_SLOTS) {
-      const fill = await pause();
-      if (fill) return landed(fill, slot);
-    }
-    submittedAt = undefined;
-    await nextSlot();
   }
 }
 
@@ -1930,6 +2069,8 @@ export function preflightTransport(deps: {
 // Present in every JavaScript runtime this module targets.
 declare function setTimeout(callback: () => void, ms: number): unknown;
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+/** `Date.now` and `setTimeout`, with the timer that bounds the reads and sends. */
+const defaultClock = (): PassClock => ({ now: () => Date.now(), sleep, timer: sleep });
 
 /** A `Chain` over a web3.js connection. `pool` is needed to read a PumpSwap price. */
 export function connectionChain(connection: Connection, options: { pool?: PoolAccounts; pollMs?: number } = {}): Chain {
@@ -1942,9 +2083,12 @@ export function connectionChain(connection: Connection, options: { pool?: PoolAc
       return { blockhash: b.blockhash, lastValidBlockHeight: BigInt(b.lastValidBlockHeight) };
     },
     waitForSlotAfter: async (after) => {
-      for (;;) {
+      // At most about READ_ATTEMPT_TIMEOUT_MS of polls: a wait the sender has left (its time limit) does not poll on.
+      const polls = Math.max(1, Math.ceil(READ_ATTEMPT_TIMEOUT_MS / Math.max(pollMs, 100)));
+      for (let i = 0; ; i++) {
         const s = BigInt(await connection.getSlot("processed"));
         if (s > after) return s;
+        if (i + 1 >= polls) throw new Error(`the slot did not move past slot ${after} in ${polls} reads`);
         await sleep(pollMs);
       }
     },

@@ -22,7 +22,9 @@ import {
   type Parsed,
   type Receipt,
   buyStoreText,
+  capEdit,
   capFieldText,
+  capParsed,
   capRequest,
   initialAmountText,
   isRunning,
@@ -32,7 +34,6 @@ import {
   withTestRungs,
   nextLive,
   parseAmount,
-  parseCapPercent,
   parseMint,
   parseTip,
   receipt,
@@ -42,6 +43,7 @@ import {
   tipRanges,
 } from "@/lib/app-logic";
 import { readBalance } from "@/lib/balance-read";
+import { type CustomLevels, type LevelTexts, canEditLevels, checkLevels, levelTexts, previewLevels, reconcileLevels, withCustomRungs, youngWhy } from "@/lib/custom-levels";
 import { RunRecorder, saveRun } from "@/lib/run-log";
 import { DEMO_DURATION_MS, DEMO_STEPS, demoFrameAt } from "@/lib/demo-buy";
 import { DEMO_FIELDS, demoEnded, isDemoPath, typedOverDemo } from "@/lib/demo-play";
@@ -77,6 +79,22 @@ import { BuyCard, type LadderState } from "./buy-card";
 import { LadderSteps } from "./ladder-steps";
 
 const B = APP.buy;
+const noop = () => undefined;
+/** The levels prop when only a "typed levels were dropped" line is to show. */
+const EMPTY_LEVELS = {
+  editable: false,
+  open: false,
+  custom: false,
+  texts: ["", "", ""] as LevelTexts,
+  previewBps: null,
+  check: null,
+  why: "",
+  onEdit: noop,
+  onDone: noop,
+  onText: noop,
+  onPreset: noop,
+  onReset: noop,
+};
 // The amount only: a max slippage is never kept (lib/app-logic.ts readBuyStore), so every visit starts on Auto.
 const STORE = "rung-auto:buy:v2";
 
@@ -196,6 +214,12 @@ function BuyForm({ config }: { config: ServiceConfig }) {
 
   const [ladder, setLadder] = useState<LadderState>({ status: "idle" });
   const [refresh, setRefresh] = useState(0);
+  // A young curve's levels typed by the user (lib/custom-levels.ts): one token, while its curve is young, never stored.
+  const [levels, setLevels] = useState<CustomLevels | null>(null);
+  /** The token whose level fields are open (null: closed). */
+  const [levelsOpenFor, setLevelsOpenFor] = useState<string | null>(null);
+  /** Typed levels were dropped for this token, and why. */
+  const [levelsNotice, setLevelsNotice] = useState<{ mint: string; why: "token" | "measured" } | null>(null);
 
   const [live, setLive] = useState<Live>(IDLE);
   const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
@@ -249,7 +273,7 @@ function BuyForm({ config }: { config: ServiceConfig }) {
 
   const mint = parseMint(mintText);
   const amount = parseAmount(amountText, maxAmount);
-  const cap: Parsed<number> = capOwn ? parseCapPercent(capText) : { kind: "empty" };
+  const cap: Parsed<number> = capParsed(capOwn, capText);
   const userCapBps = cap.kind === "ok" ? cap.value : null;
   const jito = parseTip(jitoText, ranges.jito.min, ranges.jito.max);
   const relayer = parseTip(relayerText, ranges.relayer.min, ranges.relayer.max);
@@ -375,10 +399,63 @@ function BuyForm({ config }: { config: ServiceConfig }) {
     }
   };
 
-  const ready = ladder.status === "ok" && ladder.key === key ? ladder.data : null;
+  const answer = ladder.status === "ok" && ladder.key === key ? ladder.data : null;
+
+  // Typed levels: dropped when the token changes or this token's answer is measured now (its curve passed 10 minutes).
+  const mintNow = mint.kind === "ok" ? mint.value : null;
+  const kept = reconcileLevels(levels, { mint: mintNow, kind: answer?.kind });
+  if (kept.custom !== levels) {
+    setLevels(kept.custom);
+    setLevelsOpenFor(null);
+    if (kept.dropped && mintNow) setLevelsNotice({ mint: mintNow, why: kept.dropped });
+  }
+  // The answer on the card (a new one may be loading): the suggestion the fields start from, and the max slippage they are held to.
+  const shown = ladder.status === "ok" ? ladder.data : ladder.status === "loading" ? ladder.previous : undefined;
+  const levelsEditable = Boolean(key && shown && mintNow !== null && shown.mint === mintNow && canEditLevels(shown));
+  const custom = levelsEditable && kept.custom && kept.custom.mint === mintNow ? kept.custom : null;
+  const levelsCheck = custom && shown ? checkLevels(custom.texts, shown.capBps) : null;
+  const customRungs = levelsCheck?.ok ? levelsCheck.rungsBps : null;
+  const levelsBad = Boolean(levelsCheck && !levelsCheck.ok);
+  // What the card shows and the buy signs: the typed levels in place of the fixed ones once they pass every rule.
+  const withLevels = (d: LadderResult) => (customRungs && d.mint === mintNow ? withCustomRungs(d, customRungs) : d);
+  const ready = answer ? withLevels(answer) : null;
+  const cardLadder: LadderState =
+    ladder.status === "ok" ? { ...ladder, data: withLevels(ladder.data) } : ladder.status === "loading" && ladder.previous ? { ...ladder, previous: withLevels(ladder.previous) } : ladder;
+
   const running = isRunning(live);
   const tipsOk = !mainnet || (jito.kind === "ok" && relayer.kind === "ok");
-  const canBuy = Boolean(wallet && ready && tipsOk && !running && (!mainnet || config.buyEnabled));
+  const canBuy = Boolean(wallet && ready && tipsOk && !running && !levelsBad && (!mainnet || config.buyEnabled));
+
+  const levelsFor = (m: string): LevelTexts => (custom ? custom.texts : levelTexts(shown && shown.mint === m ? shown.rungsBps : [0, 0, 0]));
+  const levelsProps =
+    levelsEditable && shown && mintNow
+      ? {
+          editable: true,
+          open: levelsOpenFor === mintNow,
+          custom: custom !== null,
+          texts: levelsFor(mintNow),
+          previewBps: custom ? previewLevels(custom.texts, shown.rungsBps) : null,
+          check: levelsCheck,
+          why: youngWhy(shown.age?.seconds),
+          notice: null as string | null,
+          onEdit: () => {
+            setLevelsOpenFor(mintNow);
+            setLevelsNotice(null);
+          },
+          onDone: () => setLevelsOpenFor(null),
+          onText: (i: number, v: string) => {
+            const next = [...levelsFor(mintNow)] as LevelTexts;
+            next[i] = v;
+            setLevels({ mint: mintNow, texts: next });
+          },
+          onPreset: (t: LevelTexts) => setLevels({ mint: mintNow, texts: [...t] as LevelTexts }),
+          onReset: () => setLevels(null),
+        }
+      : null;
+  // "New token" only where the fixed levels show again; a measured new token needs no word about them.
+  const notice =
+    levelsNotice && levelsNotice.mint === mintNow ? (levelsNotice.why === "measured" ? B.levels.droppedMeasured : levelsEditable ? B.levels.droppedToken : null) : null;
+  const levelsCard = levelsProps ? { ...levelsProps, notice } : notice ? { ...EMPTY_LEVELS, notice } : null;
 
   const startBuy = async () => {
     if (!wallet || !ready) return;
@@ -386,6 +463,7 @@ function BuyForm({ config }: { config: ServiceConfig }) {
     const amountLamports = BigInt(L.amountLamports);
     const tipLamports = mainnet && jito.kind === "ok" ? jito.value : undefined;
     const relayerTipLamports = mainnet && relayer.kind === "ok" ? relayer.value : undefined;
+    setLevelsOpenFor(null);
     setSnapshot({ rungsBps: L.rungsBps, capBps: L.capBps, network: config.network });
     setSignedSeen(null);
     setLive({ phase: "building", open: 0 });
@@ -529,6 +607,7 @@ function BuyForm({ config }: { config: ServiceConfig }) {
     };
     const T = B.tryDemo;
 
+    setLevelsOpenFor(null);
     setSnapshot({ rungsBps: L.rungsBps, capBps: L.capBps, network: config.network });
     setSignedSeen(null);
     setTryEnd(null);
@@ -582,7 +661,23 @@ function BuyForm({ config }: { config: ServiceConfig }) {
     const page = buyPageUrl(origin, pathname, mintText, amountText);
     return { phantom: walletBrowseUrl("phantom", page, origin), solflare: walletBrowseUrl("solflare", page, origin) };
   })();
-  const buyNote = tryOn ? (!ready ? B.needLadder : null) : holding ? null : !wallet ? B.connectFirst : mainnet && !config.buyEnabled ? B.buyDisabled : !ready ? B.needLadder : null;
+  const buyNote = tryOn
+    ? !ready
+      ? B.needLadder
+      : levelsBad
+        ? B.levels.fixFirst
+        : null
+    : holding
+      ? null
+      : !wallet
+        ? B.connectFirst
+        : mainnet && !config.buyEnabled
+          ? B.buyDisabled
+          : !ready
+            ? B.needLadder
+            : levelsBad
+              ? B.levels.fixFirst
+              : null;
   const tryProps = tryOn
     ? {
         tryDemo: {
@@ -590,7 +685,7 @@ function BuyForm({ config }: { config: ServiceConfig }) {
           onExit: exitTry,
           onAnother: tryAnother,
         },
-        canBuy: Boolean(ready && !running && mainnet),
+        canBuy: Boolean(ready && !running && !levelsBad && mainnet),
         onBuy: startTryBuy,
       }
     : null;
@@ -651,7 +746,8 @@ function BuyForm({ config }: { config: ServiceConfig }) {
       detectWallets={installedWallets}
       onDetected={setAvailable}
       hasInputs={sKey !== null}
-      ladder={key ? ladder : { status: "idle" }}
+      ladder={key ? cardLadder : { status: "idle" }}
+      levels={levelsCard}
       onRefresh={() => setRefresh((n) => n + 1)}
       cap={{
         own: capOwn,
@@ -659,8 +755,10 @@ function BuyForm({ config }: { config: ServiceConfig }) {
         parsed: cap,
         suggestedBps,
         onText: (v) => {
-          setCapText(v);
-          setCapOwn(v.trim() !== "");
+          // Also an emptied field stays the user's: the suggestion comes back only with "Reset to suggested".
+          const next = capEdit(v);
+          setCapText(next.text);
+          setCapOwn(next.own);
         },
         onReset: () => {
           setCapOwn(false);

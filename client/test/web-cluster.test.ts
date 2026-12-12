@@ -1,4 +1,4 @@
-// The page's counter reads whatever RPC the server is given (RPC_URL). If that
+// The page's counter reads the network's public endpoint (web/lib/counter-rate.ts). If that
 // endpoint is on another network than the page says, the page would show one
 // network's orders under the other's name. The counter asks the endpoint for
 // its genesis hash first and refuses a mismatch.

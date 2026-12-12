@@ -1,5 +1,5 @@
-// Which network an RPC endpoint is on. The counter reads the endpoint the
-// server is given (`RPC_URL`); before counting it asks for the genesis hash,
+// Which network an RPC endpoint is on. The counter reads the network's public
+// endpoint (lib/counter-rate.ts); before counting it asks for the genesis hash,
 // so one network's orders are never shown under the other's name.
 // Pure, tested from client/test/web-cluster.test.ts.
 

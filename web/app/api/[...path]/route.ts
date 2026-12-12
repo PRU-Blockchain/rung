@@ -47,3 +47,11 @@ async function dispatch(request: Request): Promise<Response> {
 
 export const GET = dispatch;
 export const POST = dispatch;
+
+/**
+ * The most seconds one /api call may run: 60, the highest Vercel allows on its Hobby plan without Fluid compute (whose
+ * default is 10 s; with Fluid compute the limit is higher). Each upstream call is bounded on its own (RPC 2 s, Jito 2.5 s,
+ * CoinGecko 4 s per try, service/src); a route that chains several (the ladder and the replay on a cold instance: the
+ * network check, the market reads, two pages of trades) can pass 10 s in the worst case, never 60.
+ */
+export const maxDuration = 60;

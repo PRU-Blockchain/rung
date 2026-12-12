@@ -10,6 +10,7 @@ export function testEnv(o = {}) {
   return {
     network: o.network ?? "devnet",
     rpcUrl: o.rpcUrl ?? "https://api.devnet.solana.com/",
+    rpcFallbackUrl: o.rpcFallbackUrl,
     relayer: o.signer ?? keypairSigner(o.relayer),
     relayerEphemeral: o.ephemeral ?? false,
     coingeckoApiKey: o.coingeckoApiKey,
@@ -23,6 +24,7 @@ export function testEnv(o = {}) {
     state: o.state ?? memoryState(),
     log: o.log ?? (() => {}),
     waitUntil: o.waitUntil,
+    timer: o.timer,
   };
 }
 

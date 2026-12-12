@@ -18,7 +18,7 @@ import {
   type Venue,
 } from "./rung-events";
 import { rpcIsOnNetwork } from "./cluster";
-import { type Pacer, counterRate, makePacer } from "./counter-rate";
+import { type Pacer, counterRpc, makePacer } from "./counter-rate";
 import { STATUS } from "./status";
 
 /** Newest signatures read per refresh. */
@@ -118,9 +118,9 @@ export async function getCounter(): Promise<CounterResult> {
 
 // --- JSON-RPC -----------------------------------------------------------------
 
+/** Always the public endpoint (lib/counter-rate.ts `counterRpc`): the site's own RPC is kept for the buys. */
 function rpcUrl(): string {
-  // Server-side only; never NEXT_PUBLIC_, so it is not sent to the browser.
-  return process.env.RPC_URL?.trim() || STATUS.publicRpc;
+  return counterRpc(STATUS.publicRpc).url;
 }
 
 function sleep(ms: number, signal: AbortSignal): Promise<void> {
@@ -131,11 +131,11 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-/** Paces the reads (lib/counter-rate.ts): the public endpoint's limit, or a few calls a second on the site's own RPC. */
+/** Paces the reads (lib/counter-rate.ts): the public endpoint's limit. */
 let pacer: Pacer | undefined;
 const limiter = {
   async take(signal: AbortSignal) {
-    pacer ??= makePacer(counterRate(Boolean(process.env.RPC_URL?.trim())));
+    pacer ??= makePacer(counterRpc(STATUS.publicRpc).rate);
     for (;;) {
       const wait = pacer.next(Date.now());
       if (wait === 0) return;

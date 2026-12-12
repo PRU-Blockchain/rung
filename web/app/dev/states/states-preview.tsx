@@ -4,7 +4,8 @@
 // real buy). Nothing here fetches, connects a wallet or sends anything: every action is a no-op.
 
 import { APP } from "@/lib/app-copy";
-import { type LadderResult, type Live, type Parsed, type ReplayAnswer, capFieldText, receipt } from "@/lib/app-logic";
+import { type LadderResult, type Live, type Parsed, type ReplayAnswer, capFieldText, receipt, walletGuardsLine } from "@/lib/app-logic";
+import { type LevelTexts, checkLevels, levelTexts, previewLevels, withCustomRungs, youngWhy } from "@/lib/custom-levels";
 import { atLeastTokens } from "@/lib/min-tokens";
 
 import { BuyCard, type BuyCardProps, type LadderState } from "../../buy/buy-card";
@@ -66,6 +67,41 @@ const MAYHEM: LadderResult = {
 } as LadderResult;
 
 const CUSTOM: LadderResult = { ...LADDER, capBps: 2000 };
+
+// A young curve (under 10 minutes): fixed 15 / 40 / 50% levels, which the user may type over (lib/custom-levels.ts).
+const YOUNG_RUNGS: [number, number, number] = [1500, 4000, 5000];
+const YOUNG: LadderResult = {
+  ...LADDER,
+  venue: "curve",
+  kind: "young-curve",
+  rungsBps: YOUNG_RUNGS,
+  capBps: 5000,
+  suggestedCapBps: 5000,
+  perRung: YOUNG_RUNGS.map((b, i) => ({ ...rung((i + 1) as 1 | 2 | 3, b, 3 + 4 * i), rawMeasured: null, source: "fixed level for a young curve" })) as LadderResult["perRung"],
+  data: { ...LADDER.data, tradesUsed: 0, newestTradeAgeSeconds: 6 },
+  age: { seconds: 240, source: "sample" },
+} as LadderResult;
+
+const youngLevels = (texts: LevelTexts | null, open: boolean, capBps = 5000) => {
+  const check = texts ? checkLevels(texts, capBps) : null;
+  return {
+    editable: true,
+    open,
+    custom: texts !== null,
+    texts: texts ?? levelTexts(YOUNG_RUNGS),
+    previewBps: texts ? previewLevels(texts, YOUNG_RUNGS) : null,
+    check,
+    why: youngWhy(240),
+    notice: null,
+    onEdit: noop,
+    onDone: noop,
+    onText: noop,
+    onPreset: noop,
+    onReset: noop,
+  };
+};
+const TYPED: LevelTexts = ["5", "10", "20"];
+const TYPED_RUNGS: [number, number, number] = [500, 1000, 2000];
 
 const ok = (data: LadderResult): LadderState => ({ status: "ok", key: "sample", data, at: AT });
 const parsedOk = (v: number): Parsed<number> => ({ kind: "ok", value: v });
@@ -145,10 +181,34 @@ const STATES: { name: string; props: Partial<BuyCardProps> }[] = [
     name: "Max slippage being edited (above the suggestion)",
     props: { ladder: ok(CUSTOM), cap: { ...base.cap, own: true, fieldText: "20", parsed: parsedOk(2000) }, preview: { capOpen: true } },
   },
+  { name: "Young curve: fixed levels, Edit", props: { ladder: ok(YOUNG), cap: { ...base.cap, fieldText: "50", suggestedBps: 5000 }, levels: youngLevels(null, false) } },
+  { name: "Young curve: levels being typed", props: { ladder: ok(withCustomRungs(YOUNG, TYPED_RUNGS)), cap: { ...base.cap, fieldText: "50", suggestedBps: 5000 }, levels: youngLevels(TYPED, true) } },
+  {
+    name: "Young curve: a level below the one before (Buy off)",
+    props: { ladder: ok(YOUNG), cap: { ...base.cap, fieldText: "50", suggestedBps: 5000 }, levels: youngLevels(["10", "5", "20"], true), canBuy: false, buyNote: APP.buy.levels.fixFirst },
+  },
+  {
+    name: "Young curve: max slippage lowered under a typed level (Buy off)",
+    props: {
+      ladder: ok({ ...YOUNG, capBps: 1500, rungsBps: [1500, 1500, 1500] }),
+      cap: { ...base.cap, own: true, fieldText: "15", parsed: parsedOk(1500), suggestedBps: 5000 },
+      levels: youngLevels(TYPED, false, 1500),
+      canBuy: false,
+      buyNote: APP.buy.levels.fixFirst,
+    },
+  },
+  { name: "Young curve: typed levels, ready to buy", props: { ladder: ok(withCustomRungs(YOUNG, TYPED_RUNGS)), cap: { ...base.cap, fieldText: "50", suggestedBps: 5000 }, levels: youngLevels(TYPED, false) } },
+  {
+    name: "Young curve: trying level 2 of the typed levels",
+    props: { ladder: ok(withCustomRungs(YOUNG, TYPED_RUNGS)), cap: { ...base.cap, fieldText: "50", suggestedBps: 5000 }, levels: youngLevels(TYPED, false), live: { phase: "sending", open: 2 }, liveRungs: TYPED_RUNGS, signedAtLeast: atLeastTokens(SEEN, 5000), canBuy: false },
+  },
+  { name: "Typed levels dropped: the curve passed 10 minutes", props: { levels: { ...youngLevels(null, false), editable: false, notice: APP.buy.levels.droppedMeasured } } },
   { name: "Waiting for the wallet", props: running({ phase: "wallet", open: 0 }) },
   { name: "Trying level 1", props: running({ phase: "sending", open: 1 }) },
   { name: "Trying level 2", props: { ...running({ phase: "sending", open: 2 }), logs: ["14:03:25 level 1: price above the limit, waiting", "14:03:26 set_level(1) sent"] } },
-  { name: "Trying level 3", props: { ...running({ phase: "sending", open: 3 }), cancelAsked: true } },
+  { name: "Trying level 3", props: running({ phase: "sending", open: 3 }) },
+  { name: "Trying level 1, the wallet added its own checks", props: { ...running({ phase: "sending", open: 1 }), walletLine: walletGuardsLine({ count: 2, minTokens: 2_380_000_000_000n }) } },
+  { name: "Cancelling (Cancel pressed, not yet on chain)", props: { ...running({ phase: "sending", open: 2, cancelAsked: true }), cancelAsked: true } },
   // QA, 11 Dec 2026: the states client/test/web-scenarios.test.ts found (lib/app-logic.ts).
   { name: "Price past level 3, waiting (the owner's case)", props: running({ phase: "sending", open: 3, now: "above-levels" }) },
   { name: "Price past level 1, no higher level for this buy", props: running({ phase: "sending", open: 1, now: "above-open", noRaise: true }) },
@@ -158,6 +218,11 @@ const STATES: { name: string; props: Partial<BuyCardProps> }[] = [
   { name: "Not bought: past level 3 until expiry", props: { ...running({ phase: "not-bought", open: 3, endWhy: "above-levels", reason: "slot 1151 is past valid_until_slot 1150" }), canBuy: true } },
   { name: "Connection dropped while the buy was out", props: { ...running({ phase: "not-bought", open: 1, error: true, lostTrack: true, reason: "HTTP 502 Bad Gateway" }), canBuy: true } },
   { name: "Wallet added its Lighthouse guard", props: { ...running({ phase: "not-bought", open: 0, refused: true, walletTxRefused: true, walletGuard: true }), canBuy: true } },
+  { name: "The wallet's own check cancelled the buy on chain", props: { ...running({ phase: "not-bought", open: 1, landedFailed: true, guardFailed: true, endWhy: "expired" }), canBuy: true } },
+  {
+    name: "The wallet's own check would have cancelled the buy",
+    props: { ...running({ phase: "not-bought", open: 1, guardWouldFail: { source: "price", requiredTokens: 2_380_000_000_000n }, endWhy: "expired" }), canBuy: true },
+  },
   { name: "Filled on level 2, receipt", props: { ...running({ phase: "filled", open: 2, filledLevel: 2 }), receipt: RECEIPT, canBuy: true } },
   { name: "Not bought", props: { ...running({ phase: "not-bought", open: 3, reason: "the price stayed above level 3 until the buy expired" }), canBuy: true } },
   { name: "Not bought: slow approval", props: { ...running({ phase: "not-bought", open: 0, slowApproval: true, reason: "slot 1152 is past valid_until_slot 1147" }), canBuy: true } },

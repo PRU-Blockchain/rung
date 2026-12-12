@@ -106,9 +106,10 @@ export const buyStoreText = (amountText: string) => JSON.stringify({ amount: amo
 export function parseCapPercent(text: string): Parsed<number> {
   const t = decimalText(text).replace(/%$/, "").trim();
   if (t === "") return { kind: "empty" };
-  const m = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(t);
+  // ",5" and ".5" read as 0.5.
+  const m = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(t) ?? /^()\.(\d{1,2})$/.exec(t);
   if (!m) return { kind: "error", message: APP.buy.capInvalid };
-  const bps = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
+  const bps = Number(m[1] || "0") * 100 + Number((m[2] ?? "").padEnd(2, "0"));
   if (bps < 1 || bps > 10_000) return { kind: "error", message: APP.buy.capInvalid };
   return { kind: "ok", value: bps };
 }
@@ -245,6 +246,19 @@ export function capRequest(own: boolean, userBps: number | null): { cap?: number
 export function suggestionOf(answer: { capBps: number; suggestedCapBps?: number }, sentCap: boolean): number | undefined {
   if (typeof answer.suggestedCapBps === "number") return answer.suggestedCapBps;
   return sentCap ? undefined : answer.capBps;
+}
+
+/**
+ * A keystroke in the max slippage field: the text is the user's from now on, also when it is empty, so the field
+ * never snaps back to the suggestion while a value is retyped. Only "Reset to suggested" follows the suggestion again.
+ */
+export const capEdit = (text: string): { own: true; text: string } => ({ own: true, text });
+
+/** The max slippage in force: the user's text once typed; an emptied field is not a value yet (no request, a short message). */
+export function capParsed(own: boolean, text: string): Parsed<number> {
+  if (!own) return { kind: "empty" };
+  const p = parseCapPercent(text);
+  return p.kind === "empty" ? { kind: "error", message: APP.buy.capEmpty } : p;
 }
 
 /** What the field shows: the user's text, or the suggestion while the user has not changed it. */

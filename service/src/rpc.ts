@@ -89,6 +89,37 @@ export function checkMainnetRpcUrl(text: string | undefined, name = "RPC_URL"): 
   return url;
 }
 
+/**
+ * The most time (ms) one forwarded RPC call may take, answer body included. Below the browser's own limit per read
+ * (READ_ATTEMPT_TIMEOUT_MS, 2.5 s, client/src/directSender.ts), so a hung upstream reaches the page as HTTP 504, which
+ * the page treats as any failed read; far above the 160 to 200 ms the live proxy takes per call. A few of these in a
+ * row stay within a serverless function's limit (10 s on Vercel's Hobby plan without Fluid compute, the lowest).
+ */
+export const RPC_FORWARD_TIMEOUT_MS = 2_000;
+
+/** Waits `ms`; tests pass their own. */
+export type Timer = (ms: number) => Promise<void>;
+export const TIMED_OUT: unique symbol = Symbol("timed out");
+
+/**
+ * `work` with an upper bound: past `ms` (on `timer`, or a `setTimeout` cleared once `work` ends) its signal is
+ * aborted and `TIMED_OUT` is returned. `work`'s own error is thrown.
+ */
+export async function withDeadline<T>(work: (signal: AbortSignal) => Promise<T>, ms: number, timer?: Timer): Promise<T | typeof TIMED_OUT> {
+  const ac = new AbortController();
+  let handle: ReturnType<typeof setTimeout> | undefined;
+  const deadline = timer ? timer(ms) : new Promise<void>((r) => (handle = setTimeout(r, ms)));
+  const timedOut = deadline.then((): typeof TIMED_OUT => {
+    ac.abort();
+    return TIMED_OUT;
+  });
+  try {
+    return await Promise.race([work(ac.signal), timedOut]);
+  } finally {
+    if (handle !== undefined) clearTimeout(handle);
+  }
+}
+
 export interface Forwarded {
   status: number;
   body: string;
@@ -100,17 +131,66 @@ export type FetchFn = (input: string, init?: RequestInit) => Promise<Response>;
  * Forwards a JSON-RPC body to `url`. Errors never carry the URL: the answer loses the URL and
  * every piece of it that can be a key (query values, long path segments).
  */
-export function makeForwarder(url: string | URL, fetchFn: FetchFn = fetch, label = "RPC"): Forwarder {
+export function makeForwarder(url: string | URL, fetchFn: FetchFn = fetch, label = "RPC", o: { timeoutMs?: number; timer?: Timer } = {}): Forwarder {
   const target = String(url);
+  const ms = o.timeoutMs ?? RPC_FORWARD_TIMEOUT_MS;
   return async (bodyText) => {
-    let res: Response;
+    let out: { status: number; text: string } | typeof TIMED_OUT;
     try {
-      res = await fetchFn(target, { method: "POST", headers: { "content-type": "application/json" }, body: bodyText });
+      out = await withDeadline(
+        async (signal) => {
+          const res = await fetchFn(target, { method: "POST", headers: { "content-type": "application/json" }, body: bodyText, signal });
+          return { status: res.status, text: await res.text().catch(() => "") };
+        },
+        ms,
+        o.timer,
+      );
     } catch {
       return { status: 502, body: JSON.stringify({ error: `the ${label} could not be reached` }) };
     }
-    const text = await res.text().catch(() => "");
-    return { status: res.status, body: hideRpc(text.split(target).join("(rpc)"), target) };
+    // An upstream that accepted the request and does not answer: the caller gets a gateway timeout, not a wait.
+    if (out === TIMED_OUT) return { status: 504, body: JSON.stringify({ error: `the ${label} did not answer within ${ms} ms` }) };
+    return { status: out.status, body: hideRpc(out.text.split(target).join("(rpc)"), target) };
+  };
+}
+
+/** How long an upstream that answered HTTP 429 is asked second, not first (ms). */
+export const RPC_COOL_DOWN_MS = 2_000;
+
+/** An answer worth asking the other upstream for: a 429, a 5xx (502: not reached; 504: no answer in time). */
+const busy = (status: number) => status === 429 || status >= 500;
+
+/**
+ * One forwarder over two upstreams of the same network. A call goes to the preferred upstream (the primary, unless it
+ * answered 429 within `RPC_COOL_DOWN_MS` and the fallback did not); when that one answers busy, it is asked once of the
+ * other (sends too: the same signed bytes, so sending twice is harmless). One request is at most two upstream calls. A
+ * JSON-RPC error inside an HTTP 200 is an answer, not a reason to ask the other. Without a usable fallback (none given,
+ * or `fallbackUsable` false: not verified on this network) it is the primary alone, as before.
+ */
+export function makeFailoverForwarder(o: {
+  primary: Forwarder;
+  fallback?: Forwarder;
+  fallbackUsable: () => Promise<boolean>;
+  now: () => number;
+  /** Cool-down marks (`rpc:cool:primary`, `rpc:cool:fallback`): a state shared by the requests of one instance. */
+  state: { get<T>(key: string): Promise<T | undefined>; set(key: string, value: unknown, ttlMs?: number): Promise<void> };
+}): Forwarder {
+  const cooling = async (name: string) => ((await o.state.get<number>(`rpc:cool:${name}`)) ?? 0) > o.now();
+  const cool = (name: string) => o.state.set(`rpc:cool:${name}`, o.now() + RPC_COOL_DOWN_MS, RPC_COOL_DOWN_MS);
+  return async (bodyText) => {
+    const fallback = o.fallback && (await o.fallbackUsable()) ? o.fallback : undefined;
+    if (!fallback) return o.primary(bodyText);
+    const both = [
+      { name: "primary", forward: o.primary },
+      { name: "fallback", forward: fallback },
+    ];
+    if ((await cooling("primary")) && !(await cooling("fallback"))) both.reverse();
+    const first = await both[0].forward(bodyText);
+    if (!busy(first.status)) return first;
+    if (first.status === 429) await cool(both[0].name);
+    const second = await both[1].forward(bodyText);
+    if (second.status === 429) await cool(both[1].name);
+    return busy(second.status) ? (second.status === 429 || first.status !== 429 ? second : first) : second;
   };
 }
 

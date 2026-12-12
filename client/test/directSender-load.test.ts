@@ -27,6 +27,7 @@ import {
   PASS_PAUSE_STOP_SLOTS,
   PASS_PROBE_AFTER_SUBMIT_MS,
   PASS_LAG_WAIT_MS,
+  READ_ATTEMPT_TIMEOUT_MS,
   READ_RETRIES,
   REFERENCE_RECORD_DISCRIMINATOR,
   RUNG_EVENT,
@@ -202,6 +203,10 @@ interface Script {
   probeFails?: boolean;
   /** The user presses cancel while the first probe read is in flight. */
   cancelOnProbe?: boolean;
+  /** The first probe read never answers (the RPC accepted it and hangs). */
+  probeHangs?: boolean;
+  /** The latency of the n-th request instead of `latencyMs` (a slow RPC). */
+  latencyMs?: (n: number) => number;
 }
 
 interface Call {
@@ -234,12 +239,14 @@ class FakeNet {
   latency(): number {
     // 80..150 ms, a fixed sequence by request number.
     this.n++;
-    return latencyMs(this.n);
+    return this.s.latencyMs?.(this.n) ?? latencyMs(this.n);
   }
 
+  private probesHung = 0;
   private rpc<T>(method: string, compute: () => T, probe = false): Promise<T> {
     const lat = this.latency();
     this.calls.push({ t: this.sim.now, method, probe: probe || undefined });
+    if (probe && this.s.probeHangs && this.probesHung++ === 0) return new Promise<T>(() => undefined);
     return new Promise((resolve, reject) =>
       this.sim.at(this.sim.now + lat / 2, () => {
         let v: T;
@@ -491,7 +498,8 @@ async function measure(s: Script, passMs?: number, seeNet?: (net: FakeNet) => vo
       cancel: net.cancel,
       onRefKey: (k) => (net.refKey = k.publicKey),
       onLog: (e) => net.log.push({ t: sim.now, e }),
-      clock: { now: () => sim.now, sleep: (ms) => (net.sleeps.push({ from: sim.now, to: sim.now + ms }), sim.delay(ms)) },
+      // The time limits of reads and sends (READ_ATTEMPT_TIMEOUT_MS, SEND_TIMEOUT_MS) on the same fake clock; not pauses.
+      clock: { now: () => sim.now, sleep: (ms) => (net.sleeps.push({ from: sim.now, to: sim.now + ms }), sim.delay(ms)), timer: (ms) => sim.delay(ms) },
       minPassIntervalMs: passMs,
     }),
   );
@@ -706,4 +714,34 @@ test("a cancel pressed while the pause's status read is in flight goes out right
   noSlower({ slots: Number(slotOf(sent.t) - slotOf(pressed)), ms: sent.t - pressed }, BASELINE.C.cancelSlots, BASELINE.C.cancelMs, "cancel pressed to cancel sent");
   assert.ok(m.net.transportCalls.every((c) => c.kind !== "buy" || c.t < pressed), "no buy submission after the cancel");
   assert.ok(!m.net.sleeps.some((s) => s.from > pressed && s.from < sent.t && s.to - s.from > 0 && s.from - pressed > 200), "the pause did not go on");
+});
+
+// --- 12 Dec 2026: reads that never answer, or answer past their time limit ------------------------------
+
+test("the pause's status read never answers: past its time limit it is read again, and the run goes on to its end at the same pace", async () => {
+  const m = await measure({ price: () => up(0), acceptFromSlot: 1n << 60n, approvalMs: APPROVAL_MS, probeHangs: true });
+  assert.ok(m.net.calls.some((c) => c.probe));
+  assert.equal(m.result.outcome, "not-bought");
+  assert.match(m.result.reason, /valid_until_slot/);
+  assert.ok(m.result.log.some((e) => new RegExp(`getSignatureState did not answer within ${READ_ATTEMPT_TIMEOUT_MS} ms`).test(e.reason)));
+  // The hung request and its retry add one request to a run without a raise: within the paced bound of one with a raise.
+  assert.ok(m.requestsPerSecond <= PACED_MAX_PER_SECOND.B, `${m.requestsPerSecond.toFixed(2)} requests/s`);
+});
+
+test("a cancel pressed while the pause's status read hangs goes out as soon as after an answered one", async () => {
+  const m = await measure({ price: () => up(0), acceptFromSlot: 1n << 60n, approvalMs: APPROVAL_MS, cancelOnProbe: true, probeHangs: true });
+  assert.equal(m.result.outcome, "cancelled");
+  const pressed = m.net.cancelPressedAt!;
+  const sent = m.net.transportCalls.find((c) => c.level === LEVEL_CANCELLED)!;
+  noSlower({ slots: Number(slotOf(sent.t) - slotOf(pressed)), ms: sent.t - pressed }, BASELINE.C.cancelSlots, BASELINE.C.cancelMs, "cancel pressed to cancel sent");
+});
+
+test("a slow RPC (every third request takes 2.7 s, past the read limit): each such try is read again, and the requests per second stay below the measured pace", async () => {
+  const slow = (n: number) => (n % 3 === 0 ? 2_700 : latencyMs(n));
+  const m = await measure({ price: () => up(0), acceptFromSlot: returnSlot + OPEN_SLOTS, approvalMs: APPROVAL_MS, latencyMs: slow });
+  assert.equal(m.result.outcome, "filled", m.result.reason);
+  assert.ok(m.result.log.some((e) => /did not answer within/.test(e.reason)), "some tries reached their limit");
+  console.log(`LOAD-SLOW ${fmt(m)}`);
+  assert.ok(m.requestsPerSecond <= PACED_MAX_PER_SECOND.A, `${m.requestsPerSecond.toFixed(2)} requests/s (at most ${PACED_MAX_PER_SECOND.A})`);
+  assert.ok(m.peakPerSecond <= 6, `peak ${m.peakPerSecond} requests in one second`);
 });
