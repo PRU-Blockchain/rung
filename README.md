@@ -18,7 +18,7 @@ Slippage is the most you accept paying above the price you saw. Too tight, and t
 
 - **About 6 times less for sandwich bots to take than with GMGN's Auto,** with the fill rate level. At least 3 times less in every test window.
 - **Same result on a day the rule had never seen:** we rebuilt about 24,000 buys of 8 Dec from CoinGecko data, and Rung Auto filled 0.28 percentage points more than GMGN's Auto and left bots less than a quarter of what GMGN's Auto leaves.
-- **Live on Solana mainnet:** 23 real buys on 12 tokens, and 3 buys the user cancelled before they filled, signed in Phantom and Solflare, [each with its transaction](#mainnet-buys).
+- **Live on Solana mainnet:** 25 real buys on 12 tokens, and 3 buys the user cancelled before they filled, signed in Phantom and Solflare, [each with its transaction](#mainnet-buys).
 
 <sub>Buys of 20–22 Nov 2026. The last column is an upper limit, the gap each rule's slippage leaves open; it is not money that was taken. Every figure with its result file: [measure/auto/RESULTS.md](measure/auto/RESULTS.md).</sub>
 
@@ -139,7 +139,7 @@ Across the twelve cells we compared, the two replays are at most 0.13 percentage
 
 ## Mainnet buys
 
-23 buys on 12 tokens with the new flow, 0.01 SOL each, and 3 cancels. The ones worth opening first:
+25 buys on 12 tokens with the new flow, 0.01 SOL each, and 3 cancels. The ones worth opening first:
 
 | What it shows | Transaction |
 |---|---|
@@ -151,7 +151,7 @@ Across the twelve cells we compared, the two replays are at most 0.13 percentage
 | **Cancelled before the wallet approved** (11 Dec): no buy left the wallet | [transaction](https://explorer.solana.com/tx/48rygXMCnrD8GEozdtESZ1qs5EJD1T6mUBfwDuq4zCQFTv6EKtAruXrHB5zqSFB49vJ2Yh3nmiy9purRNjCq8dus) |
 
 <details>
-<summary><b>All 23 buys and 3 cancels</b></summary>
+<summary><b>All 25 buys and 3 cancels</b></summary>
 
 | What | Wallet | Result | Transaction |
 |---|---|---|---|
@@ -159,6 +159,7 @@ Across the twelve cells we compared, the two replays are at most 0.13 percentage
 | 10 Dec 2026: levels set by hand to 0.01% / 3% / 6% so that the second level was needed | Phantom | Reference record at slot 479,714,393; the device raised the level; filled at the second level (3%) at slot 479,714,443, 1.17% below the quoted amount | [transaction](https://explorer.solana.com/tx/662MWR9mfoaDks2dxWUL1acUYHyombVweY2FUiAsHVu4z1vAwW8idYF97txC7v67SMyoqZewgooQrZ6ZXQS7rVfU) |
 | 10 Dec 2026: a PumpSwap pool | Solflare | Filled at the first level (1.64%) four slots after its reference record was written, with exactly the quoted tokens. Solflare raised the priority fee and added no instruction | [transaction](https://explorer.solana.com/tx/2PPuHFSxw64SeRCc9nJJakUkJdzFkFTBCrJw6U5fULJ8YtLmHHUk43HPxZLoXiNMWWjF24NwmPKJXd1uWdxtDXpw) |
 | 10 Dec 2026, from the live site: two buys of a PumpSwap pool token | Solflare | Each filled at the first level (0.5%) of a ladder measured from that token's last 600 trades on CoinGecko, four and five slots after the reference record | [transaction](https://explorer.solana.com/tx/4rKx2MeZRuw7qbAxY3FfAD4aK9W6AaZ955BFEAAexWtjeftJHNewm9C5wj2QvBh75NpHwY9tHN5CsCrgwdCkcBCQ), [transaction](https://explorer.solana.com/tx/4AvQr3nWAJD3oyS89Ws43cVjiwBPgMEPS5HS8VATn2q36L4mqyabms2VJPxx3fXq5uYkZgizr4QkQNKhgPyt5het) |
+| 10 Dec 2026: two more buys of the same token | Solflare | Both filled at the first level (0.5%), five and seven slots after the reference record (slots 479,809,740 and 479,809,796) | [transaction](https://explorer.solana.com/tx/5DY11oxoPFBkjvPVGzf88LwM1yGZ6jnBU6jMv6TmYZKaANfLfA6QAz1FbiEddYxVAenyv4XLnXqaVEq9oAnU5DCf), [transaction](https://explorer.solana.com/tx/2BfyasqDDrCmsH3QHxB7iBRvnysSotitVGuwAN6dBP76EEpMTspPgnXriqu5NH6Kva55iBeAyKWuBnZthmeBxVHa) |
 | 11 Dec 2026, from the live site: PumpSwap pool token `CSocnzcRpgSCr1naKcNTieWZUxb6rABe45j844m7pump` | Phantom (browser extension) | Filled at the first level, no level raise: reference record at slot 480,208,990, filled 4 slots later (slot 480,208,994) | [transaction](https://explorer.solana.com/tx/SiPe8UqQ8CHmuYPkE6S8b9phuFKgtoirMuShUVKZrGKYqbawBW4af6881E8Je1NnLTZypexR5FhV4fCjoQQBy6i) |
 | 11 Dec 2026, from the live site: pump.fun bonding-curve token `6tq4xBeMBffpNtxVwG9wjDixDpaxuaPQ3yZFtdpHpump` | Phantom (browser extension) | Filled at the first level, no level raise: record at slot 480,210,618, filled 10 slots later (slot 480,210,628) | [transaction](https://explorer.solana.com/tx/5K39G5131wepJwSXjtfrftmNsaZGpF1FCKz28j37b8Af48KLSuB2MwDp13krqNKCKcWd5SrpUUDY2tTrYUSmESDg) |
 | 11 Dec 2026, from a local build of the site: the same curve token | Phantom (browser extension) | Filled at the first level, no level raise: record at slot 480,214,296, filled 3 slots later (slot 480,214,299) | [transaction](https://explorer.solana.com/tx/wgsSpjaRV6DtPB6dxc8yBnBDsUVzpsJFpbT2pzbcuieHkqPWb9yU69pXMfaxSnKkLQRvz6hQM2xaAf7zDVoXBqj) |
@@ -262,7 +263,7 @@ Unaudited; use small amounts. The new code went through independent read-only re
 
 ## Before 1 Dec 2026
 
-Before 1 Dec, Rung was a buy ladder with a vault: one wallet approval opened an order, the SOL waited in a vault that only the program can move, and a one-time key made on an Android phone sent the tries. It ran its own 23 orders on mainnet in November, separate from the 23 buys above, and placed 2nd overall at the Dev3pack Global Hackathon. The entry as submitted: [docs/DEV3PACK.md](docs/DEV3PACK.md).
+Before 1 Dec, Rung was a buy ladder with a vault: one wallet approval opened an order, the SOL waited in a vault that only the program can move, and a one-time key made on an Android phone sent the tries. It ran its own 23 orders on mainnet in November, separate from the 25 buys above, and placed 2nd overall at the Dev3pack Global Hackathon. The entry as submitted: [docs/DEV3PACK.md](docs/DEV3PACK.md).
 
 ## Sources
 
