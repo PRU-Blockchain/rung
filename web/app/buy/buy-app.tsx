@@ -22,7 +22,9 @@ import {
   type Parsed,
   type Receipt,
   buyStoreText,
+  capEdit,
   capFieldText,
+  capParsed,
   capRequest,
   initialAmountText,
   isRunning,
@@ -32,7 +34,6 @@ import {
   withTestRungs,
   nextLive,
   parseAmount,
-  parseCapPercent,
   parseMint,
   parseTip,
   receipt,
@@ -272,7 +273,7 @@ function BuyForm({ config }: { config: ServiceConfig }) {
 
   const mint = parseMint(mintText);
   const amount = parseAmount(amountText, maxAmount);
-  const cap: Parsed<number> = capOwn ? parseCapPercent(capText) : { kind: "empty" };
+  const cap: Parsed<number> = capParsed(capOwn, capText);
   const userCapBps = cap.kind === "ok" ? cap.value : null;
   const jito = parseTip(jitoText, ranges.jito.min, ranges.jito.max);
   const relayer = parseTip(relayerText, ranges.relayer.min, ranges.relayer.max);
@@ -754,8 +755,10 @@ function BuyForm({ config }: { config: ServiceConfig }) {
         parsed: cap,
         suggestedBps,
         onText: (v) => {
-          setCapText(v);
-          setCapOwn(v.trim() !== "");
+          // Also an emptied field stays the user's: the suggestion comes back only with "Reset to suggested".
+          const next = capEdit(v);
+          setCapText(next.text);
+          setCapOwn(next.own);
         },
         onReset: () => {
           setCapOwn(false);

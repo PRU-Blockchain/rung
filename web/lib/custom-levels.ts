@@ -42,9 +42,10 @@ export const youngWhy = (ageSeconds: number | null | undefined) => (typeof ageSe
 export function parseLevelPercent(text: string): Parsed<number> {
   const t = text.trim().replace(",", ".").replace(/%$/, "").trim();
   if (t === "") return { kind: "empty" };
-  const m = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(t);
+  // ",5" and ".5" read as 0.5.
+  const m = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(t) ?? /^()\.(\d{1,2})$/.exec(t);
   if (!m) return { kind: "error", message: "invalid" };
-  return { kind: "ok", value: Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0")) };
+  return { kind: "ok", value: Number(m[1] || "0") * 100 + Number((m[2] ?? "").padEnd(2, "0")) };
 }
 
 /**

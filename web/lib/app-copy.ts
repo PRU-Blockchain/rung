@@ -84,6 +84,7 @@ export const APP = {
     fitExample:
       "You see a price of 100 and set max slippage 30%. While you approve, the price moves to 108. Level 3 (20%) may then fill up to 129.6. Your max slippage stops everything at 130. With a max slippage of 21% the same level would stop at 121.",
     capInvalid: "Enter a percent above 0 and at most 100, with up to two decimals.",
+    capEmpty: "Enter a max slippage.",
     // Local development only (?rungs= in the address bar): never shown on the hosted site.
     testRungsNote: "Test levels, set by hand in the address bar (local development only). These are the levels you will sign, not the measured ones.",
     testRungsSource: "set by hand for a test",

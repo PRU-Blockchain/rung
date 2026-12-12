@@ -33,6 +33,17 @@ test("levels: a percent with a comma or a dot, up to two decimals, becomes basis
   assert.equal(parseLevelPercent("-5").kind, "error");
 });
 
+test("levels: a leading comma or dot reads as 0.x; an emptied field keeps its text and asks for a value", () => {
+  assert.deepEqual(parseLevelPercent(",5"), { kind: "ok", value: 50 });
+  assert.deepEqual(parseLevelPercent(".75"), { kind: "ok", value: 75 });
+  assert.equal(parseLevelPercent(".").kind, "error");
+  const c = checkLevels(["", "10", "20"], 3000);
+  assert.equal(c.ok, false);
+  assert.equal(c.message, APP.buy.levels.empty(1));
+  // The steps keep drawing the fixed level for an emptied field; the text itself is not replaced.
+  assert.deepEqual(previewLevels(["", "10", "20"], [500, 1000, 2000]), [500, 1000, 2000]);
+});
+
 test("levels: three valid, rising levels within the max slippage pass", () => {
   const c = checkLevels(["5", "10", "20"], 5000);
   assert.equal(c.ok, true);

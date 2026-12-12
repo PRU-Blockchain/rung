@@ -22,8 +22,10 @@ import {
   ageText,
   autoCell,
   barHeights,
+  capEdit,
   capFieldText,
   capNotes,
+  capParsed,
   capRequest,
   pctNumber,
   suggestionKey,
@@ -571,6 +573,33 @@ test("max slippage: one request per change, the suggestion from any answer", () 
   assert.equal(pctNumber(5000), "50");
   assert.equal(pctNumber(1250), "12.5");
   assert.equal(suggestionKey("M", 10n), "M|10");
+});
+
+test("max slippage field: deleting every character keeps it empty, no snap back to the suggestion", () => {
+  // The owner's report: the field shows 15, delete "5" then "1"; it must stay empty, not show 15 again.
+  let s = { own: false, text: "" };
+  assert.equal(capFieldText(s.own, s.text, 1500), "15");
+  s = capEdit("1");
+  assert.equal(capFieldText(s.own, s.text, 1500), "1");
+  s = capEdit("");
+  assert.deepEqual(s, { own: true, text: "" });
+  assert.equal(capFieldText(s.own, s.text, 1500), "");
+  // Partial input is kept as typed.
+  for (const t of ["0", "0.", ",5", "0,"]) assert.equal(capFieldText(capEdit(t).own, capEdit(t).text, 1500), t);
+});
+
+test("max slippage field: empty is not a value yet (no request, a short message)", () => {
+  assert.deepEqual(capParsed(false, ""), { kind: "empty" }); // following the suggestion
+  assert.deepEqual(capParsed(true, ""), { kind: "error", message: APP.buy.capEmpty });
+  assert.deepEqual(capParsed(true, "  "), { kind: "error", message: APP.buy.capEmpty });
+  assert.equal(capRequest(true, null), null);
+  assert.deepEqual(capParsed(true, "0,5"), { kind: "ok", value: 50 });
+  assert.deepEqual(capParsed(true, ",5"), { kind: "ok", value: 50 });
+  assert.deepEqual(capParsed(true, ".25"), { kind: "ok", value: 25 });
+  assert.equal(capParsed(true, "0").kind, "error");
+  assert.equal(capParsed(true, "0.").kind, "error");
+  assert.equal(capParsed(true, "100.01").kind, "error");
+  assert.equal(APP.buy.capEmpty.includes("—"), false);
 });
 
 test("max slippage: the exact words", () => {
