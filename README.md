@@ -8,11 +8,11 @@
 
 **Demo video, 3 min:** [youtu.be/BecwBw3zdxo](https://youtu.be/BecwBw3zdxo): a real mainnet buy with one signature, and the replay on CoinGecko data.
 
-Slippage is the most you accept paying above the price you saw. Too tight, and the buy fails. Too wide, and a sandwich bot can push the price up and take the difference. Rung Auto starts at the tightest level, opens the next one only if the price has moved, and never goes past the max slippage you signed.
+Slippage is the most you accept paying above the price you saw. Too tight, and the buy fails. Too wide, and a sandwich bot (one that buys just before you and sells just after) can push the price up and take the difference. Rung Auto starts at the tightest level, opens the next one only if the price has moved, and never goes past the max slippage you signed.
 
 **The result: 125,609 real buys replayed under each rule**
 
-| Rule | Buys filled | Buys filled when you take 4.3 s to approve in the wallet | The most sandwich bots could take (share of GMGN's) |
+| Rule | Buys filled | Buys filled when you take 4.3 s to approve in the wallet | Upper limit of what sandwich bots could take, not a loss (share of GMGN's) |
 |---|---|---|---|
 | The market: the Auto slippage of GMGN, a trading terminal (set by market cap, one try) | 99.04% | 97.78% | 7,704 SOL (100%) |
 | Rung before 1 Dec: fixed levels of 10%, 20% and 30% | 99.14% | 98.58% | 2,964 SOL (38%) |
@@ -25,7 +25,7 @@ Slippage is the most you accept paying above the price you saw. Too tight, and t
 <sub>Buys of 20–22 Nov 2026. The last column is an upper limit, the gap each rule's slippage leaves open; it is not money that was taken. Every figure with its result file: [measure/auto/RESULTS.md](measure/auto/RESULTS.md).</sub>
 
 <p><img src="docs/shots/web-replay-result.png" width="900" alt="The replay page: the last 50 real buys of one token re-checked under two rules. Rung Auto filled 50 of 50 and left a sandwich bot at most 0.3947 SOL; one try at the market-cap table's slippage filled 50 of 50 and left at most 7.547 SOL"></p>
-<sub>The replay page, 11 Dec 2026, one PumpSwap pool token on mainnet. Data by CoinGecko API.</sub>
+<sub>The replay page, 11 Dec 2026, one token trading on PumpSwap (pump.fun's own exchange), mainnet. Data by CoinGecko API.</sub>
 
 **Try it, no wallet needed**
 
@@ -38,8 +38,9 @@ Slippage is the most you accept paying above the price you saw. Too tight, and t
 
 | | |
 |---|---|
+| Demo video | [youtu.be/BecwBw3zdxo](https://youtu.be/BecwBw3zdxo), 3 min |
 | Program ID (mainnet) | [`Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio`](https://explorer.solana.com/address/Ej2bWTwgPULuni3RVS7Krg1cNYrm5Em5WqfMcUVJUhio) |
-| CoinGecko API | pool trades, megafilter, new pools, pool details and the WebSocket trade stream: [what each one feeds, with the code](#how-coingecko-api-is-used) |
+| CoinGecko API | pool trades, megafilter (pool search), new pools, pool details and the WebSocket trade stream: [what each one feeds, with the code](#how-coingecko-api-is-used) |
 | Event | Long Tail, by CoinGecko API & Superteam, 1–15 Dec 2026, Trading track |
 | Team | Buğra Yavaşcan ([@yavascan](https://x.com/yavascan)) · project [@rung_sol](https://x.com/rung_sol) |
 | Before this event | Rung placed [2nd overall at the Dev3pack Global Hackathon](https://app.dev3pack.xyz/hackathon/projects) (27–29 Nov 2026, 551 projects from 73 countries) |
