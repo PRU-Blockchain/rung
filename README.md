@@ -6,6 +6,8 @@
 
 **Built from 1 Dec 2026 for Long Tail, the Solana hackathon by CoinGecko API & Superteam:** the measured levels, the one-signature buy, the service on CoinGecko data and the website. [Each part with its code, tests, transaction and commits](#built-from-1-dec-onwards).
 
+**Demo video, 3 min:** [youtu.be/BecwBw3zdxo](https://youtu.be/BecwBw3zdxo): a real mainnet buy with one signature, and the replay on CoinGecko data.
+
 Slippage is the most you accept paying above the price you saw. Too tight, and the buy fails. Too wide, and a sandwich bot can push the price up and take the difference. Rung Auto starts at the tightest level, opens the next one only if the price has moved, and never goes past the max slippage you signed.
 
 **The result: 125,609 real buys replayed under each rule**
