@@ -169,8 +169,9 @@ function checkFallback(env: ServiceEnv): Promise<void> {
     try {
       checkGenesis(env.network, await genesisHashVia(makeForwarder(url, env.fetch, rpcLabel(env), { timer: env.timer })));
       table.set(key, { ok: true });
-    } catch {
+    } catch (e) {
       table.set(key, { ok: false, until: env.now() + WRONG_NETWORK_HOLD_MS, error: "" });
+      env.log(`fallback RPC ignored: ${scrub(errText(e), env)}`);
     }
   })();
   table.set(key, { pending });
@@ -183,6 +184,18 @@ async function fallbackReady(env: ServiceEnv): Promise<boolean> {
   if (known && "ok" in known && known.ok) return true;
   void checkFallback(env);
   return false;
+}
+/**
+ * For GET /api/config: "none" (not set), "ready" (its network matched) or "ignored" (set but failed its URL check, its
+ * network check, or did not answer; the reason is in the server log). Waits for a check that is due, which is bounded
+ * by the forwarder's own time limit (RPC_FORWARD_TIMEOUT_MS).
+ */
+export async function fallbackStatusOf(env: ServiceEnv): Promise<"none" | "ready" | "ignored"> {
+  if (env.rpcFallbackRejected) return "ignored";
+  if (!env.rpcFallbackUrl) return "none";
+  await checkFallback(env);
+  const known = verified.get(env.state)?.get(fallbackKey(env));
+  return known && "ok" in known && known.ok ? "ready" : "ignored";
 }
 
 async function ensureNetwork(env: ServiceEnv): Promise<void> {
@@ -267,7 +280,7 @@ const tipRulesOf = async (env: ServiceEnv): Promise<TipRules | null> =>
 
 /** GET /api/config. */
 export async function configOf(env: ServiceEnv) {
-  const tipAccounts = await tipAccountsOf(env);
+  const [tipAccounts, rpcFallback] = await Promise.all([tipAccountsOf(env), fallbackStatusOf(env)]);
   return {
     network: env.network,
     programId: RUNG_PROGRAM_ID.toBase58(),
@@ -281,6 +294,8 @@ export async function configOf(env: ServiceEnv) {
     relayerTipMaxLamports: String(env.limits.relayerTipMaxLamports),
     relayerTipDefaultLamports: String(RELAYER_TIP_DEFAULT_LAMPORTS),
     dataSource: "CoinGecko onchain API" as const,
+    /** Whether the second RPC (RUNG_RPC_URL_FALLBACK) is in use; never its URL. */
+    rpcFallback,
   };
 }
 
