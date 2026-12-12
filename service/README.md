@@ -54,7 +54,8 @@ the route's limit get 413.
   "buyEnabled": true,
   "relayerTipMaxLamports": "5000",
   "relayerTipDefaultLamports": "1000",
-  "dataSource": "CoinGecko onchain API"
+  "dataSource": "CoinGecko onchain API",
+  "rpcFallback": "none | ready | ignored"
 }
 ```
 
@@ -65,6 +66,11 @@ the route's limit get 413.
 - `tipAccounts`: mainnet: Jito's tip accounts (kept 1 hour); empty on devnet or when unreadable.
 - `buyEnabled`: mainnet: false when the relayer is ephemeral or the tip accounts are unknown
   (only sign-only works then); devnet: true.
+- `rpcFallback`: the second RPC (`RUNG_RPC_URL_FALLBACK`). `none`: not set. `ready`: its genesis
+  hash matched the network, so it is asked when the primary is busy. `ignored`: set but not used
+  (not https, local, the wrong network, or no answer to the check); the reason is in the server
+  log, without the URL. A bad value no longer stops the server: it runs on the primary alone. The
+  check runs at the first ask (at most 2 s) and is repeated 30 s after a failure. Never the URL.
 
 ### GET /api/relayer
 
@@ -262,7 +268,7 @@ signature must verify).
 | --- | --- |
 | `NETWORK` | `devnet` (default) or `mainnet` |
 | `RPC_URL` | devnet: default the public devnet RPC, refused if it names mainnet; mainnet: required, https, not on this machine, not devnet |
-| `RPC_URL_FALLBACK` | optional: a second RPC of the same network, checked as `RPC_URL`, used only once its genesis hash matches (checked again after 30 s if it did not). A call that `RPC_URL` answers with HTTP 429, a 5xx or not within 2 s is asked of it once; after a 429 the other is asked first for 2 s. Never sent, logged or quoted |
+| `RPC_URL_FALLBACK` | optional: a second RPC of the same network, checked as `RPC_URL` (a bad one is ignored, not fatal; see `rpcFallback` in `/api/config`), used only once its genesis hash matches (checked again after 30 s if it did not). A call that `RPC_URL` answers with HTTP 429, a 5xx or not within 2 s is asked of it once; after a 429 the other is asked first for 2 s. Never sent, logged or quoted |
 | `RELAYER_KEYPAIR` | path of the relayer keypair file (a JSON array of 64 numbers) |
 | `RELAYER_SECRET_KEY` | the same array as text, for hosts without files |
 | `RELAYER_EPHEMERAL` | `1`: a throwaway in-memory relayer with no SOL (local tests; mainnet buying is then off) |

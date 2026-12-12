@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { Keypair } from "@rung/client";
 
 import { DEVNET_GENESIS_HASH, MAINNET_GENESIS_HASH, RPC_COOL_DOWN_MS, serviceEnvFromVars, memoryState } from "../src/index.ts";
-import { postTo, testEnv } from "./helpers/env.mjs";
+import { getFrom, postTo, testEnv } from "./helpers/env.mjs";
 
 const KEY1 = "MARKERKEYprimary7Qx9";
 const KEY2 = "MARKERKEYfallback3Zp";
@@ -139,17 +139,58 @@ test("neither URL nor its key appears in a response or a log line, whatever the 
   }
 });
 
-test("RUNG_RPC_URL_FALLBACK is checked as RUNG_RPC_URL, and its value is never quoted", () => {
+test("RUNG_RPC_URL_FALLBACK is checked as RUNG_RPC_URL; a bad one is ignored (the server runs on the primary), never quoted", () => {
   const relayer = { publicKey: Keypair.generate().publicKey, sign() {} };
   const base = { RUNG_NETWORK: "mainnet", RUNG_RPC_URL: "https://main.example/?api-key=x" };
   for (const bad of ["http://other.example/?k=MARKERKEYbad1", "https://localhost/?k=MARKERKEYbad1", "https://devnet.example/?k=MARKERKEYbad1"]) {
-    assert.throws(
-      () => serviceEnvFromVars({ ...base, RUNG_RPC_URL_FALLBACK: bad }, { relayer, state: memoryState(), prefix: "RUNG_" }),
-      (e) => /RUNG_RPC_URL_FALLBACK/.test(e.message) && !e.message.includes("MARKERKEYbad1"),
-    );
+    const logs = [];
+    const env = serviceEnvFromVars({ ...base, RUNG_RPC_URL_FALLBACK: bad }, { relayer, state: memoryState(), prefix: "RUNG_", log: (l) => logs.push(l) });
+    assert.equal(env.rpcFallbackUrl, undefined);
+    assert.equal(env.rpcFallbackRejected, true);
+    assert.ok(logs.some((l) => /RUNG_RPC_URL_FALLBACK/.test(l)), "the reason is logged");
+    for (const l of logs) assert.ok(!l.includes("MARKERKEYbad1") && !l.includes("other.example") && !l.includes("devnet.example"), l);
   }
   const ok = serviceEnvFromVars({ ...base, RUNG_RPC_URL_FALLBACK: "https://second.example/?api-key=y" }, { relayer, state: memoryState(), prefix: "RUNG_" });
   assert.equal(ok.rpcFallbackUrl, "https://second.example/?api-key=y");
   const none = serviceEnvFromVars({ ...base, RUNG_RPC_URL_FALLBACK: "" }, { relayer, state: memoryState(), prefix: "RUNG_" });
   assert.equal(none.rpcFallbackUrl, undefined);
+});
+
+// GET /api/config says whether the fallback is in use, without a URL or a key: "none" | "ready" | "ignored".
+const configOf = async (env) => {
+  const res = await getFrom(env, "/api/config");
+  assert.equal(res.status, 200);
+  const text = await res.text();
+  for (const marker of [KEY1, KEY2, "primary.example", "fallback.example"]) assert.ok(!text.includes(marker), `${marker} in /api/config`);
+  return JSON.parse(text);
+};
+
+test("/api/config: no fallback configured is \"none\"", async () => {
+  const { env } = envOf(upstreams(), { rpcFallbackUrl: undefined });
+  assert.equal((await configOf(env)).rpcFallback, "none");
+});
+
+test("/api/config: a fallback on the right network is \"ready\" (checked at the first ask)", async () => {
+  const u = upstreams();
+  const { env } = envOf(u);
+  assert.equal((await configOf(env)).rpcFallback, "ready");
+  assert.deepEqual(u.calls.fallback, ["getGenesisHash"]);
+  assert.equal((await configOf(env)).rpcFallback, "ready");
+  assert.deepEqual(u.calls.fallback, ["getGenesisHash"], "checked once");
+});
+
+test("/api/config: a fallback on the wrong network, or one that does not answer, is \"ignored\"; the reason only in the log", async () => {
+  for (const fallback of [MAINNET_GENESIS_HASH, "unreachable"]) {
+    const u = upstreams({ genesis: { primary: DEVNET_GENESIS_HASH, fallback } });
+    const fetch = fallback === "unreachable" ? async (url, init) => (String(url).startsWith("https://fallback.") ? status(503, `down ${FALLBACK}`) : u.fetch(url, init)) : u.fetch;
+    const { env, logs } = envOf(u, { fetch });
+    assert.equal((await configOf(env)).rpcFallback, "ignored");
+    assert.ok(logs.some((l) => /fallback RPC ignored/.test(l)), `logged: ${logs.join(" | ")}`);
+    for (const l of logs) for (const marker of [KEY1, KEY2, "fallback.example"]) assert.ok(!l.includes(marker), l);
+  }
+});
+
+test("/api/config: a fallback URL that failed validation is \"ignored\"", async () => {
+  const { env } = envOf(upstreams(), { rpcFallbackUrl: undefined, rpcFallbackRejected: true });
+  assert.equal((await configOf(env)).rpcFallback, "ignored");
 });

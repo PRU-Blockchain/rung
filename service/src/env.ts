@@ -37,6 +37,8 @@ export interface ServiceEnv {
    * asked of it once. Used only once its genesis hash matches. Never sent, logged or quoted, like `rpcUrl`.
    */
   rpcFallbackUrl?: string;
+  /** RPC_URL_FALLBACK was set but failed its check (not https, local, devnet on mainnet): the server runs on the primary. */
+  rpcFallbackRejected?: boolean;
   relayer: RelayerSigner;
   /** A throwaway relayer with no SOL: co-signing works; mainnet buying is disabled. */
   relayerEphemeral: boolean;
@@ -117,7 +119,17 @@ export function serviceEnvFromVars(vars: EnvVars, deps: EnvDeps): ServiceEnv {
   const rpcUrl = network === "mainnet" ? String(checkMainnetRpcUrl(v("RPC_URL"), rpcName)) : String(checkRpcUrl(v("RPC_URL") || PUBLIC_DEVNET_RPC, rpcName));
   const fallbackName = `${p}RPC_URL_FALLBACK`;
   const fallbackText = v("RPC_URL_FALLBACK");
-  const rpcFallbackUrl = fallbackText ? String(network === "mainnet" ? checkMainnetRpcUrl(fallbackText, fallbackName) : checkRpcUrl(fallbackText, fallbackName)) : undefined;
+  // A bad fallback does not stop the server: it is ignored (GET /api/config says "ignored"), the reason logged, unquoted.
+  let rpcFallbackUrl: string | undefined;
+  let rpcFallbackRejected = false;
+  if (fallbackText) {
+    try {
+      rpcFallbackUrl = String(network === "mainnet" ? checkMainnetRpcUrl(fallbackText, fallbackName) : checkRpcUrl(fallbackText, fallbackName));
+    } catch (e) {
+      rpcFallbackRejected = true;
+      deps.log?.(`${fallbackName} ignored: ${e instanceof Error ? e.message : "invalid"}`.split(fallbackText).join("(rpc)"));
+    }
+  }
   const prior = (v("LADDER_PRIOR") || "CG1") as PriorName;
   if (!["CG1", "W1", "W2", "W3"].includes(prior)) throw new Error(`${p}LADDER_PRIOR must be CG1, W1, W2 or W3`);
   const key = v("COINGECKO_API_KEY");
@@ -125,6 +137,7 @@ export function serviceEnvFromVars(vars: EnvVars, deps: EnvDeps): ServiceEnv {
     network,
     rpcUrl,
     ...(rpcFallbackUrl ? { rpcFallbackUrl } : {}),
+    ...(rpcFallbackRejected ? { rpcFallbackRejected: true } : {}),
     relayer: deps.relayer,
     relayerEphemeral: deps.relayerEphemeral ?? false,
     coingeckoApiKey: key ? key : undefined,

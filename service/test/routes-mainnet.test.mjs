@@ -192,6 +192,7 @@ test("GET /api/config: mainnet, the caps, the tip accounts; no URL", async () =>
     relayerTipMaxLamports: "5000",
     relayerTipDefaultLamports: "1000",
     dataSource: "CoinGecko onchain API",
+    rpcFallback: "none",
   });
 });
 

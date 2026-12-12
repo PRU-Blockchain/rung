@@ -11,6 +11,7 @@ export function testEnv(o = {}) {
     network: o.network ?? "devnet",
     rpcUrl: o.rpcUrl ?? "https://api.devnet.solana.com/",
     rpcFallbackUrl: o.rpcFallbackUrl,
+    rpcFallbackRejected: o.rpcFallbackRejected,
     relayer: o.signer ?? keypairSigner(o.relayer),
     relayerEphemeral: o.ephemeral ?? false,
     coingeckoApiKey: o.coingeckoApiKey,
